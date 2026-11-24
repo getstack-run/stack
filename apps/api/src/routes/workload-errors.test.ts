@@ -95,7 +95,7 @@ const ROUTES = [
   },
 ] as const;
 
-describe.each(ROUTES)('$name errors', (route) => {
+for (const route of ROUTES) describe(`${route.name} errors`, () => {
   const apps: Array<ReturnType<typeof Fastify>> = [];
   afterEach(async () => {
     while (apps.length) await apps.pop()!.close();

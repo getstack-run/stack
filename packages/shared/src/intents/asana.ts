@@ -1,21 +1,12 @@
 import { z } from 'zod';
-import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { eqOrIn, toList } from './support/constraint-helpers.js';
 
 // Asana API 1.0 — https://developers.asana.com/reference. All requests go
 // to app.asana.com/api/1.0/…. Resources identified by numeric gid. Most
 // scoping is via project_gid, workspace_gid or body.data.projects.
 
 const gidList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
-type GidList = z.infer<typeof gidList>;
-const toList = (v: GidList): string[] => (Array.isArray(v) ? v : [v]);
-
-function eqOrIn(path: string, ids: GidList): Constraint {
-  const list = toList(ids);
-  return list.length === 1
-    ? { path, op: 'eq', value: list[0]! }
-    : { path, op: 'in', value: list };
-}
 
 export const asanaIntents = [
   defineIntent({

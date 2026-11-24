@@ -1,5 +1,6 @@
 import type { HttpClient } from '../client.js';
-import type { AccountAgentCallOptions, AccountCallWebSocket, AccountCallWebSocketConstructor } from './accounts.js';
+import type { AccountAgentCallOptions } from './accounts.js';
+import { LiveStream, type AccountCallWebSocketConstructor } from './live-stream.js';
 
 // The agent in the room of one of its own calendar events, with STACK as plumbing: it runs no model and says nothing of its
 // own. The agent hears each participant by the name they gave, speaks, writes in the room's chat and leaves.
@@ -189,64 +190,7 @@ export class MeetingsService {
  * A meeting's live stream. `events()` yields every event in order, ending after `ended`; `errors` are the messages the stream
  * could not use. Send with `text`, `chat` and `leave`.
  */
-export class MeetingStream {
-  private readonly queue: MeetingEvent[] = [];
-  private waiting: (() => void) | null = null;
-  private done = false;
-  private readonly opened: Promise<void>;
-  readonly errors: { code: string; message: string }[] = [];
-
-  constructor(private readonly socket: AccountCallWebSocket) {
-    this.opened = new Promise((resolve, reject) => {
-      socket.addEventListener('open', () => resolve());
-      socket.addEventListener('error', () => reject(new Error('The live stream could not be opened')));
-    });
-    // A rejection nobody awaits is not an unhandled one: `send` awaits it.
-    this.opened.catch(() => undefined);
-    socket.addEventListener('message', (event) => {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(String(event.data));
-      } catch {
-        return;
-      }
-      const message = parsed as { type?: string; code?: string; message?: string };
-      if (message.type === 'error') this.errors.push({ code: String(message.code), message: String(message.message) });
-      else this.queue.push(parsed as MeetingEvent);
-      this.wake();
-    });
-    socket.addEventListener('close', () => {
-      this.done = true;
-      this.wake();
-    });
-  }
-
-  private wake(): void {
-    const waiting = this.waiting;
-    this.waiting = null;
-    waiting?.();
-  }
-
-  /** Every event of the meeting, oldest first from the start, until it ends. */
-  async *events(): AsyncGenerator<MeetingEvent> {
-    for (;;) {
-      const next = this.queue.shift();
-      if (next) {
-        yield next;
-        continue;
-      }
-      if (this.done) return;
-      await new Promise<void>((resolve) => {
-        this.waiting = resolve;
-      });
-    }
-  }
-
-  private async send(message: Record<string, unknown>): Promise<void> {
-    await this.opened;
-    this.socket.send(JSON.stringify(message));
-  }
-
+export class MeetingStream extends LiveStream<MeetingEvent> {
   /** Words to speak, streamed as they come; `last` on the final token of what the agent says. */
   async text(token: string, last = false): Promise<void> {
     await this.send({ type: 'text', token, last });
@@ -260,9 +204,5 @@ export class MeetingStream {
   /** Leave the meeting. */
   async leave(): Promise<void> {
     await this.send({ type: 'leave' });
-  }
-
-  close(): void {
-    this.socket.close(1000, 'done');
   }
 }

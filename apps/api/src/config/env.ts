@@ -1,4 +1,5 @@
 import { deployment, readStaging } from '@stack/shared';
+import { resettableConfig } from './resettable-env.js';
 
 /**
  * The engine's configuration, read once at boot. A deployment that is more than
@@ -49,7 +50,14 @@ export function assertStagingConfiguration(config: {
   readStaging(config);
 }
 
-export const env = {
+/** The checks that refuse an unsafe combination, run each time the configuration is read from the environment. */
+function checked<T extends Parameters<typeof assertOAuthSecurityConfiguration>[0] & Parameters<typeof assertStagingConfiguration>[0]>(config: T): T {
+  assertOAuthSecurityConfiguration(config);
+  assertStagingConfiguration(config);
+  return config;
+}
+
+export const env = resettableConfig(() => checked({
   NODE_ENV: optional('NODE_ENV', 'development'),
   PORT: parseInt(optional('API_PORT', '3000'), 10),
 
@@ -182,7 +190,4 @@ export const env = {
   SSO_DNS_SERVERS: optional('SSO_DNS_SERVERS', ''),
 
   isDev: optional('NODE_ENV', 'development') === 'development',
-} as const;
-
-assertOAuthSecurityConfiguration(env);
-assertStagingConfiguration(env);
+} as const));

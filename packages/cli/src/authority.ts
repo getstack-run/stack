@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { exit, stderr } from 'node:process';
+import { stderr } from 'node:process';
+import { exit } from './exit.js';
 import { api, takeFlag } from './api.js';
 import { invokeHint } from './auth.js';
 import { printJson, printRecord } from './format.js';

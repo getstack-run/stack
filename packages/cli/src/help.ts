@@ -22,7 +22,7 @@ export interface Palette {
 export const PLAIN_PALETTE: Palette = { reset: '', dim: '', gray: '', cyan: '', white: '' };
 
 /** The default API base URL, shown in option text when none is supplied. */
-export const DEFAULT_API_URL = 'https://api.getstack.run';
+const DEFAULT_API_URL = 'https://api.getstack.run';
 
 const TOTAL_WIDTH = 100;
 // Summaries start at this column, so a usage of up to SUMMARY_COLUMN - 2
@@ -75,7 +75,7 @@ function renderColumns(left: string, leftVisible: number, column: number, text: 
   return lines;
 }
 
-function renderEntry(entry: CommandEntry, p: Palette): string[] {
+export function renderEntry(entry: CommandEntry, p: Palette): string[] {
   const path = commandPath(entry.usage);
   const left = `  ${p.cyan}${path}${p.reset}${entry.usage.slice(path.length)}`;
   const width = TOTAL_WIDTH - SUMMARY_COLUMN;

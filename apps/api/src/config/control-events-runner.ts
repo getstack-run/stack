@@ -9,6 +9,7 @@
 // for every customer, so retention never depends on a socket being delivered (a
 // paused or cleared address is never claimed).
 
+import { InFlightPasses } from '../lib/in-flight-passes.js';
 import {
   CONTROL_DECISION_REQUEST_RETENTION_DAYS,
   CONTROL_DECISION_ROW_RETENTION_DAYS,
@@ -54,23 +55,29 @@ export async function runControlEventsPass(services: Pick<Services, 'controlEven
   );
 }
 
-export function startControlEventsRunner(services: RunnerServices, observe?: JobObserver): () => void {
+export function startControlEventsRunner(services: RunnerServices, observe?: JobObserver): () => Promise<void> {
   let running = false;
+  const passes = new InFlightPasses();
   let lastPruneAt = Number.NEGATIVE_INFINITY;
   const timer = setInterval(() => {
     if (running) return;
     running = true;
-    void (async () => {
-      await runControlEventsPass(services, observe);
-      const now = Date.now();
-      if (now - lastPruneAt >= PRUNE_INTERVAL_MS) {
-        lastPruneAt = now;
-        await runControlUpkeep(services, observe);
-      }
-    })().finally(() => {
-      running = false;
-    });
+    passes.track(
+      (async () => {
+        await runControlEventsPass(services, observe);
+        const now = Date.now();
+        if (now - lastPruneAt >= PRUNE_INTERVAL_MS) {
+          lastPruneAt = now;
+          await runControlUpkeep(services, observe);
+        }
+      })().finally(() => {
+        running = false;
+      }),
+    );
   }, INTERVAL_MS);
   timer.unref();
-  return () => clearInterval(timer);
+  return async () => {
+    clearInterval(timer);
+    await passes.settled();
+  };
 }

@@ -70,7 +70,13 @@ export interface ApprovalDetail {
   approval_url: string;
 }
 
-export type ChatDecision = 'approved' | 'rejected' | 'unavailable';
+/**
+ * What came of asking the person. 'rejected' is only ever the person's own
+ * Reject in an accepted form. 'unanswered' is a prompt that gave no yes and no
+ * explicit Reject (declined, cancelled, empty or malformed, an error, a
+ * timeout): the approval stays pending and its link is offered.
+ */
+export type ChatDecision = 'approved' | 'rejected' | 'unanswered' | 'unavailable';
 
 /** The requests one MCP session can make of its client, on the stream of the tool call in progress. */
 export class Elicitor {

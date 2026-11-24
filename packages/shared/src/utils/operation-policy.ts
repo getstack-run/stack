@@ -21,7 +21,7 @@ import type { NormalizedRequest } from './constraints.js';
 import { findFailingConstraint } from './constraints.js';
 
 /** How a request path is matched against an operation. */
-export type PathMatch =
+type PathMatch =
   | { kind: 'exact'; value: string }
   | { kind: 'prefix'; value: string }
   | { kind: 'regex'; value: string };

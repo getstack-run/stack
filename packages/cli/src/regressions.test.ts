@@ -51,6 +51,14 @@ describe('CLI command regressions', () => {
     ).toBeUndefined();
   });
 
+  it('grants every scope on a key connection that holds the all-scopes ceiling', () => {
+    expect(quickstartGrantBody({ id: 'svc_anthropic', scopes: ['*'] }, [], 'agt_quickstart')).toEqual({
+      agent_id: 'agt_quickstart',
+      service_connection_id: 'svc_anthropic',
+      scopes: ['*'],
+    });
+  });
+
   it('fails closed when the selected provider has no grantable scopes', () => {
     expect(() => quickstartGrantBody({ id: 'svc_anthropic' }, [], 'agt_quickstart')).toThrow(
       'no grantable scopes',

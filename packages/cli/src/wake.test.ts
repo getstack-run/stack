@@ -96,20 +96,6 @@ describe('wake CLI', () => {
     await expect(cmdWake(['rule-add', '--name', 'x', '--source', 'fax'])).rejects.toThrow(/email, sms/);
   });
 
-  it('manages schedules', async () => {
-    await cmdWake(['schedules', 'agt_1']);
-    await cmdWake(['schedule-add', 'agt_1', '--name', 'Morning', '--cron', '30 9 * * *', '--task', 'Do the round.', '--time-zone', 'Europe/Stockholm']);
-    await cmdWake(['schedule-update', 'agt_1', 'wsc_1', '--name', 'Morning', '--cron', '@daily', '--task', 'Round.', '--disabled']);
-    await cmdWake(['schedule-delete', 'agt_1', 'wsc_1']);
-    expect(calls()).toEqual([
-      ['GET', '/v1/agents/agt_1/wake/schedules'],
-      ['POST', '/v1/agents/agt_1/wake/schedules', { body: { name: 'Morning', cron: '30 9 * * *', task: 'Do the round.', time_zone: 'Europe/Stockholm' } }],
-      ['PUT', '/v1/agents/agt_1/wake/schedules/wsc_1', { body: { name: 'Morning', cron: '@daily', task: 'Round.', enabled: false } }],
-      ['DELETE', '/v1/agents/agt_1/wake/schedules/wsc_1', { expectEmpty: true }],
-    ]);
-    await expect(cmdWake(['schedule-add', 'agt_1', '--name', 'x'])).rejects.toThrow(/--cron/);
-  });
-
   it('prints a signing secret once, with a reminder, and says where to read it when it was not given', async () => {
     const { stderr } = await import('node:process');
     const write = vi.spyOn(stderr, 'write').mockImplementation(() => true);
@@ -168,17 +154,6 @@ describe('calendar CLI', () => {
       ['POST', '/v1/accounts/acct_1/calendar/events/cev_1/cancel', { body: { scope: 'series' } }],
       ['POST', '/v1/accounts/acct_1/calendar/events/cev_1/counters/ccp_1/decline', { body: { comment: 'No' } }],
     ]);
-  });
-
-  it('makes, rotates and ends the feed', async () => {
-    vi.mocked(api).mockResolvedValueOnce({ exists: true, url: 'https://api.example/v1/calendar/feeds/x' });
-    await cmdCalendar(['feed', 'acct_1', '--rotate']);
-    await cmdCalendar(['feed', 'acct_1', '--revoke']);
-    await cmdCalendar(['feed', 'acct_1']);
-    expect(calls().map((c) => `${c[0]} ${c[1]}`)).toEqual([
-      'POST /v1/accounts/acct_1/calendar/feed', 'DELETE /v1/accounts/acct_1/calendar/feed', 'GET /v1/accounts/acct_1/calendar/feed',
-    ]);
-    await expect(cmdCalendar(['feed', 'acct_1', '--rotate', '--revoke'])).rejects.toThrow(/two different things/);
   });
 
   it('refuses what it does not know', async () => {

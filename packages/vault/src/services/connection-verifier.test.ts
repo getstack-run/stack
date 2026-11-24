@@ -53,7 +53,7 @@ describe('ConnectionVerifierService AgentMail verification', () => {
 
     expect(result).toMatchObject({
       status: 'unhealthy',
-      message: 'Authentication failed (401)',
+      message: "The provider rejected this connection's key (401). Replace it with a new key.",
     });
     expect(JSON.stringify(result)).not.toContain('am_secret_value');
     expect(JSON.stringify(result)).not.toContain('am_leak');
@@ -67,7 +67,7 @@ describe('ConnectionVerifierService AgentMail verification', () => {
 
     expect(result).toMatchObject({
       status: 'unhealthy',
-      message: 'Access denied or insufficient permission (403)',
+      message: 'The provider denied access (403): the key lacks permission. Replace it with a key that has the access this service needs.',
     });
     expect(JSON.stringify(result)).not.toContain('missing_permission');
     expect(JSON.stringify(result)).not.toContain('private');

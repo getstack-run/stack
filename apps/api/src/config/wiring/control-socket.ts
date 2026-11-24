@@ -39,9 +39,9 @@ import type { ActionMeter } from '../../lib/action-meter.js';
 import type { RedisClient } from './infra.js';
 
 /** One Redis channel tells every API machine to drop its cached view of a customer's socket. */
-export const CONTROL_SOCKET_CHANNEL = 'stack:control-socket-invalidated';
+const CONTROL_SOCKET_CHANNEL = 'stack:control-socket-invalidated';
 /** One tells every API machine to drop its cached policies of a customer, so a tightening applies at once. */
-export const CONTROL_POLICY_CHANNEL = 'stack:control-policy-invalidated';
+const CONTROL_POLICY_CHANNEL = 'stack:control-policy-invalidated';
 /** One tells every API machine to drop what it read of a Mission's recipient pins once the owner added some ("<operator> <mission>"). */
 export const MISSION_PINS_CHANNEL = 'stack:mission-pins-invalidated';
 
@@ -215,4 +215,3 @@ export async function createControlSocketServices(deps: {
   };
 }
 
-export type ControlSocketServices = Awaited<ReturnType<typeof createControlSocketServices>>;

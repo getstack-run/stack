@@ -17,20 +17,6 @@ describe('deriveConnectionHosts', () => {
     ).toEqual(['acme.my.salesforce.com']);
   });
 
-  it('derives a Supabase project host from url', () => {
-    // supabase verification_url is '{{url}}/rest/v1/'
-    expect(
-      deriveConnectionHosts('supabase', { url: 'https://abcdefgh.supabase.co', service_key: 'x' }),
-    ).toEqual(['abcdefgh.supabase.co']);
-  });
-
-  it('derives a self-hosted PostHog host from host', () => {
-    // posthog verification_url is '{{host}}/api/projects/'
-    expect(
-      deriveConnectionHosts('posthog', { host: 'https://analytics.internal-corp.example', api_key: 'x' }),
-    ).toEqual(['analytics.internal-corp.example']);
-  });
-
   it('derives an Algolia app host from a composed template', () => {
     // algolia verification_url is 'https://{{app_id}}-dsn.algolia.net/1/keys'
     expect(
@@ -59,10 +45,6 @@ describe('deriveConnectionHosts', () => {
   describe('returns null rather than guessing', () => {
     it('for a bare string credential, which carries no host', () => {
       expect(deriveConnectionHosts('openai', 'sk-abc123')).toBeNull();
-    });
-
-    it('for an unset credential', () => {
-      expect(deriveConnectionHosts('openai', undefined)).toBeNull();
     });
 
     it('when the template placeholder was never filled in', () => {

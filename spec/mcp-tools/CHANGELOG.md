@@ -2,6 +2,27 @@
 
 This specification follows semantic versioning applied to the tool catalog (see section 9 of the specification). `tools.json` is regenerated from the code with every change; this file records what a client or integrator needs to know.
 
+## 2.6.0 - 2026-11-23
+
+An addition. No tool is removed or renamed and no input changes.
+
+- Added: `stack_load_tools`, the tool that switches on a group of related tools for the rest of a session. A session of the standard profile lists a small core of its audience and the loader at first, and a group lists only what the audience and pieces rules of section 11 already list.
+- Added: section 11 states the rules of loading on demand (what a new session lists, what loading lists and announces, that a loaded group stays loaded when the pieces change), and the `mcp-listing` suite of the conformance kit judges them (ML14 to ML16) and judges ML01 to ML05 and ML11 to ML13 on a session with every group loaded.
+
+## 2.5.0 - 2026-11-20
+
+An addition. No tool is removed or renamed, and every new input is optional.
+
+- Added: `stack_update_agent` takes `name` and `description`, so an agent can be renamed and re-described. A name must be free among the account's agents that are not retired (a taken name is refused with a conflict); `description` may be `null` to clear it. Neither changes any authority and neither needs approval.
+
+## 2.4.0 - 2026-11-20
+
+An addition to the directory profile. No tool is removed or renamed and no input changes.
+
+- Changed: the directory profile serves every tool of the standard profile except the platform-staff tools, with the same parameters, `passport_token` included. It served a subset before.
+- Changed: a directory session whose client is ChatGPT, or cannot be identified, is not listed the tools that pay, buy, top up or move money, and a call to one is refused as an unknown tool. Every other directory session is listed them, and each money action is held for a person's approval every time, whatever the account's trust setting says.
+- Changed: a directory sign-in carries the same scopes as the standard profile's default sign-in.
+
 ## 2.3.1 - 2026-11-11
 
 A correction to descriptions. No tool or input changes.

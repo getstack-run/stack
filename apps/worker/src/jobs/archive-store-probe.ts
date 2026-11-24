@@ -3,7 +3,7 @@ import { probeObjectStore, type ArchiveStoreProbeResult, type ObjectStore } from
 import type { WorkerRedis } from '../redis.js';
 
 /** Probe cadence; one worker machine in the fleet takes each window. */
-export const ARCHIVE_STORE_PROBE_INTERVAL_SECONDS = 600;
+const ARCHIVE_STORE_PROBE_INTERVAL_SECONDS = 600;
 const LOCK_KEY = 'archive_store_probe:lock';
 
 /**

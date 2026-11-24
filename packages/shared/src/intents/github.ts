@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // GitHub REST API — https://api.github.com. Most operations are scoped
 // to a repo at /repos/{owner}/{repo}/…. Intents bind method + pathname
@@ -13,7 +14,6 @@ const repoFmt = z
   .regex(/^[^/]+\/[^/]+$/, 'repo must be "owner/name"');
 const repoList = z.union([repoFmt, z.array(repoFmt).min(1)]);
 type RepoList = z.infer<typeof repoList>;
-const toList = (v: RepoList): string[] => (Array.isArray(v) ? v : [v]);
 
 function repoPathPrefixConstraint(repo: RepoList, suffix: string): Constraint {
   const list = toList(repo);

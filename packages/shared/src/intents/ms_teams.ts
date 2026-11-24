@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Microsoft Graph (Teams) — https://learn.microsoft.com/graph/api/resources/teams-api-overview.
 // Base: graph.microsoft.com/v1.0/…. Auth is bearer token from Azure AD.
@@ -13,7 +14,6 @@ const idFmt = z.string().min(1).max(256);
 const idList = z.union([idFmt, z.array(idFmt).min(1)]);
 type IdList = z.infer<typeof idList>;
 
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 
 function pathAlt(ids: IdList): string {
   const list = toList(ids);

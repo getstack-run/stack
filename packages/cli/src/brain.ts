@@ -1,6 +1,6 @@
 import { api, takeFlag } from './api.js';
+import { flag, positional, refusePassportInArgv, stdinPassportHeaders as passportHeaders, wholeNumber } from './account-args.js';
 import { printJson } from './format.js';
-import { readSecretFromStdin } from './secret-input.js';
 
 // The brain: the drive files a customer chose to make searchable, read and
 // searched by a knowledge base service. One brain per account, shared by
@@ -12,52 +12,12 @@ import { readSecretFromStdin } from './secret-input.js';
 // prompt) and never from argv, and only with --passport-stdin: without it the call
 // runs as the operator.
 
-const PASSPORT_ARGV_FLAGS = new Set(['--passport', '--passport-token', '--token']);
 const STATUSES = ['reading', 'searchable', 'unreadable'] as const;
-
-function flag(args: string[], name: string): string | undefined {
-  const value = takeFlag(args, name);
-  if (value === true) throw new Error(`${name} needs a value`);
-  return typeof value === 'string' ? value : undefined;
-}
-
-function wholeNumber(args: string[], name: string): number | undefined {
-  const value = flag(args, name);
-  if (value === undefined) return undefined;
-  if (!/^\d+$/.test(value)) throw new Error(`${name} must be a whole number`);
-  return Number(value);
-}
-
-function takeSwitch(args: string[], name: string): boolean {
-  const index = args.indexOf(name);
-  if (index === -1) return false;
-  args.splice(index, 1);
-  return true;
-}
 
 function positionals(args: string[]): string[] {
   const out: string[] = [];
   while (args[0] && !args[0].startsWith('--')) out.push(args.shift() as string);
   return out;
-}
-
-function positional(args: string[], what: string): string {
-  const value = args[0] && !args[0].startsWith('--') ? args.shift() : undefined;
-  if (!value) throw new Error(`Invalid input: ${what} is required`);
-  return value;
-}
-
-function refusePassportInArgv(args: string[]): void {
-  if (args.some((arg) => PASSPORT_ARGV_FLAGS.has(arg.split('=')[0] ?? arg))) {
-    throw new Error('Passport tokens must not be placed in argv. Pipe the token on stdin or type it at the hidden prompt.');
-  }
-}
-
-async function passportHeaders(args: string[]): Promise<{ headers?: Record<string, string> }> {
-  if (!takeSwitch(args, '--passport-stdin')) return {};
-  const token = await readSecretFromStdin('Passport token: ');
-  if (!token) throw new Error("No Passport token: pipe the account agent's Passport on stdin or type it at the prompt");
-  return { headers: { 'X-Passport-Token': token } };
 }
 
 /** Which drive files a call names: exactly one of a prefix, one file id, or several. */

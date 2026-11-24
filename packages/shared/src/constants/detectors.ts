@@ -10,7 +10,7 @@
 
 export type DetectorStatus = 'live' | 'roadmap';
 export type DetectorPipeline = 'security_event' | 'review_flag' | 'both';
-export type DetectorSeverity = 'info' | 'warning' | 'critical';
+type DetectorSeverity = 'info' | 'warning' | 'critical';
 
 export interface DetectorDefinition {
   /** The wire format enum value — used in DB, API, audit logs. */

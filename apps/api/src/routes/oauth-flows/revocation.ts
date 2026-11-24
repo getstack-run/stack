@@ -4,6 +4,7 @@ import {
   safeErrorSummary,
 } from '@stack/shared';
 import { revokeRefreshFamilyByToken } from '../../services/oauth-grant-state.js';
+import { announceAccessRevoked } from '@stack/vault';
 import type { OAuthFlowContext, OAuthHttpReply, OAuthHttpRequest } from './context.js';
 import { audit } from './records.js';
 import { OAUTH_PARAMS_NOT_STRINGS, readOAuthParams, sendOAuthError } from './responses.js';
@@ -29,6 +30,7 @@ export async function handleRevocation(
     } catch (err) {
       console.error('[oauth] family revocation Redis write failed', safeErrorSummary(err));
     }
+    await announceAccessRevoked(services.redis, { operatorId: row.operator_id, kind: 'oauth_token' });
     await audit(services, row.operator_id, 'oauth.token_revoke', { token_family_id: row.token_family_id });
   }
   return reply.code(200).send({});

@@ -19,6 +19,7 @@
 // No footgun decisions: the only inputs are the provider and an agent name,
 // both with sane defaults.
 
+import { exit, isCliExit } from './exit.js';
 import { env, stdout, stderr } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { Stack, type LlmProvider } from '@getstackrun/sdk';
@@ -132,6 +133,7 @@ async function completeMission(missionId: string): Promise<void> {
   try {
     await api('POST', `/v1/missions/${encodeURIComponent(missionId)}/complete`, { body: {} });
   } catch (err) {
+    if (isCliExit(err)) throw err;
     stderr.write(
       `  note: could not complete Mission ${missionId} (${(err as Error).message}); it expires on its own.\n`,
     );
@@ -167,7 +169,7 @@ export async function cmdQuickstart(args: string[]): Promise<void> {
         `    ${invokeHint('auth login')}\n` +
         `    ${invokeHint(`quickstart --provider ${typeof providerFlag === 'string' ? providerFlag : 'anthropic'}`)}\n\n`,
     );
-    process.exit(1);
+    exit(1);
   }
 
   const opStack = new Stack({ baseUrl });
@@ -180,7 +182,7 @@ export async function cmdQuickstart(args: string[]): Promise<void> {
   ).trim() as LlmProvider;
   if (!(['anthropic', 'openai', 'openrouter'] as string[]).includes(providerInput)) {
     stderr.write(`error: provider must be anthropic, openai, or openrouter (got "${providerInput}").\n`);
-    process.exit(2);
+    exit(2);
   }
 
   let connected: Array<{ id: string; provider: string; status: string; scopes?: string[] }>;
@@ -192,8 +194,9 @@ export async function cmdQuickstart(args: string[]): Promise<void> {
       scopes?: string[];
     }>;
   } catch (err) {
+    if (isCliExit(err)) throw err;
     stderr.write(`error: could not list connected services (${(err as Error).message}).\n`);
-    process.exit(1);
+    exit(1);
   }
   const providerConnection = connected.find((c) => c.provider === providerInput && c.status === 'active');
   if (!providerConnection) {
@@ -203,7 +206,7 @@ export async function cmdQuickstart(args: string[]): Promise<void> {
         `    ${DASHBOARD_URL}/services\n\n` +
         `  Then re-run:  ${invokeHint(`quickstart --provider ${providerInput}`)}\n\n`,
     );
-    process.exit(1);
+    exit(1);
   }
 
   // 3. Register the agent with the safe preset. Reuse a same-named agent
@@ -223,7 +226,7 @@ export async function cmdQuickstart(args: string[]): Promise<void> {
           `Choose another name, for example:\n` +
           `  ${invokeHint(`quickstart --provider ${providerInput} --agent ${agentName}-stack`)}\n`,
       );
-      process.exit(1);
+      exit(1);
     }
     agentId = existing.id;
     stdout.write(
@@ -253,7 +256,7 @@ export async function cmdQuickstart(args: string[]): Promise<void> {
     stderr.write(
       `error: the ${providerInput} connection has no grantable scopes. Verify the connection in the Console.\n`,
     );
-    process.exit(1);
+    exit(1);
   }
   if (grantBody) {
     await governedApi('POST', '/v1/services/grant', { body: grantBody });
@@ -274,19 +277,21 @@ export async function cmdQuickstart(args: string[]): Promise<void> {
       body: quickstartMissionStartBody(agentId, providerInput),
     });
   } catch (err) {
+    if (isCliExit(err)) throw err;
     stderr.write(`error: could not open a Mission and issue its passport (${(err as Error).message}).\n`);
-    process.exit(1);
+    exit(1);
   }
 
   try {
     await PROVIDER_CALLS[providerInput](opStack, started.passport.token);
   } catch (err) {
+    if (isCliExit(err)) throw err;
     stderr.write(
       `error: the governed ${providerInput} call failed (${(err as Error).message}).\n` +
         `If this is a scope error, ensure the agent is granted ${providerInput}.\n`,
     );
     await completeMission(started.mission_id);
-    process.exit(1);
+    exit(1);
   }
 
   stdout.write(`  ✓ call succeeded\n`);

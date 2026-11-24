@@ -9,6 +9,18 @@ from urllib.parse import quote
 from .client import HttpClient
 
 
+def _page_params(limit: int | None, after: str | None, view: str | None, **extra: str | None) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    if limit is not None:
+        params["limit"] = limit
+    if after is not None:
+        params["after"] = after
+    if view is not None:
+        params["view"] = view
+    params.update({name: value for name, value in extra.items() if value is not None})
+    return params
+
+
 class ServiceService:
     def __init__(self, client: HttpClient):
         self._client = client
@@ -21,6 +33,23 @@ class ServiceService:
 
     def list_available(self) -> builtins.list[dict[str, Any]]:
         return cast("builtins.list[dict[str, Any]]", self._client.get("/v1/services"))
+
+    def list_available_page(
+        self,
+        *,
+        limit: int | None = None,
+        after: str | None = None,
+        view: str | None = None,
+        q: str | None = None,
+    ) -> dict[str, Any]:
+        """One page of the service catalogue: ``{"services": [...], "next_cursor": ..., "total": ...}``.
+
+        ``view`` is ``"summary"`` (the default: ``id``, ``provider``, ``name`` and a short ``description``) or
+        ``"full"``. ``limit`` is 1 to 200 (50 when not given); pass ``next_cursor`` back as ``after``. ``q`` keeps the
+        services whose provider, name or description contains the text; ``total`` counts the matches whatever the page.
+        ``list_available()`` is the whole catalogue, unchanged.
+        """
+        return cast("dict[str, Any]", self._client.get("/v1/services", params=_page_params(limit, after, view, q=q)))
 
     def list_templates(self) -> builtins.list[dict[str, Any]]:
         return cast("builtins.list[dict[str, Any]]", self._client.get("/v1/services/templates"))
@@ -91,12 +120,13 @@ class ServiceService:
         custom: dict[str, Any] | None = None,
         connect: dict[str, Any] | None = None,
         connection_name: str | None = None,
+        connection_id: str | None = None,
     ) -> dict[str, Any]:
         """Connect a service without the credential passing through this program or a chat.
 
         Creates a one-time link the person opens in their own browser, signed in to STACK. It is bound to
         this account and member, works once, expires after 10 minutes, and any number can be open at once.
-        Give exactly one of ``service_id`` and ``custom``. ``service_id`` is a
+        Give exactly one of ``service_id``, ``custom``, ``connect`` and ``connection_id``. ``service_id`` is a
         catalog service id or provider name; ``scopes`` are the OAuth scopes to ask for when the service
         connects through the provider's own sign-in (omit for the service defaults). ``custom`` is the
         customer's own API that takes a key or token: ``{"name": ..., "allowed_hosts": [...]}`` (a name of up
@@ -109,15 +139,30 @@ class ServiceService:
         "gelato" | "prodigi" | "printful" | "lulu"}``, ``{"kind": "telegram_bot", "account_id": ...}`` (an agent
         account's own Telegram bot) or ``{"kind": "post_address"}`` (the street address's mailbox.bot key).
 
+        ``connection_id`` is a connection the account already holds (``scon_*``): the link replaces that connection's
+        key, which keeps its id, name and every agent's grant, and takes no ``connection_name`` or ``scopes``.
+        The link reads
+        back ``replaces_connection_id``.
+
         ``connection_name`` names the connection the link makes; see :meth:`connect`. It is sent beside
         ``service_id``, inside ``custom`` for a custom link, and refused with ``connect``.
 
         Returns the link (``link_id``, ``name``, ``provider``, ``service_id``, ``method`` ``oauth`` or ``key``,
-        ``status``, ``connection_id``, ``expires_at``, ``created_at``, ``completed_at``) and ``url``, the
+        ``status``, ``connection_id``, ``replaces_connection_id``, ``expires_at``, ``created_at``, ``completed_at``) and
+        ``url``, the
         only copy of the one-time URL: show it to the person, never log it. An agent context is refused.
         """
-        if sum(value is not None for value in (service_id, custom, connect)) != 1:
-            raise ValueError("give exactly one of service_id, custom or connect")
+        if sum(value is not None for value in (service_id, custom, connect, connection_id)) != 1:
+            raise ValueError("give exactly one of service_id, custom, connect or connection_id")
+        if connection_id is not None:
+            if connection_name is not None or scopes:
+                raise ValueError(
+                    "connection_id replaces the key of a connection; it takes no connection_name or scopes"
+                )
+            return cast(
+                "dict[str, Any]",
+                self._client.post("/v1/services/connect-links", json={"connection_id": connection_id}),
+            )
         if connect is not None and connection_name is not None:
             raise ValueError(
                 "connection_name does not apply to a connect link; it names a service_id or custom connection"
@@ -167,8 +212,40 @@ class ServiceService:
     def verify(self, connection_id: str) -> dict[str, Any]:
         return cast("dict[str, Any]", self._client.post(f"/v1/services/{connection_id}/verify"))
 
+    def replace_credential(self, connection_id: str, credential: dict[str, str]) -> dict[str, Any]:
+        """Put a new key on a connection the account already holds, keeping its id, name and every agent's grant.
+
+        ``credential`` is the field names and values a connect takes (a key service has one field, ``api_key``; 1 to 20
+        fields). The key goes in the request body only, never in the URL. The API checks it at the provider before it
+        replaces the old one, and neither the key nor any hint of it is in the answer or the audit record. Owner or
+        admin;
+        an agent context is refused. Read the key from stdin or a vault, never a literal; to have the person type it
+        themselves, use ``create_connect_link(connection_id=...)``.
+        """
+        return cast(
+            "dict[str, Any]",
+            self._client.post(
+                f"/v1/services/{quote(connection_id, safe='')}/replace-credential", json={"credential": credential}
+            ),
+        )
+
     def disconnect(self, connection_id: str) -> dict[str, Any]:
-        return cast("dict[str, Any]", self._client.delete(f"/v1/services/{connection_id}/disconnect"))
+        """Close a connection. Every agent's grant on it ends with it.
+
+        The answer is the connection plus ``agents_losing_access``: a list of ``{"agent_id", "agent_name"}`` for the
+        agents that held a grant (their Passports are revoked). Read the same list beforehand with
+        :meth:`agents_holding_grants`.
+        """
+        return cast("dict[str, Any]", self._client.delete(f"/v1/services/{quote(connection_id, safe='')}/disconnect"))
+
+    def agents_holding_grants(self, connection_id: str) -> builtins.list[dict[str, Any]]:
+        """The agents that hold a grant on a connection: who would lose access if it were disconnected.
+
+        Each is ``{"agent_id", "agent_name"}`` (``agent_name`` is ``None`` when it could not be read). Owner or admin;
+        an agent is refused.
+        """
+        answer = cast("dict[str, Any]", self._client.get(f"/v1/services/{quote(connection_id, safe='')}/agents"))
+        return cast("list[dict[str, Any]]", answer["agents"])
 
     def grant_agent_access(
         self,

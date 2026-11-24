@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLOWS, flowSource, routeSource, stageFiles } from './flow-source.js';
+import { FLOWS, routeSource, stageFiles } from './flow-source.js';
 
 /**
  * A split route is only as well tested as its flattened source is faithful. The
@@ -13,7 +13,7 @@ import { FLOWS, flowSource, routeSource, stageFiles } from './flow-source.js';
 
 describe.each(Object.entries(FLOWS).filter(([, flow]) => flow.stages.length > 0))(
   'stage flow: %s',
-  (name, flow) => {
+  (_name, flow) => {
     it('lists every module of its stage directory, so none hides from the structural tests', () => {
       expect([...flow.stages].sort()).toEqual(stageFiles(flow));
     });
@@ -37,11 +37,6 @@ describe.each(Object.entries(FLOWS).filter(([, flow]) => flow.stages.length > 0)
           .replace(/\/\*[\s\S]*?\*\//g, '');
         expect(text, `${flow.dir}/${stage} registers a route`).not.toMatch(/\bapp\.(get|post|put|patch|delete|all)\s*[<(]/);
       }
-    });
-
-    it('flattens to a text that contains the registrar and every stage', () => {
-      const text = flowSource(name);
-      expect(text.length).toBeGreaterThan(routeSource(flow.registrar).length);
     });
   },
 );

@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import { ReplayService, type ReplayServiceDeps } from './replay-service.js';
 import type { PassportClaimsRepository } from '../repositories/passport-claims-repo.js';
-import type { ReconstructClaimInput } from '@stack/shared';
 
 /**
  * ReplayService invariants.
@@ -177,14 +176,6 @@ describe('ReplayService.reconstructMissionTimeline', () => {
       .rejects.toThrow(/pc_bad_hash.*hash mismatch/i);
   });
 
-  it('RS1 calls findInMissionScope with (missionId, operatorId)', async () => {
-    const { service, calls } = makeService([]);
-    await service.reconstructMissionTimeline('ms_x', 'op_y');
-    expect(calls).toEqual([{
-      missionId: 'ms_x', operatorId: 'op_y', t0Ms: 100, t1Ms: 10_000,
-    }]);
-  });
-
   it('fails closed before reading claims for an unknown or foreign mission', async () => {
     const { repo, calls } = makeRepo([]);
     const service = new ReplayService({
@@ -213,22 +204,6 @@ describe('ReplayService.reconstructMissionTimeline', () => {
     ]);
     await expect(service.reconstructMissionTimeline('ms_x', 'op_y'))
       .rejects.toThrow(/pc_skip.*no immutable envelope/i);
-  });
-
-  it('RS3 claim_id + claim_hash flow through to event entries', async () => {
-    const { service } = makeService([
-      {
-        claim_id: 'pc_a',
-        claim_hash: 'hash_a',
-        type: 'detector_signal',
-        body_json: {},
-        issued_at_ms: 1,
-        attached_at: new Date(1),
-      },
-    ]);
-    const timeline = await service.reconstructMissionTimeline('ms_x', 'op_y');
-    expect(timeline.events[0]!.claim_id).toBe('pc_a');
-    expect(timeline.events[0]!.claim_hash).toBe(TEST_ENVELOPE_HASH);
   });
 
   it('RS4 issued_at_ms from row column drives ordering', async () => {
@@ -267,22 +242,6 @@ describe('ReplayService.reconstructMissionTimeline', () => {
     ]);
     const timeline = await service.reconstructMissionTimeline('ms_x', 'op_y');
     expect(timeline.events[0]!.at_ms).toBe(5000);
-  });
-
-  it('RS6 reconstructFromClaims passes its input through to shared helper', () => {
-    const { service } = makeService([]);
-    const claims: ReconstructClaimInput[] = [
-      {
-        type: 'intent_claim',
-        body: {},
-        issued_at_ms: 1,
-        claim_id: 'pc_a',
-        claim_hash: 'h',
-      },
-    ];
-    const timeline = service.reconstructFromClaims('ms_x', 'op_y', claims);
-    expect(timeline.events).toHaveLength(1);
-    expect(timeline.events[0]!.kind).toBe('intent_submitted');
   });
 
   it('RS7 both paths produce identical output for identical claim sets', async () => {

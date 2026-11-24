@@ -46,8 +46,10 @@ export function registerFleetRoutes(app: FastifyInstance, services: Services) {
     const rows = await services.fleetRepo.list(request.operatorId);
     return rows.map(({ root_agent_id: _root, ...row }) => row);
   });
-  app.get<{ Params: { id: string } }>('/v1/fleets/:id', { preHandler: admin }, request =>
-    services.fleetRepo.policySummary(request.operatorId, request.params.id));
+  app.get<{ Params: { id: string } }>('/v1/fleets/:id', { preHandler: admin }, async request => {
+    await services.fleetRepo.requirePolicy(request.operatorId, request.params.id);
+    return services.fleetRepo.policySummary(request.operatorId, request.params.id);
+  });
   app.get<{ Params: { agentId: string } }>('/v1/fleets/membership/:agentId', { preHandler: admin }, request =>
     services.fleetRepo.memberSummary(request.operatorId, request.params.agentId));
 
@@ -66,6 +68,7 @@ export function registerFleetRoutes(app: FastifyInstance, services: Services) {
 
   app.put<{ Params: { id: string } }>('/v1/fleets/:id', { preHandler: [auth, denyAgentContexts, requireOperatorAdmin, fleetsNeedControls] }, async request => {
     const input = FleetPolicyInput.parse(request.body);
+    await services.fleetRepo.requirePolicy(request.operatorId, request.params.id);
     const expectedRevision = z.coerce.number().int().positive().parse(request.headers['if-match']);
     const key = z.string().min(8).max(128).parse(request.headers['idempotency-key']);
     for (const rule of input.rules) services.serviceConnection.assertConnectionAccess(request.allowedConnections, rule.access.connection_id);
@@ -79,12 +82,14 @@ export function registerFleetRoutes(app: FastifyInstance, services: Services) {
   });
 
   app.post<{ Params: { id: string } }>('/v1/fleets/:id/revoke', { preHandler: [auth, denyAgentContexts, requireOperatorAdmin, fleetsNeedControls] }, async request => {
+    await services.fleetRepo.requirePolicy(request.operatorId, request.params.id);
     await services.fleet.revoke(request.operatorId, request.params.id);
     await services.audit.write({ ctx: auditCtx(request), layer: 'vault', action: 'fleet.policy.revoke', outcome: 'success', duration_ms: 0 });
     return { success: true };
   });
 
   app.get<{ Params: { id: string } }>('/v1/fleets/:id/members', { preHandler: admin }, async request => {
+    await services.fleetRepo.requirePolicy(request.operatorId, request.params.id);
     return services.fleetRepo.members(request.operatorId, request.params.id, pagination(request.query));
   });
   app.post<{ Params: { id: string; agentId: string } }>('/v1/fleets/:id/members/:agentId/revoke', { preHandler: [auth, denyAgentContexts, requireOperatorAdmin, fleetsNeedControls] }, async request => {

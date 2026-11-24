@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { api, takeFlag } from './api.js';
+import { flag, positional, refusePassportInArgv, stdinPassportHeaders as passportHeaders, takeSwitch, wholeNumber } from './account-args.js';
 import { printJson } from './format.js';
-import { readSecretFromStdin } from './secret-input.js';
 
 // Account memory: Graphiti, a graph of facts with the time each held, one per
 // account and shared by its agents. The commands are the tools of Graphiti's own
@@ -14,14 +14,7 @@ import { readSecretFromStdin } from './secret-input.js';
 // runs as the operator. The text of a write comes from the argument, --file or
 // --text; it is never taken from stdin, which is the Passport's.
 
-const PASSPORT_ARGV_FLAGS = new Set(['--passport', '--passport-token', '--token']);
 const SOURCES = ['text', 'json', 'message'] as const;
-
-function flag(args: string[], name: string): string | undefined {
-  const value = takeFlag(args, name);
-  if (value === true) throw new Error(`${name} needs a value`);
-  return typeof value === 'string' ? value : undefined;
-}
 
 function repeated(args: string[], name: string): string[] {
   const out: string[] = [];
@@ -29,44 +22,10 @@ function repeated(args: string[], name: string): string[] {
   return out;
 }
 
-function wholeNumber(args: string[], name: string): number | undefined {
-  const value = flag(args, name);
-  if (value === undefined) return undefined;
-  if (!/^\d+$/.test(value)) throw new Error(`${name} must be a whole number`);
-  return Number(value);
-}
-
-/** A switch never takes a value, so it cannot swallow the positional after it. */
-function takeSwitch(args: string[], name: string): boolean {
-  const index = args.indexOf(name);
-  if (index === -1) return false;
-  args.splice(index, 1);
-  return true;
-}
-
-function positional(args: string[], what: string): string {
-  const value = args[0] && !args[0].startsWith('--') ? args.shift() : undefined;
-  if (!value) throw new Error(`Invalid input: ${what} is required`);
-  return value;
-}
-
 function required(args: string[], name: string): string {
   const value = flag(args, name);
   if (value === undefined) throw new Error(`Invalid input: ${name} is required`);
   return value;
-}
-
-function refusePassportInArgv(args: string[]): void {
-  if (args.some((arg) => PASSPORT_ARGV_FLAGS.has(arg.split('=')[0] ?? arg))) {
-    throw new Error('Passport tokens must not be placed in argv. Pipe the token on stdin or type it at the hidden prompt.');
-  }
-}
-
-async function passportHeaders(args: string[]): Promise<{ headers?: Record<string, string> }> {
-  if (!takeSwitch(args, '--passport-stdin')) return {};
-  const token = await readSecretFromStdin('Passport token: ');
-  if (!token) throw new Error("No Passport token: pipe the account agent's Passport on stdin or type it at the prompt");
-  return { headers: { 'X-Passport-Token': token } };
 }
 
 /** The text of a write: the quoted argument, or --text, or the contents of --file. */
@@ -270,11 +229,13 @@ export async function cmdMemory(argv: string[]): Promise<void> {
   if (sub === 'settings') {
     const enabled = flag(args, '--enabled');
     const callAccess = flag(args, '--call-memory-access');
-    if (enabled === undefined && callAccess === undefined) return printJson(await api('GET', '/v1/memory/settings'));
+    const steering = flag(args, '--agents-may-steer-extraction');
+    if (enabled === undefined && callAccess === undefined && steering === undefined) return printJson(await api('GET', '/v1/memory/settings'));
     return printJson(await api('PUT', '/v1/memory/settings', {
       body: {
         ...(enabled !== undefined ? { enabled: onOff(enabled, '--enabled') } : {}),
         ...(callAccess !== undefined ? { call_memory_access: onOff(callAccess, '--call-memory-access') } : {}),
+        ...(steering !== undefined ? { agents_may_steer_extraction: onOff(steering, '--agents-may-steer-extraction') } : {}),
       },
     }));
   }

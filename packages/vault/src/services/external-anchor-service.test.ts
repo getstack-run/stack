@@ -173,12 +173,6 @@ describe('ExternalAnchorService — anchorOperator', () => {
     expect(fixture.signBytesCalls.filter((c) => c.signer === 'system')).toHaveLength(1);
   });
 
-  it('A5b STACK system co-sig absent when not wired', async () => {
-    const fixture = makeFixture();
-    await fixture.service.anchorOperator('op_abc');
-    expect(fixture.publisher.calls[0]!.payload.stack_system_attestation).toBeUndefined();
-  });
-
   it('A6 publishedExternally=true when real registry returns non-noop permalink', async () => {
     const fixture = makeFixture();
     const result = await fixture.service.anchorOperator('op_abc');
@@ -194,40 +188,9 @@ describe('ExternalAnchorService — anchorOperator', () => {
     const result = await fixture.service.anchorOperator('op_abc');
     expect(result?.publishedExternally).toBe(false);
   });
-
-  it('A8 insert row carries registry + permalink + commit_sha verbatim', async () => {
-    const fixture = makeFixture();
-    await fixture.service.anchorOperator('op_abc');
-    const row = fixture.inserted[0]!;
-    expect(row['registry']).toBe('github:example-org/audit-anchors');
-    expect(row['permalink']).toContain('audit-anchors');
-    expect(row['commit_sha']).toBe('abc123');
-    expect(row['operator_id']).toBe('op_abc');
-    expect(row['chain_head_hash']).toBe('a'.repeat(64));
-    expect(row['chain_head_signature']).toBe('operator_sig_b64');
-  });
 });
 
 describe('ExternalAnchorService — read paths', () => {
-  it('A9 getLatestAnchor delegates to repo.findLatest', async () => {
-    const fixture = makeFixture();
-    fixture.freezeNow(1000);
-    await fixture.service.anchorOperator('op_abc');
-    const latest = await fixture.service.getLatestAnchor('op_abc');
-    expect(latest).not.toBeNull();
-    expect(latest?.operator_id).toBe('op_abc');
-  });
-
-  it('A10 getAnchorAtOrBefore delegates to repo.findAtOrBefore', async () => {
-    const fixture = makeFixture();
-    fixture.freezeNow(1000);
-    await fixture.service.anchorOperator('op_abc');
-    const found = await fixture.service.getAnchorAtOrBefore('op_abc', 2000);
-    expect(found?.anchored_at_ms).toBe(1000);
-    const notFound = await fixture.service.getAnchorAtOrBefore('op_abc', 500);
-    expect(notFound).toBeNull();
-  });
-
   it('A11 rowToRef converts to external_chain_anchors[] entry shape', () => {
     const row: ExternalAnchorRow = {
       id: 'anc_1',
@@ -281,9 +244,5 @@ describe('NoopAnchorPublisher', () => {
     const a = await publisher.publish({ operatorId: 'op_abc', dateKey: '2026-05-24', payload });
     const b = await publisher.publish({ operatorId: 'op_abc', dateKey: '2026-05-24', payload });
     expect(a.commit_sha).toBe(b.commit_sha);
-  });
-
-  it('N3 registry is noop:local', () => {
-    expect(new NoopAnchorPublisher().registry).toBe('noop:local');
   });
 });

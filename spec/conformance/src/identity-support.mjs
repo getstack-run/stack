@@ -42,6 +42,18 @@ export const randomToken = (bytes = 16) => randomBytes(bytes).toString('base64ur
 
 export const unixNow = () => Math.floor(Date.now() / 1000);
 
+/**
+ * How the kit lets a rate limit window pass before it asks again: by default it sleeps for the window it was told about. A harness
+ * that owns the server under test can replace the sleep with something that ends the window at once (clears the server's counters);
+ * the server has still answered 429 and the kit still asks again, only the waiting is the harness's to shorten. Returns the earlier waiter.
+ */
+let rateLimitWait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000 + 250));
+export function setRateLimitWait(waiter) {
+  const earlier = rateLimitWait;
+  rateLimitWait = waiter ?? ((seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000 + 250)));
+  return earlier;
+}
+
 /** A JSON request. Never throws on a status; returns `{ status, headers, body, text }`, with `body` parsed when it is JSON. */
 export async function callJson(base, path, { method = 'GET', headers = {}, body, rawBody, form, timeoutMs = 15_000, redirect = 'manual', waitOnRateLimit = true } = {}) {
   const init = { method, headers: { ...headers }, redirect };
@@ -64,7 +76,7 @@ export async function callJson(base, path, { method = 'GET', headers = {}, body,
     // A window of more than two minutes is not one to wait for (an hourly limit): the caller sees the 429.
     if (Number.isFinite(after) && after > 120) break;
     await response.arrayBuffer();
-    await new Promise((resolve) => setTimeout(resolve, (Number.isFinite(after) && after > 0 ? after : 20) * 1000 + 250));
+    await rateLimitWait(Number.isFinite(after) && after > 0 ? after : 20);
   }
   const text = await response.text();
   let parsed;

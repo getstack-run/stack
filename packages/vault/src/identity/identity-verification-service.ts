@@ -224,89 +224,9 @@ export class IdentityVerificationService {
       .where(and(eq(operators.id, operatorId), isNull(operators.identity_verified_at)));
   }
 
-  /** Complete a verification flow. Stores encrypted assertions + PII as identity claims. */
+  /** Complete a verification flow. Stores encrypted assertions + PII as identity claims. The provider is given the session reference to complete. */
   async complete(operatorId: string, providerKey: string, sessionRef: string) {
-    const provider = this.registry.get(providerKey);
-    if (!provider) throw new NotFoundError('IdentityProvider', providerKey);
-
-    const providerRecord = await this.identityRepo.findProviderByKey(providerKey);
-    if (!providerRecord) throw new NotFoundError('IdentityProvider', providerKey);
-
-    const session = await this.assertOwnedPendingSession(operatorId, providerKey, sessionRef);
-
-    const result = await provider.complete(operatorId, sessionRef);
-
-    // Update session status
-    await this.db
-      .update(identityVerificationSessions)
-      .set({
-        status: result.success ? 'completed' : 'failed',
-        completed_at: new Date(),
-        provider_data: result.raw_response
-          ? (await this.kms.encrypt(JSON.stringify(result.raw_response), { operator_id: operatorId, store: 'identity_session' })).ciphertext
-          : null,
-      })
-      .where(
-        and(
-          eq(identityVerificationSessions.session_ref, sessionRef),
-          eq(identityVerificationSessions.operator_id, operatorId),
-        ),
-      );
-
-    if (!result.success) {
-      return { success: false, claims: [] };
-    }
-
-    // Store each verified claim
-    const storedClaims = await Promise.all(
-      result.claims.map(async (claim: VerifiedClaim) => {
-        const { ciphertext: assertionEncrypted } = await this.kms.encrypt(claim.assertion, { operator_id: operatorId, store: 'identity_claim_assertion' });
-
-        // For Layer 2 (identity), encrypt PII payload separately
-        let payloadEncrypted: string | null = null;
-        if (claim.layer === 'identity' && claim.metadata?.['pii']) {
-          const piiPayload = JSON.stringify(claim.metadata['pii']);
-          const { ciphertext } = await this.kms.encrypt(piiPayload, { operator_id: operatorId, store: 'identity_claim_pii' });
-          payloadEncrypted = ciphertext;
-        }
-
-        const cappedExpiry = await this._capExpiry(operatorId, claim.expires_at);
-
-        const stored = await this.identityRepo.createClaim({
-          id: ids.identityClaim(),
-          operator_id: operatorId,
-          provider_id: providerRecord.id,
-          provider_key: providerKey,
-          layer: claim.layer,
-          claim_type: claim.claim_type,
-          assurance_level: claim.assurance_level,
-          verified_at: claim.verified_at,
-          expires_at: cappedExpiry,
-          assertion_encrypted: assertionEncrypted,
-          payload_encrypted: payloadEncrypted,
-        });
-        // Skip emit for workload-layer claims — those ride the
-        // svid_attestation / workload_attestation envelopes
-        // not the identity_claim envelope.
-        if (claim.layer === 'humanity' || claim.layer === 'identity' || claim.layer === 'delegation') {
-          await this.emitIdentityClaimEnvelope({
-            operatorId,
-            rowId: stored.id,
-            providerKey,
-            layer: claim.layer,
-            claimType: claim.claim_type,
-            assuranceLevel: claim.assurance_level,
-            verifiedAt: claim.verified_at,
-            expiresAt: cappedExpiry,
-            assertionEncrypted,
-          });
-        }
-        return stored;
-      }),
-    );
-
-    await this.markOwnerVerified(operatorId, providerKey, session);
-    return { success: true, claims: storedClaims };
+    return this.completeWithToken(operatorId, providerKey, sessionRef, sessionRef);
   }
 
   /**

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Intuit QuickBooks Online API — https://developer.intuit.com/app/developer/qbo/docs/api/accounting.
 // Base: quickbooks.api.intuit.com/v3/company/{realmId}/{resource}. Realm IDs
@@ -13,7 +14,6 @@ const realmFmt = z
   .regex(/^[0-9]+$/, 'realmId must be numeric');
 const realmList = z.union([realmFmt, z.array(realmFmt).min(1)]);
 type RealmList = z.infer<typeof realmList>;
-const toList = (v: RealmList): string[] => (Array.isArray(v) ? v : [v]);
 
 function realmPath(realm: RealmList, suffix: string) {
   const list = toList(realm);

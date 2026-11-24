@@ -108,6 +108,7 @@ stack.agents.setup(agent, grants=None, allowed_hosts=None)  # register + first g
 stack.agents.dismiss_warnings(agent_id)  # resolve an agent's open warnings; criticals stay open
 stack.agents.get(agent_id)
 stack.agents.list()
+stack.agents.list_page(limit=50, after=None, view="summary")  # a page: {"agents": [...], "next_cursor": ...}
 stack.agents.update(agent_id, **fields)
 stack.agents.unblock(agent_id)
 
@@ -122,6 +123,7 @@ stack.passports.issue(agent_id, mission_ids=[mission_id], intent=None, services=
 stack.passports.mission(agent_id, intent, services, ...)  # context manager: Mission + passport, closed on exit
 stack.passports.verify(token)
 stack.passports.revoke(jti, reason=None)
+stack.passports.list_active_page(limit=50, after=None, view="summary")  # a page of the active ones: {"passports": [...], "next_cursor": ..., "total": ...}
 stack.passports.checkpoint(jti, services_used, actions_count, ...)
 stack.passports.checkout(jti, services_used, actions_count, ...)
 stack.passports.report(jti)
@@ -136,10 +138,14 @@ stack.services.list()
 stack.services.connect_custom(name, credential, ..., connection_name="Work")  # a second connection of a service needs a name
 stack.services.rename(connection_id, "Personal")  # owner or admin
 stack.services.verify(connection_id)
-stack.services.disconnect(connection_id)
+stack.services.disconnect(connection_id)  # also answers "agents_losing_access": [{"agent_id", "agent_name"}, ...]
+stack.services.agents_holding_grants(connection_id)  # the same agents, before you disconnect
+stack.services.replace_credential(connection_id, {"api_key": key})  # new key, same id, name and grants; owner or admin
 stack.services.create_connect_link("github", scopes=None)  # one-time link: {"link_id", "status", "url", ...}
 stack.services.get_connect_link(link_id)  # pending, connected (connection_id) or expired; never the url
 stack.services.list_connect_links()  # the links still waiting, newest first
+stack.services.create_connect_link(connection_id="scon_...")  # a link where the person enters the new key of that connection
+stack.services.list_available_page(limit=50, after=None, view="summary", q=None)  # a page of the catalogue
 
 # Governance approvals (read only: a person decides in the dashboard)
 stack.governance.get_approval(approval_id)  # {"approval", "payload_hash", "approval_url"}
@@ -174,6 +180,9 @@ account = stack.accounts.open(
 stack.accounts.get(account_id)
 stack.accounts.list(limit=None)
 stack.accounts.close(account_id)
+# Owner or admin only: add one piece to an account opened without it. idempotency_key is 8 to 128 characters;
+# a retry with the same key returns the account, a piece the account already has is a 409.
+stack.accounts.add_piece(account_id, {"piece": "browser"}, idempotency_key="add-browser-support-1")
 
 stack.accounts.messages.list(account_id, limit=None, cursor=None, channel=None, passport_token=None)
 # A received email's attachments are saved to the agent's drive: content.attachments[].file_id, or not_saved with the reason

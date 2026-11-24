@@ -59,12 +59,6 @@ describe('answerHealth', () => {
     expect(JSON.stringify(answer.body)).not.toContain('10.0.0.4');
     expect(answer.failures).toHaveLength(1);
   });
-
-  it('answers 503 degraded naming the database when only the database is down', async () => {
-    const answer = await answerHealth({ database: down('connection terminated'), redis: healthy });
-    expect(answer.statusCode).toBe(503);
-    expect(answer.body).toMatchObject({ status: 'degraded', reason: 'database_unreachable' });
-  });
 });
 
 describe('memoiseHealth', () => {

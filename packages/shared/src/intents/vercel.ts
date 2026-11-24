@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Vercel REST API — https://api.vercel.com. Scoping is typically by
 // projectId (body.projectId or query.projectId) or teamId (query.teamId).
@@ -12,7 +13,6 @@ import { defineIntent } from './types.js';
 const idFmt = z.string().min(1).max(128);
 const idList = z.union([idFmt, z.array(idFmt).min(1)]);
 type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 
 function queryAllowConstraint(key: string, ids: IdList): Constraint {
   const list = toList(ids);

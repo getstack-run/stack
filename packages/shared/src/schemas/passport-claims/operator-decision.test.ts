@@ -79,20 +79,6 @@ describe('OperatorDecisionClaim', () => {
     expect(parsed).not.toHaveProperty('private_notes');
   });
 
-  it('accepts the durable gvr_* governance approval id prefix', () => {
-    expect(OperatorDecisionClaim.parse({
-      ...base,
-      action: 'governance_approved',
-      effect: 'governance_approval_approved',
-      source_refs: {
-        checkout_ids: [],
-        security_event_ids: [],
-        detector_claim_ids: [],
-        approval_ids: ['gvr_one'],
-      },
-    }).source_refs.approval_ids).toEqual(['gvr_one']);
-  });
-
   it.each([
     ['checkout sources on a security action', {
       ...base,

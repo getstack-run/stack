@@ -13,7 +13,7 @@ export interface SchemaLike {
 }
 
 // The slice of a Zod schema this test walks to find the declared keys.
-export interface Walkable {
+interface Walkable {
   shape?: Record<string, unknown>;
   _def?: { schema?: Walkable; innerType?: Walkable };
 }
@@ -32,10 +32,10 @@ export interface Captured {
   headers: Record<string, string>;
 }
 
-export const BASE_URL = 'http://api.fixture';
+const BASE_URL = 'http://api.fixture';
 
 /** Unsigned JWT with a far-future exp; the SDK only decodes it, never verifies. */
-export function fakeJwt(claims: Record<string, unknown> = {}, expiresInSeconds = 900): string {
+function fakeJwt(claims: Record<string, unknown> = {}, expiresInSeconds = 900): string {
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const exp = Math.floor(Date.now() / 1000) + expiresInSeconds;
   return `${encode({ alg: 'none' })}.${encode({ exp, ...claims })}.sig`;

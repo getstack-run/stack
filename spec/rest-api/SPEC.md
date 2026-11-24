@@ -23,7 +23,7 @@ Bodies, in both directions, are one JSON value in UTF-8 (`application/json`). A 
 
 <!-- spec:generated:rest-counts -->
 
-The engine's document lists 318 operations on 266 paths, in 41 groups (OpenAPI tags). 42 of them take no bearer credential: they are public, or carry a credential of their own kind (a signed request, a token in the path).
+The engine's document lists 320 operations on 268 paths, in 41 groups (OpenAPI tags). 42 of them take no bearer credential: they are public, or carry a credential of their own kind (a signed request, a token in the path).
 
 <!-- /spec:generated -->
 
@@ -104,8 +104,8 @@ with `WWW-Authenticate: Bearer error="insufficient_scope", scope="agents:write"`
 | `accounts:write` | 0 |
 | `accounts:act` | 0 |
 | `accounts:manage` | 24 |
-| `services:read` | 5 |
-| `services:write` | 12 |
+| `services:read` | 6 |
+| `services:write` | 13 |
 | `services:connect` | 3 |
 | `inbound-webhooks:read` | 2 |
 | `inbound-webhooks:write` | 2 |
@@ -544,6 +544,7 @@ The codes of the engine's source are the table that ends this section, generated
 |---|---|
 | `ACCOUNTABILITY_REQUIRED` | 400 |
 | `AGENT_JWT_REPLAYED` | 401 |
+| `AGENT_NOT_ACTIVE` | 403 |
 | `ALLOWANCE_EXHAUSTED` | 402 |
 | `AUTHORITY_REQUEST_EXPIRED` | 410 |
 | `AUTHORITY_STREAM_RESPONSE_TOO_LARGE` | 502 |
@@ -614,6 +615,7 @@ The codes of the engine's source are the table that ends this section, generated
 | `PROVIDER_CAPACITY_UNAVAILABLE` | 503 |
 | `RATE_LIMITED` | 429 |
 | `RECEIVER_AUTH_INVALID` | 401 |
+| `REQUEST_TOO_LARGE` | 413 |
 | `SAVE_OUTPUT_UNAVAILABLE` | 400 |
 | `SCHEMA_VALIDATION_FAILED` | 400 |
 | `SCOPE_ESCALATION` | 400 |

@@ -2,7 +2,9 @@ import { canonicalize, sha256, StackError } from '@stack/shared';
 import type { ProxyRequestInput } from '@stack/shared';
 import type { PreparedProxyRequest } from './prepared-proxy-request.js';
 
+/** @public Read as source text by the repository's doc-drift check, which keeps the docs' retry window equal to this. */
 export const STRIPE_RETRY_WINDOW_MS = 23 * 60 * 60 * 1_000;
+/** @public Read as source text by the repository's doc-drift check. */
 export const STRIPE_MAX_TRANSPORT_ATTEMPTS = 3;
 
 export interface ProxyProviderAdapter {
@@ -14,7 +16,7 @@ export interface ProxyProviderAdapter {
   retryDeadline: Date | null;
 }
 
-export const STRIPE_OPERATION_METADATA_FIELD = 'stack_operation';
+const STRIPE_OPERATION_METADATA_FIELD = 'stack_operation';
 
 /**
  * Bind a Stripe refund to a provider-visible, one-way operation marker. Stripe

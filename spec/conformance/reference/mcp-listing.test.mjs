@@ -50,6 +50,13 @@ describe('the reference MCP server', () => {
     expect(report.passed).toBe(report.results.length);
   });
 
+  it('passes as a server that lists everything the rules give from the start, with the loading checks skipped', async () => {
+    const report = await runMcpListingSuite({ open: referenceOpen(CATALOG, { onDemand: false }), catalog: CATALOG });
+    expect(report.failed, formatReport(report)).toBe(0);
+    expect(report.warnings, formatReport(report)).toBe(0);
+    expect(report.results.filter((r) => r.status === 'skip').map((r) => r.id)).toEqual(['ML14', 'ML15', 'ML16']);
+  });
+
   it('skips the change checks when the session cannot change its pieces', async () => {
     const open = referenceOpen(CATALOG);
     const report = await runMcpListingSuite({
@@ -61,6 +68,7 @@ describe('the reference MCP server', () => {
     });
     expect(report.failed, formatReport(report)).toBe(0);
     expect(report.results.filter((r) => r.status === 'skip').map((r) => r.id)).toEqual(['ML11', 'ML12', 'ML13']);
+    expect(report.failed, formatReport(report)).toBe(0);
   });
 });
 
@@ -78,7 +86,8 @@ describe('the engine\'s own MCP server', () => {
     const report = await runMcpListingSuite({ open: engineOpen(), catalog });
     expect(report.failed, formatReport(report)).toBe(0);
     expect(report.warnings, formatReport(report)).toBe(0);
-    expect(report.skipped).toBe(0);
+    // The engine does not load on demand: the three checks of loading are skipped.
+    expect(report.results.filter((r) => r.status === 'skip').map((r) => r.id)).toEqual(['ML14', 'ML15', 'ML16']);
   });
 });
 
@@ -91,7 +100,7 @@ describe('the suite fails a server with one defect', () => {
   });
 
   it('one that never sends the list-changed notice', async () => {
-    expect(mustFailed(await run({ neverNotify: true }))).toEqual(['ML11', 'ML12']);
+    expect(mustFailed(await run({ neverNotify: true }))).toEqual(['ML11', 'ML12', 'ML16']);
   });
 
   it('one that marks tools alwaysLoad true', async () => {
@@ -99,6 +108,14 @@ describe('the suite fails a server with one defect', () => {
   });
 
   it('one whose unlisted tools can still be called', async () => {
-    expect(mustFailed(await run({ callUnlisted: true }))).toEqual(['ML06']);
+    expect(mustFailed(await run({ callUnlisted: true }))).toEqual(['ML06', 'ML15']);
+  });
+
+  it('one that lists every tool the rules give to a new session, with nothing left to load', async () => {
+    expect(mustFailed(await run({ startWithEverything: true }))).toEqual(['ML14', 'ML15', 'ML16']);
+  });
+
+  it('one whose loading lists tools the rules do not give the session', async () => {
+    expect(mustFailed(await run({ loadIgnoresPieces: true }))).toEqual(expect.arrayContaining(['ML01', 'ML16']));
   });
 });

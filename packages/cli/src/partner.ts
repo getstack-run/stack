@@ -11,7 +11,8 @@
 // an account, which is why `account create` takes no --tier. Controls are the
 // account's own switch (`account controls`).
 
-import { stdout, stderr, exit } from 'node:process';
+import { stdout, stderr } from 'node:process';
+import { exit } from './exit.js';
 import { api, requireToken } from './api.js';
 import { invokeHint } from './auth.js';
 import { printJson } from './format.js';

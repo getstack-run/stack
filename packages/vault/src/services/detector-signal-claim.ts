@@ -1,7 +1,7 @@
 import { safeErrorSummary } from '@stack/shared';
 import type { ClaimRegistryService } from './claim-registry-service.js';
 
-export type DetectorSignalSeverity = 'info' | 'warning' | 'critical';
+type DetectorSignalSeverity = 'info' | 'warning' | 'critical';
 
 /**
  * Map the 3-level security-event severity to the 4-level detector_signal
@@ -9,7 +9,7 @@ export type DetectorSignalSeverity = 'info' | 'warning' | 'critical';
  * 3 levels today; 'warning' splits into 'medium' vs 'high' if a future
  * producer needs the finer grain.
  */
-export function toClaimSeverity(s: DetectorSignalSeverity): 'low' | 'medium' | 'high' | 'critical' {
+function toClaimSeverity(s: DetectorSignalSeverity): 'low' | 'medium' | 'high' | 'critical' {
   if (s === 'critical') return 'critical';
   if (s === 'warning') return 'medium';
   return 'low'; // 'info'

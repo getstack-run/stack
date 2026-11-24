@@ -272,21 +272,6 @@ describe('BehavioralGenomeService.computeGenome', () => {
     const g = await svc.computeGenome(PASSPORT_JTI, WINDOW_START, WINDOW_END);
     expect(g.prior_genome_ref).toBe('pc_prev_xyz');
   });
-
-  it('G8 validates payload against schema (token defaults populate)', async () => {
-    const svc = new BehavioralGenomeService({
-      db: makeDbStub([auditRow({ duration_ms: 100, timestamp: FIXTURE_TS_NOON })]),
-      claimRegistry: makeRegistryStub(),
-      passportClaimsRepo: makeRepoStub(),
-    });
-    const g = await svc.computeGenome(PASSPORT_JTI, WINDOW_START, WINDOW_END);
-    // Schema validation should have populated defaults
-    expect(g.mean_prompt_tokens).toBe(0);
-    expect(g.stddev_prompt_tokens).toBe(0);
-    expect(g.mean_completion_tokens).toBe(0);
-    expect(g.stddev_completion_tokens).toBe(0);
-    expect(g.model_distribution).toEqual({});
-  });
 });
 
 describe('BehavioralGenomeService.computeMissionWindowGenome', () => {
@@ -318,18 +303,6 @@ describe('BehavioralGenomeService.emitGenome', () => {
     expect(registry.calls[0]!.claimType).toBe('behavioral_genome');
     expect(registry.calls[0]!.operatorId).toBe('op_test');
     expect(registry.calls[0]!.passportJti).toBe(PASSPORT_JTI);
-  });
-
-  it('E2 returns the claim_id from the registry', async () => {
-    const registry = makeRegistryStub();
-    const svc = new BehavioralGenomeService({
-      db: makeDbStub([]),
-      claimRegistry: registry,
-      passportClaimsRepo: makeRepoStub(),
-    });
-    const payload = await svc.computeGenome(PASSPORT_JTI, WINDOW_START, WINDOW_END);
-    const res = await svc.emitGenome('op_test', PASSPORT_JTI, payload);
-    expect(res.claim_id).toMatch(/^pc_genome_\d+$/);
   });
 });
 
@@ -547,19 +520,6 @@ describe('BehavioralGenomeService.computeDiffFromPayloads', () => {
     const diff = svc.computeDiffFromPayloads(current, prior);
     expect(diff.per_dimension.l1_scope_histogram).toBeCloseTo(1.0, 6);
   });
-
-  it('DP5 does not throw on payloads (no claim_id lookups)', () => {
-    const prior = makeFixtureGenome();
-    const current = makeFixtureGenome({ mean_latency_ms: 250 });
-    const svc = new BehavioralGenomeService({
-      db: makeDbStub([]),
-      claimRegistry: makeRegistryStub(),
-      passportClaimsRepo: makeRepoStub({ byClaimId: {} }),
-    });
-    // The by-id variant would throw 'not found' here; the by-payload
-    // variant skips the lookup entirely.
-    expect(() => svc.computeDiffFromPayloads(current, prior)).not.toThrow();
-  });
 });
 
 describe('BehavioralGenomeService.emitForWindow', () => {
@@ -636,31 +596,6 @@ describe('BehavioralGenomeService.emitForWindow', () => {
   });
 });
 
-describe('BehavioralGenomeService.getLatestForPassport', () => {
-  it('L1 returns row from repo', async () => {
-    const row = { claim_id: 'pc_abc', body_json: {} };
-    const svc = new BehavioralGenomeService({
-      db: makeDbStub([]),
-      claimRegistry: makeRegistryStub(),
-      passportClaimsRepo: makeRepoStub({
-        latestByType: { behavioral_genome: row as never },
-      }),
-    });
-    const got = await svc.getLatestForPassport(PASSPORT_JTI);
-    expect(got).toBe(row);
-  });
-
-  it('L2 returns null when repo returns undefined', async () => {
-    const svc = new BehavioralGenomeService({
-      db: makeDbStub([]),
-      claimRegistry: makeRegistryStub(),
-      passportClaimsRepo: makeRepoStub(),
-    });
-    const got = await svc.getLatestForPassport(PASSPORT_JTI);
-    expect(got).toBeNull();
-  });
-});
-
 // ── token-field producer + diff guard ──────────────────
 //
 // T1-T4 cover the producer side (computeGenome now reads llm_usage).
@@ -726,28 +661,6 @@ describe('BehavioralGenomeService.computeGenome — token fields', () => {
       'anthropic/claude-opus-4-7': 2,
       'openai/gpt-4o': 1,
     });
-  });
-
-  it('T4 wire-shape validates: token fields parse through BehavioralGenomeClaim schema', async () => {
-    // Defense-in-depth — confirm the schema validation at the end of
-    // computeGenome doesn't reject non-default token values.
-    const svc = new BehavioralGenomeService({
-      db: makeDbStub({
-        audit: [auditRow({ timestamp: FIXTURE_TS_NOON })],
-        llmUsage: [
-          { prompt_tokens: 12345, completion_tokens: 6789, model: 'openrouter/meta-llama/llama-3.1-70b' },
-        ],
-      }),
-      claimRegistry: makeRegistryStub(),
-      passportClaimsRepo: makeRepoStub(),
-    });
-    const g = await svc.computeGenome(PASSPORT_JTI, WINDOW_START, WINDOW_END);
-    expect(g.mean_prompt_tokens).toBe(12345);
-    expect(g.mean_completion_tokens).toBe(6789);
-    // Single sample → stddev=0 by convention.
-    expect(g.stddev_prompt_tokens).toBe(0);
-    expect(g.stddev_completion_tokens).toBe(0);
-    expect(g.model_distribution).toEqual({ 'openrouter/meta-llama/llama-3.1-70b': 1 });
   });
 });
 

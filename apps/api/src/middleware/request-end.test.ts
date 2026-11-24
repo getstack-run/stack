@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { listen, pause } from '../test/http-hangup.js';
+import { listen, pause, until } from '../test/http-hangup.js';
 import { holdRequestEnd, onRequestEnd, releaseRequestEnd } from './request-end.js';
 
 // A request is over when its answer finished, when the action ended after its
@@ -68,7 +68,7 @@ describe('onRequestEnd, over a real socket', () => {
   it('runs once at the end of a request that finishes', async () => {
     const t = await serve();
     expect(await t.call('/ok', POST)).toBe(200);
-    await pause(50);
+    await until(() => t.ends.length > 0);
     expect(t.ends).toEqual([{ url: '/ok', status: 200 }]);
   });
 
@@ -78,7 +78,7 @@ describe('onRequestEnd, over a real socket', () => {
     // The action is still running: nothing is settled with a guess.
     expect(t.ends).toEqual([]);
     t.open();
-    await pause(100);
+    await until(() => t.ends.length > 0);
     expect(t.ends).toEqual([{ url: '/slow-bad', status: 400 }]);
   });
 
@@ -87,8 +87,32 @@ describe('onRequestEnd, over a real socket', () => {
     await t.hangUp('/slow-get');
     expect(t.ends).toEqual([]);
     t.open();
-    await pause(100);
+    await until(() => t.ends.length > 0);
     expect(t.ends).toEqual([{ url: '/slow-get', status: 200 }]);
+  });
+});
+
+describe('many registrations on one app', () => {
+  it('share one set of hooks, run in the order they were made, and one that throws does not stop the rest', async () => {
+    const app = Fastify();
+    apps.push(app);
+    const added = vi.spyOn(app, 'addHook');
+    const order: string[] = [];
+    for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) {
+      onRequestEnd(app, () => {
+        order.push(name);
+        if (name === 'b') throw new Error('b failed');
+      });
+    }
+    // Four hooks (request, response, send, abort) however many registrations there are.
+    expect(added).toHaveBeenCalledTimes(4);
+    app.post('/ok', async () => ({ ok: true }));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = await app.inject({ method: 'POST', url: '/ok', payload: {} });
+    expect(res.statusCode).toBe(200);
+    expect(order).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
   });
 });
 
@@ -100,7 +124,7 @@ describe('a hijacked reply', () => {
     expect(t.ends).toEqual([]);
     t.open();
     expect(await done).toBe(200);
-    await pause(100);
+    await until(() => t.ends.length > 0);
     expect(t.ends).toEqual([{ url: '/hijack-stream', status: 200 }]);
   });
 
@@ -110,7 +134,7 @@ describe('a hijacked reply', () => {
     // The client is gone, the handler is still working: the request is still open.
     expect(t.ends).toEqual([]);
     t.open();
-    await pause(150);
+    await until(() => t.ends.length > 0);
     expect(t.ends).toEqual([{ url: '/hijack-stream', status: 200 }]);
   });
 
@@ -122,7 +146,7 @@ describe('a hijacked reply', () => {
     expect(status).not.toHaveBeenCalled();
     t.open();
     await done;
-    await pause(100);
+    await until(() => t.ends.length > 0);
     expect(status).toHaveBeenCalledWith(200);
     expect(t.ends).toEqual([{ url: '/hijack-throw', status: 200 }]);
   });
@@ -139,6 +163,8 @@ describe('a hijacked reply', () => {
     });
     const client = await listen(app);
     expect(await client.call('/x')).toBe(200);
+    await until(() => end.mock.calls.length > 0);
+    // A second end, if one were wrongly made, would follow at once.
     await pause(50);
     expect(end).toHaveBeenCalledTimes(1);
   });

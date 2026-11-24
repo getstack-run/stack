@@ -75,7 +75,7 @@ const ROUTES = [
   },
 ] as const;
 
-describe.each(ROUTES)('$name requires a Mission', (route) => {
+for (const route of ROUTES) describe(`${route.name} requires a Mission`, () => {
   const apps: Array<ReturnType<typeof Fastify>> = [];
   afterEach(async () => {
     while (apps.length) await apps.pop()!.close();

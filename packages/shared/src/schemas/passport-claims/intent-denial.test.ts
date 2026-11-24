@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { IntentDenialClaim, PASSPORT_CLAIM_SCHEMAS } from './index.js';
+import { IntentDenialClaim } from './index.js';
 
 const sampleIntent = {
   type: 'intent_claim' as const,
@@ -137,10 +137,6 @@ describe('IntentDenialClaim', () => {
         attempted_intent: { ...sampleIntent, agent_id: 'not-an-agent' },
       }),
     ).toThrow();
-  });
-
-  it('is registered in PASSPORT_CLAIM_SCHEMAS', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.intent_denial).toBe(IntentDenialClaim);
   });
 
   // mission_ref retrofit

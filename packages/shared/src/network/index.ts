@@ -1,4 +1,4 @@
-import RE2 from 're2';
+import { LinearRegex } from '../utils/linear-regex.js';
 
 /**
  * What a self-managed install does with what STACK's hosted network sends it.
@@ -25,7 +25,7 @@ export const MAX_NETWORK_PATTERN_LENGTH = 512;
 export function compileLinearTimePattern(pattern: string, flags = 'iu'): RegExp | null {
   if (pattern.length === 0 || pattern.length > MAX_NETWORK_PATTERN_LENGTH) return null;
   try {
-    return new RE2(pattern, flags) as unknown as RegExp;
+    return new LinearRegex(pattern, flags) as unknown as RegExp;
   } catch {
     return null;
   }

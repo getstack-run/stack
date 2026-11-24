@@ -108,7 +108,7 @@ type FleetProducer = PrepareFleetAdmission['producer'];
 // Passport is refused on it. 'self' is an agent reading or acknowledging what is
 // its own and acts on nobody (its queue of wake-ups): no fleet rule governs it, so
 // a fleet Passport is admitted on it without the fleet ledger.
-export type AgentRuntimeProducer = FleetProducer | 'intent' | 'authority' | 'account' | 'self';
+type AgentRuntimeProducer = FleetProducer | 'intent' | 'authority' | 'account' | 'self';
 
 export interface AgentRuntimeInput {
   /** The agent the action is performed as. */

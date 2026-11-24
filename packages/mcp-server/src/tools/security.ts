@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { summarizeSecurityEventsAnswer } from '@stack/shared';
 import type { ToolContext, ToolRegistrar } from './context.js';
 import { toolJson, controlsFeature } from './shared.js';
 import { hint, type StackToolAnnotation } from '../tool-annotations.js';
@@ -20,10 +21,6 @@ export const SECURITY_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>>
   stack_reset_pii_config: hint.destructive('Reset PII redaction settings'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const SECURITY_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_resolve_security_event: 'Needs security-events:write, withheld from directory tokens: it marks an event reviewed with no approval.',
-};
 
 /** Content scan, security events, detector configuration and PII redaction configuration. */
 export function registerSecurityTools(server: ToolRegistrar, ctx: ToolContext): void {
@@ -78,20 +75,35 @@ export function registerSecurityTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_list_security_events',
-    "List the account's unresolved security events, such as credential misuse, delegation violations and checkpoint failures, optionally filtered by agent.",
+    "List the account's unresolved security events, such as credential misuse, delegation violations and checkpoint failures, optionally filtered by agent. Only the account owner can read them: a team member's sign-in is refused. With no arguments it returns the first 50, each with its id, agent_id, signal_type, severity, a short message and created_at, beside unresolved_count, page and limit. full: true returns every field of each event; stack_get_security_event returns one event with its metadata.",
     {
-      agent_id: z.string().optional().describe('Filter by agent ID'),
-      page: z.number().optional().describe('Page number (default 1)'),
-      limit: z.number().optional().describe('Results per page (default 50)'),
+      agent_id: z.string().optional().describe('Filter by agent ID (agt_*, from stack_list_agents)'),
+      page: z.coerce.number().int().min(1).optional().describe('Page number, from 1 (default 1)'),
+      limit: z.coerce.number().int().min(1).max(500).optional().describe('Results per page, 1 to 500 (default 50)'),
+      full: z.boolean().optional().describe('Return every field of each event (default: the summary)'),
     },
-    async ({ agent_id, page, limit }) => {
+    async ({ agent_id, page, limit, full }) => {
+      const directory = ctx.directoryClient !== undefined;
       const params = new URLSearchParams();
       if (agent_id) params.set('agent_id', agent_id);
       if (page) params.set('page', String(page));
       if (limit) params.set('limit', String(limit));
+      if (!full && !directory) params.set('view', 'summary');
       const qs = params.toString();
       const result = await api('GET', `/v1/security-events${qs ? `?${qs}` : ''}`);
-      return toolJson(result);
+      // An API that does not take a view answers full events: summarise them here the same way.
+      return toolJson(full || directory ? result : summarizeSecurityEventsAnswer(result));
+    },
+    // The directory profile keeps the text, arguments and answer it was submitted with (full events).
+    {
+      forDirectory: {
+        description: "List the account's unresolved security events, such as credential misuse, delegation violations and checkpoint failures, optionally filtered by agent. Only the account owner can read them: a team member's sign-in is refused. With no arguments it returns the first 50.",
+        shape: {
+          agent_id: z.string().optional().describe('Filter by agent ID (agt_*, from stack_list_agents)'),
+          page: z.coerce.number().int().min(1).optional().describe('Page number, from 1 (default 1)'),
+          limit: z.coerce.number().int().min(1).max(500).optional().describe('Results per page, 1 to 500 (default 50)'),
+        },
+      },
     },
   );
 

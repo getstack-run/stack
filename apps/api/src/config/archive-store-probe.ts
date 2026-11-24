@@ -2,7 +2,7 @@ import { probeObjectStore, type ArchiveStoreProbeResult } from '@stack/vault';
 import type { Services } from './services.js';
 
 /** How often each API machine asks the audit object store whether it is usable. */
-export const ARCHIVE_STORE_PROBE_INTERVAL_MS = 10 * 60_000;
+const ARCHIVE_STORE_PROBE_INTERVAL_MS = 10 * 60_000;
 
 /**
  * HeadBucket on the audit object store, once at boot and every ten minutes.

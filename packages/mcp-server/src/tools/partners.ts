@@ -20,18 +20,7 @@ export const PARTNERS_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>>
   stack_partner_issue_account_passport: hint.write('Issue account Passport'),
 };
 
-const WITHHELD = 'Needs partner:write, withheld from directory tokens: it opens, closes and releases accounts and issues account Passports.';
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const PARTNERS_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_partner_issue_account_passport: 'Returns a Passport bearer token into the conversation.',
-  stack_partner_create_account: WITHHELD,
-  stack_partner_revoke_account: WITHHELD,
-  stack_partner_invite_customer: WITHHELD,
-  stack_partner_release_account: WITHHELD,
-  stack_partner_cancel_release: WITHHELD,
-  stack_partner_create_account_webhook: WITHHELD,
-};
 
 /** Partner-managed accounts: open one for a customer, invite them to see it, release it to them. */
 export function registerPartnersTools(server: ToolRegistrar, ctx: ToolContext): void {

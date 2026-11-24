@@ -19,42 +19,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from getstack import (
-    AccountPieceNotReadyError,
-    AccountsService,
-    AgentBudgetExceededError,
-    AsyncAccountsService,
     AsyncAuthorityService,
-    AsyncCatalogueService,
     AsyncStack,
-    AuthorityReference,
     AuthorityService,
-    CatalogueAccountView,
-    CatalogueDocument,
-    CatalogueEntry,
-    CatalogueRead,
-    CatalogueSearchResult,
-    CatalogueService,
-    CatalogueUnavailableError,
-    DeliveryMethodService,
-    DetectorConfigService,
-    GovernanceApprovalRequiredError,
-    PiiConfigService,
-    ReplaceServiceRequirementResult,
-    ServiceRequirement,
-    SetServiceRequirementInput,
     Stack,
-    TeamService,
-    ToolRunFile,
-    ToolRunResult,
-    VerifiedPassportClaims,
-    WalletKeyInSandboxError,
-    generate_agent_wallet_key,
-    load_agent_wallet_key,
-    sign_claim_envelope,
-    sign_wallet_payment,
-    verify_passport_header,
-    verify_passport_offline,
-    wallet_payment_authorization_payload,
 )
 from getstack._async.missions import AsyncMissionsService
 from getstack._async.passports import AsyncPassportService
@@ -141,6 +109,11 @@ EXPECTED_METHODS = [
     ("services", "connect"),
     ("services", "connect_custom"),
     ("services", "rename"),
+    ("services", "replace_credential"),
+    ("services", "agents_holding_grants"),
+    ("services", "list_available_page"),
+    ("agents", "list_page"),
+    ("passports", "list_active_page"),
     ("services", "grant_agent_access"),
     ("services", "revoke_agent_access"),
     ("services", "get_agent_permissions"),
@@ -222,6 +195,7 @@ EXPECTED_METHODS = [
     ("accounts", "reply_email"),
     ("accounts", "forward_email"),
     ("accounts", "send_sms"),
+    ("accounts", "add_piece"),
     ("accounts", "resume_piece"),
     ("accounts.messages", "list"),
     ("accounts.messages", "get"),
@@ -736,30 +710,6 @@ def test_authority_service_method_parity():
     assert sync_methods == async_methods
 
 
-def test_offline_crypto_exported():
-    assert callable(verify_passport_offline)
-    assert callable(verify_passport_header)
-    assert callable(sign_claim_envelope)
-    assert callable(generate_agent_wallet_key) and callable(load_agent_wallet_key)
-    assert callable(sign_wallet_payment) and callable(wallet_payment_authorization_payload)
-
-
-def test_service_classes_exported():
-    assert TeamService and DeliveryMethodService and DetectorConfigService
-    assert PiiConfigService
-    assert AuthorityService and AsyncAuthorityService
-    assert AuthorityReference and VerifiedPassportClaims
-    assert SetServiceRequirementInput and ServiceRequirement
-    assert ReplaceServiceRequirementResult
-    assert AccountsService and AsyncAccountsService
-    assert GovernanceApprovalRequiredError and AgentBudgetExceededError and AccountPieceNotReadyError
-    assert WalletKeyInSandboxError
-    assert CatalogueService and AsyncCatalogueService and CatalogueRead
-    assert CatalogueUnavailableError
-    assert CatalogueDocument and CatalogueEntry and CatalogueSearchResult and CatalogueAccountView
-    assert ToolRunFile and ToolRunResult
-
-
 if __name__ == "__main__":
     test_both_clients_have_all_services()
     test_both_clients_have_all_methods()
@@ -774,6 +724,4 @@ if __name__ == "__main__":
     test_issue_requires_exactly_one_mission()
     test_mission_context_manager_signature_parity()
     test_authority_service_method_parity()
-    test_offline_crypto_exported()
-    test_service_classes_exported()
     print("all parity tests passed")

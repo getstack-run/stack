@@ -307,6 +307,12 @@ export const connectLinks = pgTable(
     connection_name: text('connection_name'),
     status: text('status').notNull().default('pending'), // pending | connected | expired
     connection_id: text('connection_id'),
+    /**
+     * A link to replace the key of a connection the account holds: that connection (its id, an account's own: the composite
+     * foreign key on `(replaces_connection_id, operator_id)` to `service_connections (id, operator_id)` cascades, migration
+     * 0225). Declared in the migration only, since `services.ts` imports this module. Null for a link that makes a connection.
+     */
+    replaces_connection_id: text('replaces_connection_id'),
     /** operator_key | member_session | oauth: the credential class that asked. */
     created_via: text('created_via').notNull(),
     expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -318,6 +324,7 @@ export const connectLinks = pgTable(
     uniqueIndex('connect_links_token_hash_uidx').on(table.token_hash),
     index('connect_links_operator_status_idx').on(table.operator_id, table.status),
     check('connect_links_method_check', sql`${table.method} in ('oauth', 'key')`),
+    check('connect_links_replaces_key_check', sql`${table.replaces_connection_id} is null or ${table.method} = 'key'`),
     check(
       'connect_links_status_check',
       sql`(${table.status} in ('pending', 'expired') and ${table.connection_id} is null)

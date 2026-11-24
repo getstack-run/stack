@@ -27,7 +27,7 @@ export async function handleConsentDecision(
   try {
     claims = await services.signer.verifyOAuthConsentToken(consentJwt);
   } catch {
-    return sendOAuthError(reply, 400, 'invalid_request', 'invalid or expired consent token');
+    return sendOAuthError(reply, 400, 'invalid_request', 'The sign-in link expired or is not valid. Go back to the app you were connecting (Claude Code, Cursor) and start the connection again.');
   }
 
   // The dashboard proxy forwards the user's cookie session as a header

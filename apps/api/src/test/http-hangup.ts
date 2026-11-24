@@ -12,6 +12,18 @@ import type { FastifyInstance } from 'fastify';
  */
 export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Waits until something has happened, however long this machine takes to get there. A fixed pause that must be long enough is a bet
+ * on the load; this returns the moment the condition holds and fails only after `limitMs`, a hang guard.
+ */
+export async function until(condition: () => boolean, limitMs = 30_000): Promise<void> {
+  const deadline = Date.now() + limitMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`the condition did not hold within ${limitMs} ms`);
+    await pause(10);
+  }
+}
+
 export interface HangupRequestOptions {
   method?: 'GET' | 'POST';
   /** Sent as JSON; the whole body is written before the client waits. */

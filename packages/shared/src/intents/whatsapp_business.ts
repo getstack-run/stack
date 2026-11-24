@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // WhatsApp Cloud API — https://developers.facebook.com/docs/whatsapp/cloud-api.
 // Base: graph.facebook.com/v21.0/{PhoneNumberId}/…. Auth is a Meta
@@ -18,7 +19,6 @@ const phoneFmt = z
 const phoneList = z.union([phoneFmt, z.array(phoneFmt).min(1)]);
 type PhoneList = z.infer<typeof phoneList>;
 
-const toList = (v: PhoneList): string[] => (Array.isArray(v) ? v : [v]);
 
 function toConstraint(to: PhoneList): Constraint {
   const list = toList(to);

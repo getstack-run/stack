@@ -47,7 +47,7 @@ const cases = [
 ] as const;
 
 describe('authority erasure acceptance', () => {
-  it.each(cases)('erases a $kind only after operator-admin auth, step-up, and durable idempotency', async (testCase) => {
+  for (const testCase of cases) it(`erases a ${testCase.kind} only after operator-admin auth, step-up, and durable idempotency`, async () => {
     const erase = vi.fn(async () => ({
       target_kind: testCase.kind,
       target_id: testCase.id,
@@ -170,7 +170,7 @@ describe('authority erasure acceptance', () => {
     expect(eraseBinding).not.toHaveBeenCalled();
   });
 
-  it.each(cases)('rejects $kind erasure before mutation without an idempotency key', async (testCase) => {
+  for (const testCase of cases) it(`rejects ${testCase.kind} erasure before mutation without an idempotency key`, async () => {
     const erase = vi.fn();
     const app = appWithAuthorityRoutes(makeServices({ [testCase.method]: erase }));
 
@@ -185,7 +185,7 @@ describe('authority erasure acceptance', () => {
     expect(erase).not.toHaveBeenCalled();
   });
 
-  it.each(cases)('requires human governance step-up for API-key $kind erasure', async (testCase) => {
+  for (const testCase of cases) it(`requires human governance step-up for API-key ${testCase.kind} erasure`, async () => {
     const erase = vi.fn();
     const requireApproval = vi.fn(async () => { throw new ForbiddenError('Human approval required'); });
     const app = appWithAuthorityRoutes(makeServices({ [testCase.method]: erase }, {
@@ -206,7 +206,7 @@ describe('authority erasure acceptance', () => {
     expect(erase).not.toHaveBeenCalled();
   });
 
-  it.each(cases)('keeps a foreign $kind identifier enumeration-safe as 404', async (testCase) => {
+  for (const testCase of cases) it(`keeps a foreign ${testCase.kind} identifier enumeration-safe as 404`, async () => {
     const erase = vi.fn(async () => { throw new NotFoundError('AuthorityTarget', testCase.id); });
     const app = appWithAuthorityRoutes(makeServices({ [testCase.method]: erase }));
 
@@ -225,7 +225,7 @@ describe('authority erasure acceptance', () => {
     expect(response.body).not.toContain('op_foreign');
   });
 
-  it.each(cases)('rejects caller-supplied $kind erasure detail', async (testCase) => {
+  for (const testCase of cases) it(`rejects caller-supplied ${testCase.kind} erasure detail`, async () => {
     const erase = vi.fn();
     const app = appWithAuthorityRoutes(makeServices({ [testCase.method]: erase }));
 

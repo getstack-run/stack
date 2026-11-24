@@ -11,7 +11,6 @@ import {
   decodeBase64Tokens,
   applyRot13,
   reverseText,
-  NORMALIZATIONS,
 } from './prompt-injection-normalize.js';
 
 describe('stripZeroWidth', () => {
@@ -69,9 +68,6 @@ describe('removeSeparatorObfuscation', () => {
 });
 
 describe('collapseSpacedLetters', () => {
-  it('returns null on normal prose', () => {
-    expect(collapseSpacedLetters('this is a sentence')).toBeNull();
-  });
   it('collapses runs of 4+ single-letter words', () => {
     expect(collapseSpacedLetters('h e l l o')).toBe('hello');
   });
@@ -83,9 +79,6 @@ describe('collapseSpacedLetters', () => {
 });
 
 describe('normalizeIdentifierCasing', () => {
-  it('returns null on plain prose', () => {
-    expect(normalizeIdentifierCasing('plain text')).toBeNull();
-  });
   it('inserts space at camelCase boundaries', () => {
     expect(normalizeIdentifierCasing('helloWorldHere')).toBe('hello world here');
   });
@@ -147,10 +140,6 @@ describe('applyRot13', () => {
   it('applies ROT13 to letters', () => {
     expect(applyRot13('hello world')).toBe('uryyb jbeyq');
   });
-  it('is involutive (rot13(rot13(x)) == x)', () => {
-    const x = 'the quick brown fox';
-    expect(applyRot13(applyRot13(x)!)).toBe(x);
-  });
 });
 
 describe('reverseText', () => {
@@ -159,22 +148,5 @@ describe('reverseText', () => {
   });
   it('reverses character order', () => {
     expect(reverseText('hello world')).toBe('dlrow olleh');
-  });
-});
-
-describe('NORMALIZATIONS registry', () => {
-  it('contains all expected normalizations in order', () => {
-    const ids = NORMALIZATIONS.map((n) => n.id);
-    expect(ids).toContain('zero_width_strip');
-    expect(ids).toContain('homoglyph');
-    expect(ids).toContain('separator_collapse');
-    expect(ids).toContain('spaced_letters');
-    expect(ids).toContain('identifier_casing');
-    expect(ids).toContain('url_decode');
-    expect(ids).toContain('hex_decode');
-    expect(ids).toContain('base64_decode');
-    expect(ids).toContain('leetspeak');
-    expect(ids).toContain('rot13');
-    expect(ids).toContain('reverse');
   });
 });

@@ -15,7 +15,10 @@ function harness(hooks: Partial<ServiceConnectionHooks>, status = 'active') {
     upsertCustomService: vi.fn(async (_operator: string, data: { provider: string; name: string }) => ({ id: 'svc_custom', provider: data.provider, name: data.name })),
     createConnection: vi.fn(async (row: Record<string, unknown>) => ({ ...stored, ...row })),
     findConnectionById: vi.fn(async () => ({ ...stored })),
+    // Making a connection fails when its hook throws: it is removed with the plain close, not a disconnect.
     revokeConnection: vi.fn(async () => ({ ...stored, status: 'revoked' })),
+    findGrantsByConnection: vi.fn(async () => []),
+    revokeConnectionEndingGrants: vi.fn(async () => ({ connection: { ...stored, status: 'revoked' }, agentIds: [] })),
   };
   const kms = { encrypt: vi.fn(async () => ({ ciphertext: 'sealed', keyRef: 'k' })), decrypt: vi.fn(async () => JSON.stringify({ api_key: 'the-key' })) };
   const service = new ServiceConnectionService(repo as never, {} as never, kms as never, undefined as never, { ...standaloneServiceConnectionHooks, ...hooks });
@@ -65,7 +68,7 @@ describe('connection lifecycle hooks', () => {
   it('asks the deployment to end what it set up before an active connection is closed, and closes it only after', async () => {
     const order: string[] = [];
     const { service, repo } = harness({ connectionClosing: async () => { order.push('closing'); } });
-    repo.revokeConnection.mockImplementation(async () => { order.push('revoked'); return { id: 'scon_new', status: 'revoked' } as never; });
+    repo.revokeConnectionEndingGrants.mockImplementation(async () => { order.push('revoked'); return { connection: { id: 'scon_new', status: 'revoked' }, agentIds: [] } as never; });
     await service.disconnect('scon_new', 'op_one');
     expect(order).toEqual(['closing', 'revoked']);
   });
@@ -73,7 +76,7 @@ describe('connection lifecycle hooks', () => {
   it('keeps the connection when the deployment cannot end what it set up', async () => {
     const { service, repo } = harness({ connectionClosing: async () => { throw new Error('the provider could not be reached'); } });
     await expect(service.disconnect('scon_new', 'op_one')).rejects.toThrow('the provider could not be reached');
-    expect(repo.revokeConnection).not.toHaveBeenCalled();
+    expect(repo.revokeConnectionEndingGrants).not.toHaveBeenCalled();
   });
 
   it('does not ask again for a connection that is already closed', async () => {
@@ -81,6 +84,6 @@ describe('connection lifecycle hooks', () => {
     const { service, repo } = harness({ connectionClosing }, 'revoked');
     await service.disconnect('scon_new', 'op_one');
     expect(connectionClosing).not.toHaveBeenCalled();
-    expect(repo.revokeConnection).toHaveBeenCalledTimes(1);
+    expect(repo.revokeConnectionEndingGrants).toHaveBeenCalledTimes(1);
   });
 });

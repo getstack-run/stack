@@ -13,7 +13,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { createRequire, register } from 'node:module';
+import { createRequire, register, registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
@@ -40,7 +40,10 @@ export async function routeTables(root, { hostedLayer }) {
   process.env.STACK_API_BASE_URL = 'http://localhost:3000';
   const dist = join(root, 'apps', 'api', 'dist');
   if (!existsSync(join(dist, 'route-table.js'))) throw new Error('apps/api/dist/route-table.js is missing: run `pnpm exec turbo build` first');
-  register(pathToFileURL(join(root, 'scripts', 'lib', 'route-scope-hook.mjs')).href);
+  const hook = pathToFileURL(join(root, 'scripts', 'lib', 'route-scope-hook.mjs')).href;
+  // In-thread hooks where Node has them: a load hook in the loader thread costs a round trip for each of the thousands of modules the API loads.
+  if (registerHooks) registerHooks({ load: (await import(hook)).loadSync });
+  else register(hook);
   const table = await import(pathToFileURL(join(dist, 'route-table.js')).href);
   const scopesModule = await import(pathToFileURL(join(dist, 'middleware', 'oauth-scope.js')).href);
   const engine = await table.collectRouteTable(null);
@@ -315,8 +318,11 @@ export function errorCodes(root, { includeHosted = false } = {}) {
     found.set(code, entry);
   };
   const CODE = /^[A-Z][A-Z0-9_]{3,}$/;
+  const QUOTED_CODE = /['"][A-Z][A-Z0-9_]{3,}['"]/;
   for (const file of files.sort()) {
     const text = readFileSync(file, 'utf8');
+    // Every code this reads is a string literal that CODE matches whole, so a file with no such literal is not parsed.
+    if (!QUOTED_CODE.test(text)) continue;
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.ES2022, true);
     const statusOf = (node) => (node && ts.isNumericLiteral(node) && Number(node.text) >= 100 && Number(node.text) < 600 ? Number(node.text) : null);
     // A table of codes a class picks from by a reason (`const SSO_CODES = { reason: 'CODE' }`).

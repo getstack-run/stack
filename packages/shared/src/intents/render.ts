@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Render API — https://api.render.com/v1. Most resources live under
 // /v1/services/{serviceId}/…. Intents bind method + pathname to the
@@ -13,7 +14,6 @@ const svcFmt = z
   .regex(/^[A-Za-z0-9._-]+$/, 'serviceId must be alphanumeric');
 const svcList = z.union([svcFmt, z.array(svcFmt).min(1)]);
 type SvcList = z.infer<typeof svcList>;
-const toList = (v: SvcList): string[] => (Array.isArray(v) ? v : [v]);
 
 function svcPathPrefixConstraint(svc: SvcList, suffix: string): Constraint {
   const list = toList(svc);

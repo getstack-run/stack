@@ -49,7 +49,7 @@ const MONO = 'Consolas,Monaco,monospace';
  * The contact an install gives for security concerns, set with STACK_SECURITY_CONTACT (an email address or a link). An
  * install that sets none gives none, and the emails send the person to the install's administrator instead.
  */
-export function configuredSecurityContact(env: Record<string, string | undefined> = process.env): string | null {
+function configuredSecurityContact(env: Record<string, string | undefined> = process.env): string | null {
   const value = env['STACK_SECURITY_CONTACT']?.trim();
   return value ? value : null;
 }

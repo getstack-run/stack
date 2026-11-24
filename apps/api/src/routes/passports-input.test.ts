@@ -108,11 +108,21 @@ describe('GET /v1/passports/active query', () => {
     expect(passport.listActive).not.toHaveBeenCalled();
   });
 
-  it('passes the filters through and ignores unknown parameters', async () => {
+  it('passes the filters through', async () => {
     const { app, passport } = harness();
-    const response = await app.inject({ method: 'GET', url: '/v1/passports/active?agent_id=agt_1&session_id=ses_1&other=1' });
+    const response = await app.inject({ method: 'GET', url: '/v1/passports/active?agent_id=agt_1&session_id=ses_1' });
     expect(response.statusCode).toBe(200);
     expect(passport.listActive).toHaveBeenCalledWith('op_owner', { agent_id: 'agt_1', session_id: 'ses_1' });
+  });
+
+  it('refuses an unknown parameter instead of ignoring it, so a misnamed cursor cannot loop on page one', async () => {
+    const { app, passport } = harness();
+    for (const url of ['/v1/passports/active?agent_id=agt_1&other=1', '/v1/passports/active?cursor=c']) {
+      const response = await app.inject({ method: 'GET', url });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe('VALIDATION_ERROR');
+    }
+    expect(passport.listActive).not.toHaveBeenCalled();
   });
 
   it('lists everything without filters', async () => {

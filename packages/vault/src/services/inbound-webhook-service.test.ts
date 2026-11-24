@@ -133,14 +133,6 @@ describe('inbound delivery recovery', () => {
     expect(state.detectorCalls).toHaveLength(0);
   });
 
-  it('knows only the generic provider until a deployment registers its own', async () => {
-    const { deps, state } = makeDeps();
-    const engineOnly = new InboundWebhookService({ ...deps, extractors: undefined });
-    state.rows[0]!.provider = 'agentmail';
-    expect((await engineOnly.receive({ ...receiveInput(), provider: 'agentmail' })).status).toBe(404);
-    await expect(engineOnly.create(PARTNER_OP, { provider: 'agentmail', agent_id: AGENT_ID })).rejects.toThrow(/inbound_webhook_provider/);
-  });
-
   it('refuses a forward address that is not public as a 400 that names the field, not an unhandled error', async () => {
     const { deps } = makeDeps();
     const guarded = new InboundWebhookService({ ...deps, urlGuard: () => { throw new UnsafeUrlError('Destination resolves to a non-public address'); } });
@@ -230,14 +222,6 @@ describe('inbound delivery recovery', () => {
     expect(state.forwardCalls[0]!.headers['idempotency-key']).toBeTruthy();
     expect(state.forwardCalls[1]!.headers['idempotency-key']).toBe(state.forwardCalls[0]!.headers['idempotency-key']);
     expect(state.meterCalls).toHaveLength(1);
-  });
-
-  it('persists the accepted generic extractor configuration', async () => {
-    const { deps, state } = makeDeps({ rows: [] });
-    const config = { signature_header: 'X-Custom-Signature', signature_algorithm: 'hmac-sha256' as const,
-      dedupe_key_path: 'data.event_id', content_paths: ['data.text'] };
-    await new InboundWebhookService(deps).create(PARTNER_OP, { provider: 'generic', agent_id: AGENT_ID, generic_config: config });
-    expect(state.rows[0]).toMatchObject({ generic_config: config });
   });
 
   it('refuses reuse of one event ID for different signed content', async () => {

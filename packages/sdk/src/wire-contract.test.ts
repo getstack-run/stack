@@ -58,6 +58,9 @@ import {
  * payments.startStripe (an empty object), website.checkHostname/resume,
  * payments.deactivateLink and the reads of website and payments,
  * services.getConnectLink and governance.getApproval (reads, no body),
+ * services.replaceCredential (its body schema is local to the API's route and not exported; the request is checked
+ * in `services/replace-credential.test.ts`), and the paged reads (`agents.listPage`,
+ * `services.listAvailablePage`, `passports.listActivePage`: queries only),
  * inboundWebhooks.rotateSecret, partner.tenants.rotateInboundWebhookSecret and
  * network.subscriptions.rotateSecret (an empty object),
  * billing.subscribePlatform/subscribeControls,
@@ -264,6 +267,8 @@ const CONTRACTS: Contract[] = [
   {
     name: 'agents.update',
     call: (s) => s.agents.update(AGENT_ID, {
+      name: 'renamed-agent',
+      description: null,
       status: 'suspended',
       accountability_mode: 'logged',
       credential_access: 'proxy_preferred',

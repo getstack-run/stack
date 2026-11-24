@@ -81,5 +81,6 @@ export function createFleetServices(deps: {
     approvalGate: deps.approvalGate,
   });
   agent.setExternalAgentGuard((operatorId, agentId) => fleet.assertExternalAgent(operatorId, agentId));
+  agent.setExternalAgentHider((_operatorId, agentIds) => fleet.internalAgentIdsAmong(agentIds));
   return { fleet, fleetRepo, fleetAdmission };
 }

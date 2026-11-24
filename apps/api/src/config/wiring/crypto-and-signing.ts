@@ -16,7 +16,7 @@ import {
   type OperatorRepository,
   type PassportClaimsRepository,
 } from '@stack/vault';
-import * as Sentry from '@sentry/node';
+import { withSentry } from '../../lib/sentry.js';
 import type { JWK } from 'jose';
 import { env } from '../env.js';
 import type { RedisClient } from './infra.js';
@@ -244,12 +244,14 @@ export async function createCmek(deps: {
     // worker drains old rows; new rows hitting this path is a forward-only
     // AAD-rule violation.
     onLegacyFallback: (info) => {
-      Sentry.addBreadcrumb({
-        category: 'kms.legacy-fallback',
-        message: 'decryptDirect succeeded without context after context-mismatch',
-        level: 'info',
-        data: info,
-      });
+      withSentry((Sentry) =>
+        Sentry.addBreadcrumb({
+          category: 'kms.legacy-fallback',
+          message: 'decryptDirect succeeded without context after context-mismatch',
+          level: 'info',
+          data: info,
+        }),
+      );
     },
   });
   // Invalidate cache on pub/sub. Each API machine + the worker subscribes

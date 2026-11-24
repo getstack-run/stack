@@ -10,7 +10,8 @@
 //
 
 import { readFileSync } from 'node:fs';
-import { stdout, stderr, exit } from 'node:process';
+import { stdout, stderr } from 'node:process';
+import { exit } from './exit.js';
 import { api, takeFlag } from './api.js';
 import { governedApi } from './governance.js';
 import { invokeHint } from './auth.js';

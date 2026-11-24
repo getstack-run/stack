@@ -3,6 +3,7 @@ import {
   NotFoundError,
   PassportExpiredError,
   PassportRevokedError,
+  AgentNotActiveError,
   PassportBlockedError,
   DelegationAccountabilityError,
   ScopeEscalationError,
@@ -66,7 +67,7 @@ export async function delegatePassport(
   const childAgent = await ctx.agentRepo.findById(input.child_agent_id);
   if (!childAgent) throw new NotFoundError('Agent', input.child_agent_id);
   if (childAgent.operator_id !== operatorId) throw new NotFoundError('Agent', input.child_agent_id);
-  if (childAgent.status !== 'active') throw new PassportRevokedError();
+  if (childAgent.status !== 'active') throw new AgentNotActiveError(childAgent.id, childAgent.status);
 
   // Check if child agent is blocked
   if (childAgent.passport_blocked) {

@@ -1,6 +1,7 @@
-import { ForbiddenError, evidenceAction, evidenceUrl, safeErrorSummary, isServiceInScope } from '@stack/shared';
+import { ForbiddenError, safeErrorSummary, isServiceInScope } from '@stack/shared';
 import type { Services } from '../../config/services.js';
 import { enforceScopeWall, scopeForConnection, withDerivedEmail } from '../../lib/scope-wall.js';
+import { proxyIntentClaim } from './signed-claims.js';
 import type {
   MissionAdmission,
   ParsedProxyRequest,
@@ -51,22 +52,13 @@ export async function enforceServiceScope(
       await services.claimRegistry.recordIntentDenial({
         operatorId,
         passportJti: jti,
-        attemptedIntent: {
-          type: 'intent_claim',
-          intent_type: 'http_call',
-          agent_id: agentId,
-          named_intent: `${input.service}:http:proxy`,
-          target: input.service,
-          action: evidenceAction(input.method, input.url),
-          parameters: { service: input.service, method: input.method, url: evidenceUrl(input.url) },
-          estimated_cost: { wallet_cents: 0, tokens: null, gas_gwei: null },
+        attemptedIntent: proxyIntentClaim({
+          agentId,
+          input,
           accountability: (mode as 'enforced' | 'logged' | 'standard' | undefined) ?? 'standard',
-          reason: null,
-          requires: [],
-          user_subject: null,
-          mission_ref: missionRef,
-          submitted_at: Date.now(),
-        },
+          missionRef,
+          submittedAt: Date.now(),
+        }),
         denialReason: 'scope_mismatch',
         message: `Proxy request for ${input.service} not in passport scope`,
         metadata: { intent_services: intentServices, granted_providers: grantedProviders },

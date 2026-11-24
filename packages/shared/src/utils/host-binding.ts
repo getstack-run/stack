@@ -16,6 +16,8 @@
 // operator declaration, so it denies rather than flags, and it holds on the
 // injections the classifier misses.
 
+import { parsePublicUrl, UnsafeUrlError } from './url-guard.js';
+
 /**
  * Does `host` satisfy one of `allowedHosts`?
  *
@@ -115,6 +117,30 @@ export function normalizeAllowedHosts(hosts: readonly string[]): string[] {
     if (!cleaned.includes(host)) cleaned.push(host);
   }
   return cleaned;
+}
+
+/**
+ * Refuse a declared host that is not a public address, by the rules the
+ * send-time guard (`parsePublicUrl`, used by the proxy's `publicFetch`) applies
+ * at every call: loopback, private, link-local (the cloud metadata address
+ * 169.254.169.254 among them), shared and reserved ranges, metadata names, and
+ * the internal-only suffixes. The host is read the way a URL reads it, so
+ * shorthand forms (127.1, 0x7f.0.0.1) are judged by the address they mean. A
+ * dot-led suffix is judged by the domain it names. Call after
+ * `normalizeAllowedHosts`; throws `InvalidAllowedHostError` naming the host.
+ */
+export function assertPublicAllowedHosts(hosts: readonly string[]): void {
+  for (const raw of hosts) {
+    const host = raw.trim().toLowerCase().replace(/^\./, '');
+    try {
+      parsePublicUrl(`https://${host}/`);
+    } catch (error) {
+      if (!(error instanceof UnsafeUrlError)) throw error;
+      throw new InvalidAllowedHostError(
+        `"${raw}" is not a public host. A key may be sent only to a public address, never to a loopback, private, link-local or internal one.`,
+      );
+    }
+  }
 }
 
 /**

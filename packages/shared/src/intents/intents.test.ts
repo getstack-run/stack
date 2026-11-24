@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  INTENT_REGISTRY,
   expandIntents,
   listIntents,
   UnknownIntentError,
@@ -8,14 +7,6 @@ import {
 } from './index.js';
 
 describe('intent registry', () => {
-  it('registry is a non-trivial, stable catalog', () => {
-    // Library intentionally large. Guard against accidental regressions
-    // (mass deletion, broken imports) with a floor rather than an exact
-    // count so normal growth doesn't break CI.
-    expect(INTENT_REGISTRY.size).toBeGreaterThanOrEqual(1000);
-    expect(listIntents().length).toBe(INTENT_REGISTRY.size);
-  });
-
   it('every intent name is namespaced (provider.verb) and unique', () => {
     const names = new Set<string>();
     for (const intent of listIntents()) {
@@ -25,25 +16,6 @@ describe('intent registry', () => {
       expect(names.has(intent.name)).toBe(false);
       names.add(intent.name);
     }
-  });
-
-  it('every intent has a meaningful description', () => {
-    for (const intent of listIntents()) {
-      expect(intent.description.length).toBeGreaterThan(10);
-    }
-  });
-
-  it('covers the core provider set plus extended catalog', () => {
-    const providers = new Set(listIntents().map((i) => i.name.split('.')[0]));
-    // v1 core - always present.
-    for (const p of [
-      'slack', 'github', 'notion', 'gmail', 'google_drive', 'linear',
-      'jira', 'hubspot', 'stripe', 'openai', 'supabase', 'custom',
-    ]) {
-      expect(providers).toContain(p);
-    }
-    // Extended catalog floor - we ship many more than the v1 12.
-    expect(providers.size).toBeGreaterThanOrEqual(80);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AgentSetupInput, approvalScopeLines } from '@stack/shared';
-import { buildSetupPreview, setupSummary } from './setup-preview.js';
+import { buildSetupPreview } from './setup-preview.js';
 
 const connections = new Map([['scon_a', { id: 'scon_a', provider: 'custom_grocer' }]]);
 
@@ -72,10 +72,6 @@ describe('the card of an agent setup', () => {
     expect(approvalScopeLines({ action: 'agent_setup', setup_preview: preview })).toContain('give it access to custom_grocer with scopes read, write');
   });
 
-  it('falls back to the id for a connection it cannot name, never to nothing', () => {
-    expect(buildSetupPreview(input, new Map()).grants[0]!.service).toBe('scon_a');
-  });
-
   it('shows every registration field the request sets beyond the posture, read from the payload and not from a list', () => {
     const wide = AgentSetupInput.parse({
       agent: {
@@ -95,9 +91,5 @@ describe('the card of an agent setup', () => {
     expect(lines).toContain('also sets llm_redact_pii to false');
     expect(lines).toContain('also sets skill_access_mode to "all"');
     expect(buildSetupPreview(AgentSetupInput.parse({ agent: { name: 'bot' }, grants: [{ service_connection_id: 'scon_a', scopes: ['read'] }] }), connections).agent.other_fields).toEqual([]);
-  });
-
-  it('summarises in one line', () => {
-    expect(setupSummary(input)).toBe('Set up agent bot: register it, 1 service grant, 1 host list');
   });
 });

@@ -99,7 +99,7 @@ export class PublicFetchLimitError extends Error {
 
 /** Sent when the caller sets none. fetch() always sends one, and some APIs
  * (GitHub among them) answer 403 to a request without it. */
-export const PUBLIC_FETCH_USER_AGENT = 'STACK (+https://getstack.run)';
+const PUBLIC_FETCH_USER_AGENT = 'STACK (+https://getstack.run)';
 
 const HOP_BY_HOP = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
   'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'];

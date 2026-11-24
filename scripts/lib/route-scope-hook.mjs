@@ -34,8 +34,18 @@ export function topLevelNames(source) {
   return [...names];
 }
 
+/** The hook for `module.register`: it runs in a loader thread, which every module load of the process waits on. */
 export async function load(url, context, nextLoad) {
-  const result = await nextLoad(url, context);
+  return withScope(url, await nextLoad(url, context));
+}
+
+/** The same hook for `module.registerHooks`: it runs in the loading thread, with no round trip to a loader thread for each module. */
+export function loadSync(url, context, nextLoad) {
+  return withScope(url, nextLoad(url, context));
+}
+
+/** The module with its scope export added, when it is a built module of the API; the result unchanged otherwise. */
+function withScope(url, result) {
   if (!BUILT_API.test(url) || result.format !== 'module' || result.source === undefined) return result;
   const source = typeof result.source === 'string' ? result.source : Buffer.from(result.source).toString('utf8');
   if (/export\s+const\s+__stackScope\b/.test(source)) return result;

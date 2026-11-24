@@ -1,27 +1,42 @@
 import type { IncomingMessage } from 'node:http';
-import type { ConfirmerFactory, McpToolModule, ResultHandoff } from '@stack/mcp-server';
+import type { ConfirmerFactory, McpToolModule, ResultHandoff, ToolGroupPolicy } from '@stack/mcp-server';
+import type { AuthContextCache } from './serve/auth-cache.js';
+import type { ToolPiecesStore } from './serve/tool-pieces-store.js';
 import type { SessionEntry } from './serve/types.js';
 
 /** What a deployment says about the tools a session lists. */
 export interface ToolSetSource {
   /**
    * Which pieces are on for the session behind a bearer, and whose it is. Null when it cannot be read: the
-   * session then lists the core only, and reads again on its next `tools/list`.
+   * session then lists the core only, and reads again on its next `tools/list`. 'rejected' when the API refused the
+   * bearer itself (a 401): the session can never read again, and its holder ends it.
    */
   read(request: { apiUrl: string; bearer: string; fetchImpl: typeof fetch; timeoutMs: number; logger?: Pick<Console, 'error'>; forwardedClient?: string }): Promise<{
     audience: 'agent' | 'owner';
     operatorId: string;
     pieces: readonly string[];
-  } | null>;
+  } | 'rejected' | null>;
 }
 
 /** What a deployment's own start-up work is given: the open sessions, where logs go, and Redis. */
-export interface McpServeContext {
+interface McpServeContext {
   /** The sessions open right now, read when something is to be sent to one. */
   sessions: () => Iterable<SessionEntry>;
   logger: Pick<Console, 'error'>;
   /** Where the API publishes what a deployment pushes to open sessions. Unset: nothing arrives. */
   redisUrl: string | undefined;
+  /**
+   * What the API said about a bearer a moment ago. A deployment that hears the API's revocations turns it on
+   * (`setLive(true)`), empties it on each one (`clear()`) and turns it off when its connection to them is lost
+   * (`setLive(false)`); one that does not never turns it on, and every request then asks the API. Only Passport revocations
+   * are announced: for any other bearer its few seconds of life are the only bound.
+   */
+  authCache: AuthContextCache;
+  /**
+   * The pieces of the accounts the open sessions belong to, read once for all of an account's sessions. A deployment that
+   * hears the API's change notices says so (`setLive`) and names each changed operator (`invalidate`).
+   */
+  toolPieces: ToolPiecesStore;
 }
 
 /**
@@ -39,6 +54,12 @@ export interface McpServeExtension {
   resultHandoff?: ResultHandoff;
   /** Lists a session only the tools that apply to who is connected and which pieces are on. Absent: every tool, as the engine lists them. */
   toolSets?: ToolSetSource;
+  /**
+   * The core and the groups a session of the standard profile lists by, when it loads its tools on demand (the server's
+   * `toolGroups` setting, on by default). Needs `toolSets`: a session lists by group only where it lists by who is connected.
+   * Absent: every tool the rules list is listed, as before.
+   */
+  toolGroups?: ToolGroupPolicy;
   /** Declare the `logging` capability on an agent's own session, so something can be pushed to it. */
   wakeNotifications?: boolean;
   /** What the server tells a client at initialize, on the standard profile only (the directory profile's text is reviewed). Absent: nothing. */

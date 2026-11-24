@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
+import { denyAgentContexts } from '../middleware/require-platform.js';
 import { actionPoolSnapshot } from '../lib/action-pool.js';
 import { validateProxyRequest } from './proxy-call/request-validation.js';
 import { verifyProxyPassport } from './proxy-call/passport-verification.js';
@@ -77,7 +78,7 @@ export function registerProxyRoutes(app: FastifyInstance, services: Services) {
   );
 
   // Usage stats endpoint
-  app.get('/v1/proxy/usage', { preHandler: auth }, async (request) => {
+  app.get('/v1/proxy/usage', { preHandler: [auth, denyAgentContexts] }, async (request) => {
     const now = new Date();
     // The shared recorded-actions counter, which is what the proxy now spends
     // from. This hand-rolled the old `proxyCall` key, so from the moment the

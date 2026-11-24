@@ -1,6 +1,6 @@
 // Conformance suite for which tools an MCP server lists to a session (spec/mcp-tools/SPEC.md
 // section 11): the audience and pieces rules, the load-on-demand hint in `_meta`, the
-// directory profile that is never narrowed, and `notifications/tools/list_changed`.
+// directory profile that is narrowed only by client, and `notifications/tools/list_changed`.
 //
 // You give it a way to open a session on your server and the catalog it is to be judged against
 // (the `tools.json` of the specification, or the part of it your server serves). The kit
@@ -13,6 +13,9 @@
 //       callTool(name, args): Promise<{ isError?: boolean }>,        rejecting, or isError, for a tool not listed
 //       onToolListChanged(handler): void,                            handler runs for each `notifications/tools/list_changed`
 //       setPieces?(pieces: string[]): Promise<void>,                 makes the account's pieces these; absent: the change checks are skipped
+//       loadAll?(): Promise<void>,                                   a server that loads tools on demand: loads every group (calls the loader), resolving once
+//                                                                    the list-changed notice is delivered; absent: the server lists everything the rules give
+//                                                                    from the start, and the checks of loading are skipped
 //       close?(): Promise<void>,
 //     }
 //   `audience` is `agent` or `owner`, `pieces` the account pieces that are on, `profile` `standard` or `directory`.
@@ -21,7 +24,28 @@
 
 import { assert, runChecks, skip } from './harness.mjs';
 
+/** The tool that loads a group on a server that loads on demand (spec/mcp-tools/SPEC.md section 11). */
+export const DEFAULT_LOADER = 'stack_load_tools';
+
 export const ALWAYS_LOAD_KEY = 'anthropic/alwaysLoad';
+
+/**
+ * The tools that pay, buy, top up or move money (spec/mcp-tools/SPEC.md section 4, the `directory` profile): a directory
+ * session whose client is ChatGPT, or cannot be identified, is not listed them. The suite opens its directory sessions
+ * without naming a client, so it expects them left out.
+ */
+export const DIRECTORY_MONEY_TOOLS = Object.freeze([
+  'stack_request_wallet_payment',
+  'stack_browser_checkout',
+  'stack_report_purchase_result',
+  'stack_start_wallet_top_up',
+  'stack_join_rentahuman',
+  'stack_join_rentahuman_complete',
+  'stack_fund_rentahuman',
+  'stack_fund_rentahuman_complete',
+  'stack_order_making',
+  'stack_place_making_order',
+]);
 
 /**
  * The listing rule of section 11, written from the specification. An `owner` tool is for an owner's
@@ -59,20 +83,25 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  *   open: (options: { audience: 'agent' | 'owner', pieces: string[], profile: 'standard' | 'directory' }) => Promise<object>,
  *   catalog: { tools: Array<{ name: string, audience: string, pieces: string[], on_demand: boolean, profiles: string[] }> } | Array<object>,
  *   settleMs?: number,
+ *   loader?: string,
  * }} options
  */
 export async function runMcpListingSuite(options) {
-  const { open, settleMs = 300 } = options;
-  const tools = Array.isArray(options.catalog) ? options.catalog : options.catalog.tools;
+  const { open, settleMs = 300, loader = DEFAULT_LOADER } = options;
+  const allTools = Array.isArray(options.catalog) ? options.catalog : options.catalog.tools;
+  // The loader is judged by its own rules (ML14 to ML16), not by the audience and pieces rules: a server that does not load on demand does not list it.
+  const tools = Array.isArray(allTools) ? allTools.filter((t) => t.name !== loader) : allTools;
   if (typeof open !== 'function' || !Array.isArray(tools) || tools.length === 0) throw new Error('give the mcp-listing suite an open function and a catalog with tools');
   const names = new Set(tools.map((t) => t.name));
   const standard = tools.filter((t) => t.profiles.includes('standard'));
   const pieces = sorted(new Set(tools.flatMap((t) => t.pieces)));
 
   const sessions = [];
-  async function session(audience, piecesOn, profile = 'standard') {
+  /** `loaded`: a session of a server that loads on demand has every group loaded; any other session is a new one. */
+  async function session(audience, piecesOn, profile = 'standard', loaded = profile === 'standard') {
     const s = await open({ audience, pieces: piecesOn, profile });
     sessions.push(s);
+    if (loaded && typeof s.loadAll === 'function') await s.loadAll();
     return s;
   }
   /** The names of catalog tools a session lists (tools the catalog does not know are not judged). */
@@ -152,14 +181,14 @@ export async function runMcpListingSuite(options) {
       },
     },
     {
-      id: 'ML10', level: 'MUST', title: 'the directory profile is never narrowed and carries no hint: the same list for an agent with nothing on and an owner with everything on',
+      id: 'ML10', level: 'MUST', title: 'the directory profile is narrowed only by client and carries no hint: the same list for an agent with nothing on and an owner with everything on, without the money tools for a client that is not identified',
       async run() {
         const a = await session('agent', [], 'directory');
         const b = await session('owner', pieces, 'directory');
         const listedA = (await a.listTools()).map((t) => t.name);
         const listedB = (await b.listTools()).map((t) => t.name);
         assert(sameNames(listedA, listedB), `the directory list depends on the session: ${diff(listedA, listedB)}`);
-        const expected = tools.filter((t) => t.profiles.includes('directory')).map((t) => t.name);
+        const expected = tools.filter((t) => t.profiles.includes('directory') && !DIRECTORY_MONEY_TOOLS.includes(t.name)).map((t) => t.name);
         const inCatalog = listedA.filter((n) => names.has(n));
         assert(sameNames(expected, inCatalog), `the directory list differs from the catalog's: ${diff(expected, inCatalog)}`);
         const hinted = (await a.listTools()).filter((t) => t._meta?.[ALWAYS_LOAD_KEY] !== undefined).map((t) => t.name);
@@ -218,6 +247,53 @@ export async function runMcpListingSuite(options) {
         await s.setPieces([piece]);
         await wait(settleMs);
         assert(notices === 1, `one change sent ${notices} notice(s)`);
+      },
+    },
+    {
+      id: 'ML14', level: 'MUST', title: 'a new session of a server that loads on demand lists the loader and only tools the rules give, and fewer of them than a session with every group loaded',
+      async run() {
+        const probe = await session('owner', pieces, 'standard', false);
+        if (typeof probe.loadAll !== 'function') return skip('needs loadAll on the session');
+        const started = await probe.listTools();
+        assert(started.some((t) => t.name === loader), `a new session does not list the loader ${loader}`);
+        const expected = expectedFor('owner', pieces);
+        const startNames = started.map((t) => t.name).filter((n) => names.has(n));
+        const beyond = startNames.filter((n) => !expected.includes(n));
+        assert(beyond.length === 0, `a new session lists tools the rules do not give it: ${beyond.slice(0, 5).join(', ')}`);
+        assert(startNames.length < expected.length, 'a new session lists every tool the rules give: nothing is left to load');
+      },
+    },
+    {
+      id: 'ML15', level: 'MUST', title: 'a tool the rules give that is not loaded yet is not listed and not callable in a new session',
+      async run() {
+        const s = await session('owner', pieces, 'standard', false);
+        if (typeof s.loadAll !== 'function') return skip('needs loadAll on the session');
+        const started = new Set((await s.listTools()).map((t) => t.name));
+        const notLoaded = expectedFor('owner', pieces).filter((n) => !started.has(n));
+        assert(notLoaded.length > 0, 'a new session lists every tool the rules give: nothing is left to load');
+        const name = notLoaded[0];
+        const refused = await s.callTool(name, {}).then((outcome) => outcome?.isError === true, () => true);
+        assert(refused, `${name} is not loaded in this session and its call was not refused`);
+      },
+    },
+    {
+      id: 'ML16', level: 'MUST', title: 'loading lists what the rules give and sends a tools/list_changed notice, and no group lists more than the rules give',
+      async run() {
+        const s = await session('agent', [], 'standard', false);
+        if (typeof s.loadAll !== 'function') return skip('needs loadAll on the session');
+        const before = new Set((await s.listTools()).map((t) => t.name));
+        let notices = 0;
+        s.onToolListChanged(() => {
+          notices += 1;
+        });
+        await s.loadAll();
+        await wait(settleMs);
+        assert(notices >= 1, 'no notifications/tools/list_changed was sent when the groups were loaded');
+        const actual = (await listedOf(s)).map((t) => t.name);
+        const expected = expectedFor('agent', []);
+        assert(sameNames(expected, actual), `after loading every group: ${diff(expected, actual)}`);
+        const lost = [...before].filter((n) => names.has(n) && !actual.includes(n));
+        assert(lost.length === 0, `loading removed tools from the list: ${lost.slice(0, 5).join(', ')}`);
       },
     },
   ]);

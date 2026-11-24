@@ -17,7 +17,7 @@ export type ModelAccess =
  * the model's listed prices and the request (`openRouterWorstCase`), or the cap the caller named when that cannot be worked
  * out. The call is then charged what the provider reports it cost.
  */
-export interface ModelCallHoldInput {
+interface ModelCallHoldInput {
   operatorId: string;
   accountId: string;
   missionId: string | null;

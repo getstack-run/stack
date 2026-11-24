@@ -1,6 +1,8 @@
 import type { ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { z } from 'zod';
 import type { ApiFn, ApiRawFn } from '../api-client.js';
+import type { DirectoryClientKind } from '../directory-policy.js';
+import type { ToolGroupsLoaded } from '../exposure.js';
 
 /**
  * The registration surface a tool module sees. createStackMcpServer builds it:
@@ -40,4 +42,14 @@ export interface ToolContext {
   api: ApiFn;
   /** Calls the API and returns the response whatever its status, for handlers that act on a specific status. */
   apiRaw: ApiRawFn;
+  /**
+   * The kind of client of a session on the directory profile (`directory-policy.ts`), for a handler whose rules differ
+   * between the directories. Absent on the standard profile.
+   */
+  directoryClient?: DirectoryClientKind;
+  /**
+   * Switches tool groups on for the calling session (`ToolSetController.loadGroups`). Returns undefined when the session does
+   * not load groups on demand. It lists tools the session could already list and grants nothing.
+   */
+  loadToolGroups?: (groups: readonly string[]) => ToolGroupsLoaded | undefined;
 }

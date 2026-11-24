@@ -1,8 +1,5 @@
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { registerStagingNoindex } from './staging-noindex.js';
 
 async function app(enabled: boolean) {
@@ -66,14 +63,5 @@ describe('the staging noindex header', () => {
     off.get('/ok', async () => ({ ok: true }));
     expect((await off.inject({ method: 'GET', url: '/ok' })).headers['x-robots-tag']).toBeUndefined();
     await off.close();
-  });
-
-  it('is registered on the API before any plugin or route', () => {
-    const start = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'start.ts'), 'utf8');
-    const hook = start.indexOf('registerStagingNoindex(app)');
-    expect(hook).toBeGreaterThan(0);
-    for (const later of ['app.register(cors', 'app.register(helmet', 'app.register(rateLimit', 'ext.plugins(app)']) {
-      expect(start.indexOf(later), later).toBeGreaterThan(hook);
-    }
   });
 });

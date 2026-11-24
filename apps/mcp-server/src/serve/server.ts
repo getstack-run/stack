@@ -2,9 +2,11 @@ import * as Sentry from '@sentry/node';
 import { createServer } from 'node:http';
 import { HTTP_MAX_HEADER_BYTES, STAGING_ROBOTS_TAG } from '@stack/shared';
 import { sendInternalError } from './responses.js';
+import { createAuthContextCache } from './auth-cache.js';
 import { createHttpRequestHandler } from './request-handler.js';
 import { createSessionRegistry } from './sessions.js';
 import { resolveServerSettings } from './settings.js';
+import { ToolPiecesStore } from './tool-pieces-store.js';
 import type { McpServeExtension } from '../extension.js';
 import type { StackMcpHttpServer, StackMcpHttpServerOptions } from './types.js';
 
@@ -26,7 +28,11 @@ export function createStackMcpHttpServer(
   const { logger, sessionSweepIntervalMs } = settings;
   const registry = createSessionRegistry(settings);
   const { transports, closeEntries, pruneIdleSessions } = registry;
-  const handleHttpRequest = createHttpRequestHandler(settings, registry, extension);
+  // What is shared by the requests and sessions of this process: what the API said about a bearer a moment ago, and the
+  // pieces of each account. Both start off, and only a deployment that hears the API's notices turns them on.
+  const authCache = createAuthContextCache({ now: settings.now });
+  const toolPieces = new ToolPiecesStore(settings.now);
+  const handleHttpRequest = createHttpRequestHandler(settings, registry, extension, { authCache, toolPieces });
 
   // Request headers up to the size STACK's API reads, so nothing a client sends the API is refused here first.
   const httpServer = createServer({ maxHeaderSize: HTTP_MAX_HEADER_BYTES }, (req, res) => {
@@ -57,7 +63,7 @@ export function createStackMcpHttpServer(
   // What a deployment pushes to an agent's open sessions arrives over Redis when it is configured; the server never needs it.
   const redisUrl = options.redisUrl ?? process.env['REDIS_URL'];
   const extensionWork: Promise<(() => Promise<void>) | null> = extension?.onStart
-    ? extension.onStart({ sessions: () => transports.values(), logger, redisUrl }).catch(() => {
+    ? extension.onStart({ sessions: () => transports.values(), logger, redisUrl, authCache, toolPieces }).catch(() => {
       logger.error('MCP wake notifications are off: Redis is not reachable');
       return null;
     })

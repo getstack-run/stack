@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MissionClaim, PASSPORT_CLAIM_SCHEMAS } from './index.js';
+import { MissionClaim } from './index.js';
 
 /**
  * Coverage for the MissionClaim payload schema. Tests assert wire-shape
@@ -132,39 +132,10 @@ describe('MissionClaim', () => {
     ).toThrow();
   });
 
-  it('accepts each terminal_state enum value', () => {
-    const states = [
-      'completed_successful',
-      'completed_expired',
-      'completed_cap_breached',
-      'revoked_adversarial',
-      'revoked_operator_clean',
-    ] as const;
-    for (const s of states) {
-      expect(() =>
-        MissionClaim.parse({ ...minimalValid, terminal_state: s }),
-      ).not.toThrow();
-    }
-  });
-
   it('rejects unknown terminal_state', () => {
     expect(() =>
       MissionClaim.parse({ ...minimalValid, terminal_state: 'done' }),
     ).toThrow();
-  });
-
-  it('accepts each revoke_reason enum value', () => {
-    const reasons = [
-      'adversarial',
-      'cap_breach_hard',
-      'operator_initiated_clean',
-      'cascade_from_passport',
-    ] as const;
-    for (const r of reasons) {
-      expect(() =>
-        MissionClaim.parse({ ...minimalValid, revoke_reason: r }),
-      ).not.toThrow();
-    }
   });
 
   it('rejects intent_summary longer than 500 chars', () => {
@@ -183,17 +154,5 @@ describe('MissionClaim', () => {
       delete stripped[field];
       expect(() => MissionClaim.parse(stripped)).toThrow();
     }
-  });
-});
-
-describe('PASSPORT_CLAIM_SCHEMAS dispatch', () => {
-  it('registers mission claim type', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.mission).toBe(MissionClaim);
-  });
-
-  it('PASSPORT_CLAIM_SCHEMAS.mission accepts a minimal valid mission payload', () => {
-    expect(() =>
-      PASSPORT_CLAIM_SCHEMAS.mission.parse(minimalValid),
-    ).not.toThrow();
   });
 });

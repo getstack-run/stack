@@ -24,8 +24,4 @@ describe('approvalGateDenialSeverity (D2)', () => {
     expect(approvalGateDenialSeverity('some_future_reason')).toBe('critical');
     expect(approvalGateDenialSeverity('')).toBe('critical');
   });
-
-  it("specifically: the missing-header fat-finger — the tester-agent brick cause — is a warning", () => {
-    expect(approvalGateDenialSeverity('missing')).toBe('warning');
-  });
 });

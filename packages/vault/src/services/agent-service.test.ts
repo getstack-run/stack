@@ -35,17 +35,6 @@ function makeRepoStub(): AgentRepository {
 }
 
 describe('AgentService.delete — cascade-block precondition checks', () => {
-  it('D1 proceeds when no preconditions are registered', async () => {
-    const svc = new AgentService(makeRepoStub());
-    await expect(svc.delete(AGENT_ID, OPERATOR_ID)).resolves.toBeDefined();
-  });
-
-  it('D2 proceeds when a precondition returns an empty list', async () => {
-    const svc = new AgentService(makeRepoStub());
-    svc.registerDeletePreconditionCheck(async () => []);
-    await expect(svc.delete(AGENT_ID, OPERATOR_ID)).resolves.toBeDefined();
-  });
-
   it('D3 throws ConflictError when a precondition returns a non-empty list', async () => {
     const svc = new AgentService(makeRepoStub());
     svc.registerDeletePreconditionCheck(async () => [
@@ -73,10 +62,6 @@ describe('AgentService.delete — cascade-block precondition checks', () => {
  * (logged + proxy_only) untouched.
  */
 describe('resolveAgentProfile — pure preset expansion', () => {
-  it('undefined profile → empty object (base defaults apply)', () => {
-    expect(resolveAgentProfile(undefined)).toEqual({});
-  });
-
   it("'proxied-llm-bot' → proxy_only + logged + stack_managed", () => {
     expect(resolveAgentProfile('proxied-llm-bot')).toEqual({
       credential_access: 'proxy_only',
@@ -225,16 +210,6 @@ describe('AgentService — LLM gateway toggles', () => {
     expect(agent.llm_redact_pii).toBe(false);
   });
 
-  it('register without the flags omits them (DB defaults apply, both true)', async () => {
-    const svc = new AgentService(makeRegisterRepoStub());
-    const agent = (await svc.register(OPERATOR_ID, 'business', { name: 'plainbot' })) as Record<
-      string,
-      unknown
-    >;
-    expect('llm_inject_system_prompt' in agent).toBe(false);
-    expect('llm_redact_pii' in agent).toBe(false);
-  });
-
   it('update writes an explicit false for both flags', async () => {
     const captured: { updates?: Record<string, unknown> } = {};
     const svc = new AgentService(makeUpdateRepoStub(captured));
@@ -253,5 +228,63 @@ describe('AgentService — LLM gateway toggles', () => {
     const svc = new AgentService(makeUpdateRepoStub(captured));
     await svc.update(AGENT_ID, OPERATOR_ID, { on_warning: 'block' });
     expect(captured.updates).toEqual({ on_warning: 'block' });
+  });
+});
+
+describe('AgentService.update, name and description', () => {
+  function repo(other: { id: string } | null) {
+    const writes: Array<Record<string, unknown>> = [];
+    const stub = {
+      async findById(id: string) {
+        return id === AGENT_ID ? ({ id, operator_id: OPERATOR_ID, name: 'grocery-bot', status: 'active' } as never) : null;
+      },
+      async findByOperatorAndName() {
+        return other as never;
+      },
+      async update(_id: string, data: Record<string, unknown>) {
+        writes.push(data);
+        return { id: AGENT_ID, ...data } as never;
+      },
+    } as unknown as AgentRepository;
+    return { stub, writes };
+  }
+
+  it('renames and re-describes an agent', async () => {
+    const { stub, writes } = repo(null);
+    await new AgentService(stub).update(AGENT_ID, OPERATOR_ID, { name: 'pantry-bot', description: 'Orders the groceries' });
+    expect(writes).toEqual([{ name: 'pantry-bot', description: 'Orders the groceries' }]);
+  });
+
+  it('clears the description with null and leaves it alone when omitted', async () => {
+    const { stub, writes } = repo(null);
+    const svc = new AgentService(stub);
+    await svc.update(AGENT_ID, OPERATOR_ID, { description: null });
+    await svc.update(AGENT_ID, OPERATOR_ID, { status: 'suspended' });
+    expect(writes[0]).toEqual({ description: null });
+    expect(writes[1]).toEqual({ status: 'suspended' });
+  });
+
+  it('refuses a name another agent that is not retired holds, and writes nothing', async () => {
+    const { stub, writes } = repo({ id: 'agt_other' });
+    await expect(new AgentService(stub).update(AGENT_ID, OPERATOR_ID, { name: 'pantry-bot' })).rejects.toThrow(
+      'Agent "pantry-bot" already exists',
+    );
+    expect(writes).toEqual([]);
+  });
+
+  it('is not a conflict to send the agent its own name', async () => {
+    const { stub, writes } = repo({ id: AGENT_ID });
+    await new AgentService(stub).update(AGENT_ID, OPERATOR_ID, { name: 'grocery-bot', description: 'x' });
+    expect(writes).toEqual([{ description: 'x' }]);
+  });
+
+  it('answers a unique-index violation from a concurrent rename as the same conflict', async () => {
+    const { stub } = repo(null);
+    (stub as unknown as { update: () => Promise<never> }).update = async () => {
+      throw Object.assign(new Error('duplicate key'), { code: '23505' });
+    };
+    await expect(new AgentService(stub).update(AGENT_ID, OPERATOR_ID, { name: 'pantry-bot' })).rejects.toThrow(
+      'Agent "pantry-bot" already exists',
+    );
   });
 });

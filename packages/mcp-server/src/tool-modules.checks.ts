@@ -81,11 +81,13 @@ export function exposureProblems(modules: readonly McpToolModule[], knownPieces:
       continue;
     }
     if (!audiences.includes(rule.audience)) problems.push(`${module.id}: audience ${String(rule.audience)} is not agent, owner or both`);
+    if (typeof rule.loadGroup !== 'string' || !rule.loadGroup.trim()) problems.push(`${module.id}: names no loadGroup`);
     for (const piece of pieceNames(rule.piece)) if (!known.has(piece)) problems.push(`${module.id}: piece ${piece} is not a known piece`);
     const own = new Set(registeredToolNames(module));
     for (const [name, tool] of Object.entries(rule.tools ?? {})) {
       if (!own.has(name)) problems.push(`${module.id}: sets the exposure of ${name}, which it does not register`);
       if (tool.audience !== undefined && !audiences.includes(tool.audience)) problems.push(`${module.id}: ${name} has audience ${String(tool.audience)}`);
+      if (tool.loadGroup !== undefined && !tool.loadGroup.trim()) problems.push(`${module.id}: ${name} has an empty loadGroup`);
       for (const piece of pieceNames(tool.piece)) if (!known.has(piece)) problems.push(`${module.id}: ${name} names piece ${piece}, which is not known`);
     }
   }

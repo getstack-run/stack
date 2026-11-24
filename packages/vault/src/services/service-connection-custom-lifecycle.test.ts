@@ -43,7 +43,8 @@ function harness(fields: CredentialFields) {
       expect(transaction).toBe(tx); row = { ...row, ...data }; return { ...row };
     }),
     recordReconnectRequired: vi.fn(async (_row: unknown, transaction: object) => { expect(transaction).toBe(tx); return 'sec_fixture'; }),
-    revokeConnection: vi.fn(async () => undefined),
+    findGrantsByConnection: vi.fn(async () => []),
+    revokeConnectionEndingGrants: vi.fn(async () => ({ connection: undefined, agentIds: [] })),
   };
   const kms = { encrypt: vi.fn(async (value: string) => ({ ciphertext: encode(value), keyRef: 'key' })),
     decrypt: vi.fn(async (value: string) => decode(value)) };
@@ -171,7 +172,7 @@ describe('connection rotation serialization', () => {
       Object.assign(h.row(), { oauth_managed: true });
       const dropped = vi.fn(async () => {});
       await h.create(undefined, { grantDropped: dropped }).disconnect('scon_fixture', 'op_fixture');
-      expect(h.repo.revokeConnection).toHaveBeenCalledWith('scon_fixture');
+      expect(h.repo.revokeConnectionEndingGrants).toHaveBeenCalledWith('scon_fixture', expect.any(Function));
       expect(dropped).toHaveBeenCalledWith(
         { id: 'scon_fixture', provider: 'custom_fixture', scopes: ['read', 'write'] },
         expect.objectContaining({ refresh_token: 'refresh-1' }),
@@ -214,7 +215,7 @@ describe('connection rotation serialization', () => {
       const h = harness({ api_key: 'a-key' } as CredentialFields);
       const dropped = vi.fn(async () => {});
       await h.create(undefined, { grantDropped: dropped }).disconnect('scon_fixture', 'op_fixture');
-      expect(h.repo.revokeConnection).toHaveBeenCalledOnce();
+      expect(h.repo.revokeConnectionEndingGrants).toHaveBeenCalledOnce();
       expect(h.kms.decrypt).not.toHaveBeenCalled();
       expect(dropped).not.toHaveBeenCalled();
     });

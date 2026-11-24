@@ -1,4 +1,5 @@
-import { createLocalJWKSet, createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWK, type JWTPayload } from 'jose';
+import { errors as joseErrors, jwtVerify, type JWK, type JWTPayload } from 'jose';
+import { keyResolver } from './key-resolver.js';
 
 // The check of a statement that says who an agent is (spec/agent-identity/SPEC.md section 12),
 // offline: public-key crypto only. Nothing here calls the STACK API except an optional `jwksUrl`
@@ -57,23 +58,6 @@ export interface AgentIdentityKeySource {
   jwksUrl?: string;
   /** A single pre-fetched public key, for fully air-gapped checks. */
   publicJwk?: JWK;
-}
-
-const remoteCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
-
-function keyResolver(source: AgentIdentityKeySource) {
-  const given = [source.jwks, source.jwksUrl, source.publicJwk].filter((v) => v !== undefined).length;
-  if (given !== 1) throw new Error('Pass exactly one of jwks, jwksUrl or publicJwk');
-  if (source.jwksUrl) {
-    let remote = remoteCache.get(source.jwksUrl);
-    if (!remote) {
-      remote = createRemoteJWKSet(new URL(source.jwksUrl));
-      remoteCache.set(source.jwksUrl, remote);
-    }
-    return remote;
-  }
-  const keys = source.publicJwk ? [source.publicJwk] : Array.isArray(source.jwks) ? source.jwks : source.jwks!.keys;
-  return createLocalJWKSet({ keys });
 }
 
 export interface VerifyAgentIdentityOptions extends AgentIdentityKeySource {

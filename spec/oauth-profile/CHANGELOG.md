@@ -2,6 +2,10 @@
 
 This specification follows semantic versioning. A major version changes what a conforming implementation must accept or reject; a minor version adds optional fields, endpoints or values that existing implementations can ignore; a patch version corrects wording.
 
+## 2.1.0 - 2026-11-21
+
+- Changed: a sign-in for the directory resource is granted the directory's whole set of scopes whenever it names any of them, instead of only those it named. The consent page and the token response's `scope` say what was granted.
+
 ## 2.0.0 - 2026-10-25
 
 - Removed: the scopes `partner-grants:read` and `partner-grants:write`, with the partner grants they governed. A request that names either is `invalid_scope`.

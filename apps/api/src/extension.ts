@@ -80,6 +80,7 @@ import type { FeatureGate } from './config/licence-service.js';
 import type { createAuthMiddleware } from './middleware/auth.js';
 import type { Services } from './config/wiring/services-type.js';
 import type { SystemAppScopes } from './services/provider-oauth-service.js';
+import type { RunnerLeader } from './lib/runner-leader.js';
 
 /**
  * How a deployment adds to the engine. The engine entry (`dist/server.js`) runs
@@ -302,8 +303,11 @@ export interface ApiExtension<H extends object = object> {
   plugins(app: FastifyInstance): Promise<void>;
   /** The deployment's routes, after the engine's. */
   routes(app: FastifyInstance, services: Services & H, auth: AuthMiddleware): Promise<void>;
-  /** The deployment's background work; the function it returns stops it. */
-  runners(services: Services & H): () => Promise<void>;
+  /**
+   * The deployment's background work; the function it returns stops it. `leader` says which machine runs the runners that work
+   * on shared rows (`lib/runner-leader.ts`); absent, every one of them runs.
+   */
+  runners(services: Services & H, leader?: RunnerLeader): () => Promise<void>;
   /** Told the verdict of each health probe (database and Redis), for the deployment's record of its systems. Must not throw. Absent: nothing is recorded. */
   readonly observeHealthProbe?: (services: Services & H, answer: HealthAnswer) => void;
   /** Told each finished answer (route template, status, and for a 501 the vault service that is not configured), for the deployment's count of errors. Must not throw or wait. Absent: nothing is counted. */

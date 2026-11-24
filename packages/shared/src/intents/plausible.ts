@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Plausible Analytics — https://plausible.io/docs. Surfaces:
 //   Events API:   plausible.io/api/event
@@ -14,7 +15,6 @@ const siteList = z.union([
   z.array(z.string().min(1).max(256)).min(1),
 ]);
 type SiteList = z.infer<typeof siteList>;
-const toList = (v: SiteList): string[] => (Array.isArray(v) ? v : [v]);
 
 function siteQueryConstraint(site: SiteList): Constraint {
   const list = toList(site);

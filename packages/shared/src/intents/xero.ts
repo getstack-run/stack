@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Xero Accounting API — https://developer.xero.com/documentation/api/accounting.
 // Base: api.xero.com/api.xro/2.0/{resource}. Tenant is selected via the
@@ -13,7 +14,6 @@ const tenantFmt = z
   .regex(/^[0-9a-fA-F-]+$/, 'tenantId must be a UUID');
 const tenantList = z.union([tenantFmt, z.array(tenantFmt).min(1)]);
 type TenantList = z.infer<typeof tenantList>;
-const toList = (v: TenantList): string[] => (Array.isArray(v) ? v : [v]);
 
 function tenantHeader(tenant: TenantList) {
   const list = toList(tenant);

@@ -4,6 +4,9 @@ import type { ToolContext, ToolRegistrar } from './context.js';
 import { toolJson } from './shared.js';
 import { hint, type StackToolAnnotation } from '../tool-annotations.js';
 
+/** How many entries an export returns when the caller names no limit: about half a megabyte, far under what one answer carries. */
+const AUDIT_EXPORT_DEFAULT_LIMIT = 2000;
+
 /** The title and hints of each tool in this group (the classification rule is in tool-annotations.ts). */
 export const AUDIT_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>> = {
   // Audit and LLM usage
@@ -13,10 +16,6 @@ export const AUDIT_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>> = 
   stack_audit_export: hint.read('Export audit log'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const AUDIT_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_audit_export: 'Returns the whole audit log as text, up to 3 MB at a time. Kept out of the directory profile, whose reviewed tool set does not change.',
-};
 
 /** Audit log listing, chain head and chain verification. */
 export function registerAuditTools(server: ToolRegistrar, ctx: ToolContext): void {
@@ -92,12 +91,12 @@ export function registerAuditTools(server: ToolRegistrar, ctx: ToolContext): voi
 
   server.tool(
     'stack_audit_export',
-    "Export the account's audit log as json, ndjson or csv, newest first, with each entry's hash. Never metered. An export larger than one call carries is saved to the account's drive and the call answers with the file; narrow it with from and to, or page it with limit and offset, to read it here. Reading the record is a controls feature: without controls the API answers 402 CONTROLS_REQUIRED.",
+    "Export the account's audit log as json, ndjson or csv, newest first, with each entry's hash. Never metered. With no limit it returns the newest 2,000 entries, which fits one answer; the json format then carries next_offset when more remain, and the next page is the same call with offset set to it (ndjson and csv: add the limit you got to the previous offset). A larger limit, up to 50,000, that does not fit one call is saved to the account's drive and the call answers with the file; narrow it with from and to to read it here. Reading the record is a controls feature: without controls the API answers 402 CONTROLS_REQUIRED.",
     {
       from: z.string().datetime().optional().describe('ISO 8601 datetime: first entry included'),
       to: z.string().datetime().optional().describe('ISO 8601 datetime: last entry included'),
       format: z.enum(['json', 'ndjson', 'csv']).optional().describe('Default json'),
-      limit: z.number().int().min(1).max(50_000).optional().describe('Most entries to return, 1 to 50,000'),
+      limit: z.number().int().min(1).max(50_000).optional().describe('Most entries to return, 1 to 50,000. Default 2,000'),
       offset: z.number().int().min(0).optional().describe('Entries to skip, for paging'),
     },
     async ({ from, to, format, limit, offset }) => {
@@ -105,13 +104,20 @@ export function registerAuditTools(server: ToolRegistrar, ctx: ToolContext): voi
       if (from) params.set('from', from);
       if (to) params.set('to', to);
       if (format) params.set('format', format);
-      if (limit != null) params.set('limit', String(limit));
+      const pageSize = limit ?? AUDIT_EXPORT_DEFAULT_LIMIT;
+      params.set('limit', String(pageSize));
       if (offset != null) params.set('offset', String(offset));
       const qs = params.toString();
       const res = await apiRaw('GET', `/v1/audit/export${qs ? `?${qs}` : ''}`);
       if (!res.ok) throwApiError(res);
       // A result larger than one call carries goes through the session's hand-off (the drive), like any tool's.
-      return { content: [{ type: 'text' as const, text: res.text ?? '' }] };
+      const text = res.text ?? '';
+      if ((format ?? 'json') !== 'json' || res.format !== 'json') return { content: [{ type: 'text' as const, text }] };
+      // A full page says where the next one starts.
+      const body = res.body as { count?: unknown } | null;
+      const count = typeof body?.count === 'number' ? body.count : 0;
+      const paged = count >= pageSize ? { ...(res.body as object), next_offset: (offset ?? 0) + count } : res.body;
+      return { content: [{ type: 'text' as const, text: JSON.stringify(paged) }] };
     },
   );
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Google Drive API v3 — https://developers.google.com/drive/api/v3.
 // Metadata + reads go through www.googleapis.com/drive/v3/files…;
@@ -8,7 +9,6 @@ import { defineIntent } from './types.js';
 
 const idList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 
 function pathmatch(ids: IdList, suffix: string): Constraint {
   const list = toList(ids);

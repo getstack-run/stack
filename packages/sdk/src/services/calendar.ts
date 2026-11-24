@@ -9,7 +9,7 @@ import type { MeetingVoice, MeetingVoiceSetting } from './meetings.js';
 // or an admin use these calls.
 //
 // Times are written the way people write them: `2026-11-03` is a date (an all-day event), `2026-11-03T10:00` is a
-// local time in `time_zone` (a floating time with none), and a time with `Z` or an offset is an instant.
+// local time in `time_zone` (a floating time with none), and a time with `Z` or an offset is an instant. Seconds and fractions of a second are accepted and dropped.
 //
 // Making, changing and cancelling an event, and answering an invite, are one action each; reading the agenda, the
 // list and the feed is free. What goes to guests is an email like any other: put to your decider as `email.send` for

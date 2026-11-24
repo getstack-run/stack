@@ -1,10 +1,14 @@
 import type { HttpClient } from '../client.js';
-import type { SecurityEvent } from '../types.js';
+import type { SecurityEvent, ListView } from '../types.js';
 
 export class SecurityEventService {
   constructor(private client: HttpClient) {}
 
-  async list(options?: { agentId?: string; page?: string; limit?: string }): Promise<{
+  /**
+   * The account's unresolved events. `view: 'summary'` answers each event as a summary (`id`, `agent_id`, `signal_type`,
+   * `severity`, a short `message`, `created_at`); without a view, or with `full`, every field. `get` reads one in full.
+   */
+  async list(options?: { agentId?: string; page?: string; limit?: string; view?: ListView }): Promise<{
     events: SecurityEvent[];
     unresolved_count: number;
     page: number;
@@ -14,6 +18,7 @@ export class SecurityEventService {
       agent_id: options?.agentId,
       page: options?.page,
       limit: options?.limit,
+      view: options?.view,
     });
   }
 

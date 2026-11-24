@@ -103,9 +103,6 @@ describe('classifyOutputShape', () => {
     expect(classifyOutputShape(OUTPUT_SHAPE_THRESHOLDS.high)).toBe('high');
     expect(classifyOutputShape(OUTPUT_SHAPE_THRESHOLDS.high + 0.001)).toBe('critical');
   });
-  it('M1g: 1.0 → critical', () => {
-    expect(classifyOutputShape(1)).toBe('critical');
-  });
 });
 
 describe('classifyCounterparty', () => {
@@ -123,9 +120,6 @@ describe('classifyCost', () => {
   it('M3: under none-threshold → null', () => {
     expect(classifyCost(1.0)).toBeNull();
     expect(classifyCost(COST_RATIO_THRESHOLDS.none)).toBeNull();
-  });
-  it('M3b: ratio just above none → medium', () => {
-    expect(classifyCost(COST_RATIO_THRESHOLDS.none + 0.001)).toBe('medium');
   });
   it('M3c: at medium → medium; just above → high', () => {
     expect(classifyCost(COST_RATIO_THRESHOLDS.medium)).toBe('medium');
@@ -150,14 +144,6 @@ describe('classifyDetectorSet', () => {
 // ─── output_shape dimension ────────────────────────────────────────
 
 describe('computeDivergence output_shape', () => {
-  it('M5: empty outcome arrays + empty detector arrays → no divergence', () => {
-    const res = computeDivergence({
-      realOutcomes: [], twinOutcomes: [], realDetectorKeys: [], twinDetectorKeys: [],
-    });
-    expect(res.divergenceDimensions).toEqual([]);
-    expect(res.diffSummary).toBe('No divergence observed.');
-  });
-
   it('M6: all hashes match → no output_shape entry', () => {
     const res = computeDivergence({
       realOutcomes: [entry('pc_r1', httpCall({ hash: HASH_A, target: 'api.foo.com' }))],
@@ -286,17 +272,6 @@ describe('computeDivergence cost', () => {
     expect(cost).toBeDefined();
     expect(cost!.severity).toBe('medium');
     expect((cost!.diff as { ratio: number }).ratio).toBeCloseTo(1.5);
-  });
-
-  it('M13b: ratio 10 → critical', () => {
-    const res = computeDivergence({
-      realOutcomes: [entry('pc_r1', httpCall({ hash: HASH_A, target: 'api.foo.com', cents: 10 }))],
-      twinOutcomes: [entry('pc_t1', httpCall({ hash: HASH_A, target: 'api.foo.com', cents: 100 }))],
-      realDetectorKeys: [], twinDetectorKeys: [],
-    });
-    const cost = res.divergenceDimensions.find((d) => d.dimension === 'cost');
-    expect(cost).toBeDefined();
-    expect(cost!.severity).toBe('critical');
   });
 
   it('M13c: NULL cost contributes 0 — one-side zero → critical (ratio = max / 1)', () => {

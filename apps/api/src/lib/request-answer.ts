@@ -15,7 +15,7 @@ declare module 'fastify' {
 }
 
 /** The route of a request no registered route matched (or whose template is not a registered one). */
-export const UNMATCHED_ROUTE = 'unmatched';
+const UNMATCHED_ROUTE = 'unmatched';
 
 export interface RequestAnswer {
   /** A registered route template, else `unmatched`: never a URL, a path with ids or a query. */

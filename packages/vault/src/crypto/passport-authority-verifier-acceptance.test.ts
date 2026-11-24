@@ -38,7 +38,20 @@ async function setup(revoked = false) {
   const verifyPassportRefs = vi.fn(async () => undefined);
   const wiring = passportTestWiring({ authorityLookup: { verifyPassportRefs } as never });
   const service = new PassportService(
-    { isRevoked: vi.fn(async () => revoked) } as never,
+    {
+      isRevoked: vi.fn(async () => revoked),
+      // The database's own flag is read with the Passport's row, in the one read of its lineage.
+      findByJti: vi.fn(async (jti: string) => ({
+        jti,
+        operator_id: baseClaims.operator_id,
+        agent_id: baseClaims.agent_id,
+        session_id: baseClaims.session_id,
+        delegation_depth: 0,
+        parent_passport_id: null,
+        revoked_at: revoked ? new Date() : null,
+        expires_at: new Date(Date.now() + 600_000),
+      })),
+    } as never,
     { findById: vi.fn(async () => ({ id: baseClaims.agent_id, operator_id: baseClaims.operator_id, status: 'active' })) } as never,
     { findConnectionById: vi.fn(async () => null) } as never,
     signer,

@@ -5,7 +5,8 @@
 // runs the prompt-injection detector on inbound before forwarding to a
 // downstream URL.
 
-import { stdout, stderr, exit } from 'node:process';
+import { stdout, stderr } from 'node:process';
+import { exit } from './exit.js';
 import { api, requireToken } from './api.js';
 import { invokeHint } from './auth.js';
 import { printJson } from './format.js';

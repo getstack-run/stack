@@ -27,7 +27,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     title: 'Get started',
     entries: [
       {
-        usage: 'quickstart',
+        usage: 'quickstart [--provider anthropic|openai|openrouter] [--agent <name>]',
         summary:
           'Guided setup: register a safe bot, issue a passport, make one governed LLM call, print the audit row',
       },
@@ -38,9 +38,9 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         notes: ['[--port 8788] [--provider anthropic|openai|openrouter] [--mission-ttl 3600]'],
       },
       {
-        usage: 'setup [--clients claude,codex,cursor]',
+        usage: 'setup [--clients claude,codex,cursor] [--groups agents,messaging]',
         summary: 'Add STACK to one or several installed MCP clients',
-        notes: ['Client names may be separated by commas or spaces.'],
+        notes: ['Client names may be separated by commas or spaces.', '--groups chooses the tool groups the client lists from its first list (a client that never refreshes its tool list needs it); omit it for the plain URL, or use all for every tool.'],
       },
       {
         usage: 'register',
@@ -109,8 +109,10 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       },
       {
         usage: 'agent update <name|id>',
-        summary: 'Update LLM-gateway toggles (redaction defaults true / fail-closed)',
+        summary: 'Rename an agent, change its description, or update its LLM-gateway toggles (redaction defaults true / fail-closed)',
         notes: [
+          '[--name <new-name>]  <- must be free among your agents that are not retired; changes no authority',
+          '[--description <text>]',
           '[--llm-inject-system-prompt true|false]  <- no effect: accepted and ignored',
           '[--llm-redact-pii true|false]  <- false sends user PII to the provider unredacted',
         ],
@@ -769,6 +771,11 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         notes: ['(owner or admin; setting needs controls)'],
       },
       {
+        usage: 'account add-piece <id> --piece inbox|phone|browser|card|wallet|making|workspace --idempotency-key <key>',
+        summary: 'Add a piece the account was opened without; the same checks and charges as opening it, and a retry with the same key is the same add',
+        notes: ['[--domain <own verified mail domain>] (inbox) [--file options.json] (phone or wallet options, as in the open request) (owner or admin)'],
+      },
+      {
         usage: 'account resume <id> --piece inbox|phone',
         summary: 'Resume an automatically paused piece; waits for human approval when the API asks for it',
       },
@@ -1261,7 +1268,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       { usage: 'service connections', summary: 'List your connected services' },
       { usage: 'service show <connection-id>', summary: 'Detail on one connection' },
       { usage: 'service verify <connection-id>', summary: 'Re-test connection health' },
-      { usage: 'service disconnect <id>', summary: 'Disconnect a service' },
+      { usage: 'service disconnect <id>', summary: 'Disconnect a service; names the agents that lose access' },
+      { usage: 'service replace-key <connection-id> --stdin', summary: 'Put a new key on a connection, keeping its grants (owner or admin); the key is read from stdin', notes: ['[--field <name>]'] },
       { usage: 'service rename <connection-id> <name>', summary: 'Rename a connection (owner or admin); calls name it by the new name' },
       {
         usage: 'service credential <provider>',
@@ -1426,7 +1434,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         summary: 'Undo a write, with every later write that changed the same things (free; one delete toward the hourly rate)',
         notes: ['[--dry-run] [--passport-stdin]', '(--dry-run only says what would be undone)'],
       },
-      { usage: 'memory settings', summary: 'Show the memory settings, or change them (owner or admin)', notes: ["[--enabled on|off] [--call-memory-access on|off] (whether STACK's model may search memory and the knowledge base during a call STACK holds; with it on, a caller can try to get the call's model to read out what is in memory or the brain)"] },
+      { usage: 'memory settings', summary: 'Show the memory settings, or change them (owner or admin)', notes: ["[--enabled on|off] [--call-memory-access on|off] [--agents-may-steer-extraction on|off] (call-memory-access: whether STACK's model may search memory and the knowledge base during a call STACK holds; with it on, a caller can try to get the call's model to read out what is in memory or the brain. agents-may-steer-extraction: whether an agent may steer what memory extracts from its writes; off by default)"] },
       {
         usage: 'memory <command> --passport-stdin',
         summary: "Act as the account's agent: pipe its Passport on stdin or type it at the hidden prompt",
@@ -1844,7 +1852,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, readonly string[]>> = {
   meeting: ['meetings'],
 };
 
-export interface OptionEntry {
+interface OptionEntry {
   readonly name: string;
   /** `{apiUrl}` is replaced with the API base URL. */
   readonly description: string;
@@ -1911,7 +1919,7 @@ export const OPTION_SECTIONS: readonly OptionSection[] = [
   },
 ];
 
-export type ExampleStep = { readonly cli: string } | { readonly shell: string };
+type ExampleStep = { readonly cli: string } | { readonly shell: string };
 
 export interface Example {
   readonly comment: readonly string[];

@@ -1,6 +1,7 @@
 // services subcommands — thin wrappers over /v1/services/* + /v1/credentials/*.
 
-import { stdout, stderr, stdin, exit } from 'node:process';
+import { stdout, stderr, stdin } from 'node:process';
+import { exit } from './exit.js';
 import { api, takeFlag, resolveAgentId } from './api.js';
 import { invokeHint } from './auth.js';
 import { printJson, printTable, printRecord, fmt } from './format.js';
@@ -76,6 +77,41 @@ async function cmdDisconnect(connectionId: string, json: boolean): Promise<void>
   const out = await api('DELETE', `/v1/services/${encodeURIComponent(connectionId)}/disconnect`);
   if (json) return printJson(out);
   stdout.write(`disconnected ${connectionId}\n`);
+  const lost = (out as { agents_losing_access?: Array<{ agent_id: string; agent_name: string | null }> }).agents_losing_access ?? [];
+  if (lost.length > 0) {
+    stdout.write('These agents lost access to it:\n');
+    for (const agent of lost) stdout.write(`  ${agent.agent_name ?? agent.agent_id} (${agent.agent_id})\n`);
+  }
+}
+
+/**
+ * Put a new key on an existing connection, keeping its id, name and grants. The key is read from stdin (piped, or typed
+ * with echo off) and never from argv; the API checks it at the provider before it replaces the old one.
+ */
+async function cmdReplaceKey(args: string[], json: boolean): Promise<void> {
+  const useStdin = args.includes('--stdin');
+  if (useStdin) args.splice(args.indexOf('--stdin'), 1);
+  const field = takeFlag(args, '--field');
+  const connectionId = args.find((arg) => !arg.startsWith('--'));
+  if (!connectionId || !useStdin) {
+    stderr.write(
+      `usage: ${invokeHint('service replace-key <connection-id> --stdin [--field <name>]')}\n` +
+        'The new key is read from stdin - piped, or typed at the prompt with echo off. The connection keeps its id, name and grants;\n' +
+        'the key is checked at the provider first and a key that fails is refused. --field names the credential field (default api_key).\n',
+    );
+    exit(2);
+  }
+  const key = await readSecretFromStdin(`New key for ${connectionId}: `);
+  if (!key) {
+    stderr.write('no key given; nothing was sent.\n');
+    exit(2);
+  }
+  const out = await api('POST', `/v1/services/${encodeURIComponent(connectionId)}/replace-credential`, {
+    body: { credential: { [typeof field === 'string' ? field : 'api_key']: key } },
+  });
+  if (json) return printJson(out);
+  stdout.write(`replaced the key of ${connectionId}\n`);
+  printRecord(out as Record<string, unknown>);
 }
 
 async function cmdRename(connectionId: string, name: string, json: boolean): Promise<void> {
@@ -441,6 +477,7 @@ export async function cmdService(args: string[]): Promise<void> {
     }
     return cmdDisconnect(arg1, json);
   }
+  if (sub === 'replace-key') return cmdReplaceKey(args.slice(1), json);
   if (sub === 'rename') {
     if (!arg1 || !args[2]) {
       stderr.write(`usage: ${invokeHint('service rename <connection-id> <name>')}\n`);
@@ -476,7 +513,7 @@ export async function cmdService(args: string[]): Promise<void> {
   }
   stderr.write(
     `error: unknown service subcommand "${sub ?? ''}".\n` +
-      `Use catalog | connections | show | verify | disconnect | rename | credential | templates | connect-link | connect-custom | grant | revoke-agent | permissions\n` +
+      `Use catalog | connections | show | verify | disconnect | replace-key | rename | credential | templates | connect-link | connect-custom | grant | revoke-agent | permissions\n` +
       `Note: connecting an OAuth service is browser-driven via the dashboard.\n`,
   );
   exit(2);

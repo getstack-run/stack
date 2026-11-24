@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { INTENT_DEVIATION_SYSTEM_PROMPT } from '@stack/vault';
 import { OwnModelIntentDeviationGrader, chooseInstallIntentGrader, readIntentModelConfig } from './intent-deviation-model.js';
-import { createNetworkClientServices, NetworkIntentDeviationGrader } from './network-client.js';
 
 const input = {
   passport: { jti: 'pas_x', operator_id: 'op_x', intent_summary: 'Read calendar', intent_services: ['calendar'] },
@@ -89,12 +88,5 @@ describe('an install with its own model for intent deviation', () => {
     expect(chooseInstallIntentGrader(config, null)).toBeInstanceOf(OwnModelIntentDeviationGrader);
     expect(chooseInstallIntentGrader(null, network)).toBe(network);
     expect(chooseInstallIntentGrader(null, null)).toBeNull();
-  });
-
-  it('leaves the network grader as it was: on with the classifier, off without it', () => {
-    const quietLog = { log: () => {}, warn: () => {}, error: () => {} };
-    const withClassifier = createNetworkClientServices({ url: 'https://net.test', key: 'k', rules: false, classifier: true }, quietLog as never);
-    expect(withClassifier.intentDeviation).toBeInstanceOf(NetworkIntentDeviationGrader);
-    expect(createNetworkClientServices(null).intentDeviation).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { oauthClients, deployment } from '@stack/shared';
 import { env } from '../../config/env.js';
 import {
-  audienceForResource, isValidScope, redirectUriRegistered, stripRetiredScopes,
+  audienceForResource, canonicalResource, isValidScope, redirectUriRegistered, stripRetiredScopes,
   scopeForResource, defaultScopeForResource,
 } from '../oauth-helpers.js';
 import {
@@ -33,7 +33,7 @@ export async function handleAuthorizeRequest(
   const response_type = q['response_type'];
   const client_id = q['client_id'];
   const redirect_uri = q['redirect_uri'];
-  const resource = q['resource'] ?? deployment().apiBaseUrl;
+  const resource = canonicalResource(q['resource'] ?? deployment().apiBaseUrl);
   const requestedScope = stripRetiredScopes(q['scope'] ?? defaultScopeForResource(resource));
   const code_challenge = q['code_challenge'];
   const code_challenge_method = q['code_challenge_method'] ?? 'S256';
@@ -55,10 +55,18 @@ export async function handleAuthorizeRequest(
   if (!isValidScope(requestedScope)) {
     return sendOAuthError(reply, 400, 'invalid_scope');
   }
-  const scope = scopeForResource(resource, requestedScope);
-  if (!scope) {
+  const requestedAvailable = scopeForResource(resource, requestedScope);
+  if (!requestedAvailable) {
     return sendOAuthError(reply, 400, 'invalid_scope', 'no requested scope is available for this resource');
   }
+  // The connector-directory resource is one connector with one set of permissions. A directory client may replay the
+  // list it saved when it first connected (ChatGPT asks for STACK's October list, without the agent-account and model
+  // scopes, even after a reconnect), which would leave the connector unable to do what its listing says. So a directory
+  // sign-in is granted the directory's whole current set; the consent page shows that set and the token response names
+  // it (RFC 6749 section 3.3 lets the server grant other than what was asked when it says so). A refresh never widens.
+  const scope = resource === deployment().mcpDirectoryResource
+    ? (scopeForResource(resource, defaultScopeForResource(resource)) ?? requestedAvailable)
+    : requestedAvailable;
 
   let client: { redirect_uris: string[] } | undefined;
   if (isClientMetadataUrl(client_id)) {

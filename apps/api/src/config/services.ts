@@ -158,6 +158,7 @@ export async function createServices<H extends object = object>(
     audit,
     auditArchive,
     erasureBefore: registries.erasureBefore.list(),
+    redis,
     ...(ext?.operatorService ? { operatorService: ext.operatorService } : {}),
   });
   // The plan each call is metered against: the deployment's billing accounts, or the contract plan.
@@ -333,6 +334,7 @@ export async function createServices<H extends object = object>(
   let heldActionReviews: Pick<ControlReviewService, 'followDecision'> | null = null;
   const intents = createIntentGate({
     db,
+    redis,
     kms,
     passportClaimsRepo: repos.passportClaimsRepo,
     passport,
@@ -397,6 +399,7 @@ export async function createServices<H extends object = object>(
     actions: registries.governanceActions,
   });
   const evidence = createEvidenceServices({
+    redis,
     db,
     repos,
     missionRepo: missions.missionRepo,

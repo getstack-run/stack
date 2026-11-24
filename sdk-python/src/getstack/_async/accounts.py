@@ -66,6 +66,7 @@ class AsyncAccountMessagesService(_AsyncBase):
         limit: int | None = None,
         cursor: str | None = None,
         channel: str | None = None,
+        view: str | None = None,
         passport_token: str | None = None,
     ) -> dict[str, Any]:
         """One page: ``{"messages": [...], "next_cursor": ...}``. ``channel``: email, sms, voicemail or call."""
@@ -74,7 +75,7 @@ class AsyncAccountMessagesService(_AsyncBase):
             await self._call(
                 "GET",
                 f"{_account(account_id)}/messages",
-                params=_message_params(limit, cursor, channel),
+                params=_message_params(limit, cursor, channel, view),
                 headers=_passport(passport_token),
             ),
         )
@@ -900,6 +901,13 @@ class AsyncAccountsService(_AsyncBase):
         """
         headers = _open_headers(idempotency_key, governance_approval_id)
         return cast("dict[str, Any]", await self._call("POST", "/v1/accounts", json=request, headers=headers))
+
+    async def add_piece(self, account_id: str, request: dict[str, Any], *, idempotency_key: str) -> dict[str, Any]:
+        """Owner or admin only: add one piece to an open account that was opened without it. See the sync client."""
+        headers = _open_headers(idempotency_key, None)
+        return cast(
+            "dict[str, Any]", await self._call("POST", f"{_account(account_id)}/pieces", json=request, headers=headers)
+        )
 
     async def get(self, account_id: str) -> dict[str, Any]:
         """The account: ``status`` and ``suspend_reason`` (platform_lapsed or None),

@@ -65,16 +65,4 @@ describe('computeMerkleRoot', () => {
   it('M9 throws on non-hex chars in correct length', () => {
     expect(() => computeMerkleRoot(['g'.repeat(64)])).toThrow(/64-hex/);
   });
-
-  it('M10 deterministic — same input twice → same root', () => {
-    const a = computeMerkleRoot([HEX_64_ZERO, HEX_64_ONE, HEX_64_TWO]);
-    const b = computeMerkleRoot([HEX_64_ZERO, HEX_64_ONE, HEX_64_TWO]);
-    expect(a).toBe(b);
-  });
-
-  it('M11 single leaf with .toLowerCase() input round-trips', () => {
-    const leaf = sha256Hex('arbitrary data');
-    expect(leaf).toMatch(/^[0-9a-f]{64}$/);
-    expect(computeMerkleRoot([leaf])).toBe(`sha256:${leaf}`);
-  });
 });

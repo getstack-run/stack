@@ -32,6 +32,18 @@ describe('internal fleet agent isolation', () => {
     expect(repository.updateStatus).not.toHaveBeenCalled();
   });
 
+  it('hides root records of a whole list with one read, not one guard call per agent', async () => {
+    const { service } = fixture();
+    const guard = vi.fn(async () => { throw new Error('the per-agent guard must not run for a list'); });
+    const hider = vi.fn(async (_operatorId: string, ids: readonly string[]) => new Set(ids.filter((id) => id === 'agt_root')));
+    service.setExternalAgentGuard(guard);
+    service.setExternalAgentHider(hider);
+    expect((await service.list('op_test')).map((agent) => agent.id)).toEqual(['agt_worker']);
+    expect(hider).toHaveBeenCalledTimes(1);
+    expect(hider).toHaveBeenCalledWith('op_test', ['agt_root', 'agt_worker']);
+    expect(guard).not.toHaveBeenCalled();
+  });
+
   it('hides root records without hiding infrastructure errors', async () => {
     const { service } = fixture();
     expect((await service.list('op_test')).map((agent) => agent.id)).toEqual(['agt_worker']);

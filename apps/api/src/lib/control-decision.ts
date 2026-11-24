@@ -42,6 +42,7 @@ import type { Services } from '../config/services.js';
 import { auditCtx } from '../middleware/audit.js';
 import { isSystemOperator } from './action-meter.js';
 import { cleanPurpose } from './control-socket/request-builder.js';
+import { accountOfAgentKey, memoOnRequest } from './request-memo.js';
 import type { SettleHook } from './control-socket/types.js';
 
 export interface ControlDecisionInput {
@@ -96,7 +97,12 @@ export async function decideControlRecorded(
   let accountId = input.accountId ?? null;
   if (input.scope === 'agent') {
     const actingAgentId = input.agentId ?? request.agentId;
-    const account = actingAgentId ? await services.accountDirectory.accountOfAgent(request.operatorId, actingAgentId) : null;
+    // The account row this request's meter already read, when it did.
+    const account = actingAgentId
+      ? await memoOnRequest(request, accountOfAgentKey(request.operatorId, actingAgentId), () =>
+          services.accountDirectory.accountOfAgent(request.operatorId, actingAgentId),
+        )
+      : null;
     if (!account) return { decisionId: null };
     accountId = account.accountId;
   }

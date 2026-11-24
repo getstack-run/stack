@@ -5315,6 +5315,7 @@
         "summary": "GET /v1/evidence-packs",
         "x-stack-oauth-scope": "evidence:read",
         "x-stack-gates": [
+          "denyAgentContexts",
           "requireControlsGate"
         ],
         "security": [
@@ -5397,6 +5398,7 @@
         "summary": "GET /v1/evidence-packs/:pack_id",
         "x-stack-oauth-scope": "evidence:read",
         "x-stack-gates": [
+          "denyAgentContexts",
           "requireControlsGate"
         ],
         "security": [
@@ -5436,6 +5438,7 @@
         "summary": "GET /v1/evidence-packs/:pack_id/download",
         "x-stack-oauth-scope": "evidence:read",
         "x-stack-gates": [
+          "denyAgentContexts",
           "requireControlsGate"
         ],
         "security": [
@@ -6244,6 +6247,9 @@
         ],
         "summary": "GET /v1/identity/claims",
         "x-stack-oauth-scope": "identity:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -6605,6 +6611,9 @@
         ],
         "summary": "GET /v1/identity/providers",
         "x-stack-oauth-scope": "identity:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -6631,6 +6640,9 @@
         ],
         "summary": "GET /v1/identity/spiffe/trust-domains",
         "x-stack-oauth-scope": "identity:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -6734,6 +6746,9 @@
         ],
         "summary": "GET /v1/identity/spiffe/trust-domains/:id",
         "x-stack-oauth-scope": "identity:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -7101,6 +7116,9 @@
         ],
         "summary": "GET /v1/identity/verify/sessions",
         "x-stack-oauth-scope": "identity:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -7127,6 +7145,9 @@
         ],
         "summary": "GET /v1/identity/verify/sessions/:id",
         "x-stack-oauth-scope": "identity:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -7252,6 +7273,9 @@
         ],
         "summary": "GET /v1/identity/wimse/issuers",
         "x-stack-oauth-scope": "identity:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -7355,6 +7379,9 @@
         ],
         "summary": "GET /v1/identity/wimse/issuers/:id",
         "x-stack-oauth-scope": "identity:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -9979,6 +10006,9 @@
         ],
         "summary": "GET /v1/operator/cmek",
         "x-stack-oauth-scope": "cmek:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -10033,6 +10063,9 @@
         ],
         "summary": "GET /v1/operator/inbound-webhooks",
         "x-stack-oauth-scope": "inbound-webhooks:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -10133,6 +10166,9 @@
         ],
         "summary": "GET /v1/operator/inbound-webhooks/:id",
         "x-stack-oauth-scope": "inbound-webhooks:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -10331,6 +10367,9 @@
         ],
         "summary": "GET /v1/operators/me",
         "x-stack-oauth-scope": "account:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -10414,6 +10453,9 @@
         ],
         "summary": "GET /v1/operators/me/identity-settings",
         "x-stack-oauth-scope": "account:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -10481,6 +10523,9 @@
         ],
         "summary": "GET /v1/operators/me/mcp-sessions",
         "x-stack-oauth-scope": "account:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -11182,6 +11227,38 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "summary",
+                "full"
+              ]
+            }
           }
         ],
         "responses": {
@@ -11325,6 +11402,9 @@
         ],
         "summary": "GET /v1/passports/reviews",
         "x-stack-oauth-scope": "reviews:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -11739,6 +11819,7 @@
         "summary": "GET /v1/passports/:jti/report",
         "x-stack-oauth-scope": "reviews:read",
         "x-stack-gates": [
+          "denyAgentContexts",
           "requireControlsGate"
         ],
         "security": [
@@ -12018,6 +12099,9 @@
         ],
         "summary": "GET /v1/proxy/usage",
         "x-stack-oauth-scope": "proxy:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -12083,6 +12167,9 @@
         ],
         "summary": "GET /v1/scan/usage",
         "x-stack-oauth-scope": "scan:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -12279,6 +12366,9 @@
         ],
         "summary": "GET /v1/services/configurations",
         "x-stack-oauth-scope": "services:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -12657,6 +12747,45 @@
         }
       }
     },
+    "/v1/services/{id}/agents": {
+      "get": {
+        "operationId": "getV1ServicesByIdAgents",
+        "tags": [
+          "services"
+        ],
+        "summary": "GET /v1/services/:id/agents",
+        "x-stack-oauth-scope": "services:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. The body is not described by this document."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/services/{id}/allowed-hosts": {
       "post": {
         "operationId": "postV1ServicesByIdAllowedHosts",
@@ -12800,6 +12929,58 @@
         }
       }
     },
+    "/v1/services/{id}/replace-credential": {
+      "post": {
+        "operationId": "postV1ServicesByIdReplaceCredential",
+        "tags": [
+          "services"
+        ],
+        "summary": "POST /v1/services/:id/replace-credential",
+        "x-stack-oauth-scope": "services:write",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceCredentialBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success. The body is not described by this document."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/services/{id}/requirements": {
       "get": {
         "operationId": "getV1ServicesByIdRequirements",
@@ -12808,6 +12989,9 @@
         ],
         "summary": "GET /v1/services/:id/requirements",
         "x-stack-oauth-scope": "services:read",
+        "x-stack-gates": [
+          "denyAgentContexts"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -13600,7 +13784,6 @@
             "properties": {
               "name": {
                 "type": "string",
-                "minLength": 1,
                 "maxLength": 64,
                 "pattern": "^[a-z0-9_][a-z0-9_-]*[a-z0-9_]$"
               },
@@ -21483,7 +21666,6 @@
         "properties": {
           "name": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 64,
             "pattern": "^[a-z0-9_][a-z0-9_-]*[a-z0-9_]$"
           },
@@ -21612,6 +21794,27 @@
         },
         "required": [
           "connection_name"
+        ],
+        "additionalProperties": false
+      },
+      "ReplaceCredentialBody": {
+        "type": "object",
+        "properties": {
+          "credential": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8192
+            },
+            "propertyNames": {
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        },
+        "required": [
+          "credential"
         ],
         "additionalProperties": false
       },
@@ -24081,6 +24284,22 @@
       "UpdateAgentInput": {
         "type": "object",
         "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_][a-z0-9_-]*[a-z0-9_]$"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [

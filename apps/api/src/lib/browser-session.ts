@@ -46,7 +46,7 @@ export const NO_BROWSER_SESSIONS: BrowserSessions = {
 };
 
 /** Who a request acts for on a connect link: the caller as the Console's server vouched for it. */
-export interface ConnectLinkPrincipal {
+interface ConnectLinkPrincipal {
   operatorId: string;
   operatorTier: OperatorTier;
   memberId?: string;
@@ -55,7 +55,7 @@ export interface ConnectLinkPrincipal {
 }
 
 /** What the engine reads of a connect link: which sign-in it is for, and the scopes it fixes. */
-export interface ConnectLinkRef {
+interface ConnectLinkRef {
   id: string;
   method: string;
   provider: string;
@@ -90,7 +90,7 @@ export interface ConsoleBridge {
 export function requireBrowserSession(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   reply.header('Cache-Control', 'private, no-store');
   if (request.isDashboardSession !== true || request.agentId || request.platformPassport || request.oauthClientId) {
-    throw new ForbiddenError('Dashboard browser session required');
+    throw new ForbiddenError('Dashboard browser session required: this needs a person signed in to the Console. An API key, an agent or a chat token cannot do it. Sign in at getstack.run and use Settings.');
   }
   // Fastify treats a two-argument hook as promise-style. Returning undefined
   // leaves the hook runner waiting forever even though this gate is otherwise

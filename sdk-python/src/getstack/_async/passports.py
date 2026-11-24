@@ -444,6 +444,33 @@ class AsyncPassportService:
             raise
         return _to_passport(data)
 
+    async def list_active_page(
+        self,
+        agent_id: str | None = None,
+        session_id: str | None = None,
+        *,
+        limit: int | None = None,
+        after: str | None = None,
+        view: str | None = None,
+    ) -> dict[str, Any]:
+        """One page of the active Passports, newest first: ``{"passports": [...], "next_cursor": ..., "total": ...}``.
+
+        ``view`` is ``"summary"`` (the default) or ``"full"``. ``limit`` is 1 to 200 (50 when not given); pass
+        ``next_cursor`` back as ``after``. An agent reads only its own. ``list_active()`` is the whole list, unchanged.
+        """
+        params: dict[str, Any] = {}
+        if agent_id:
+            params["agent_id"] = agent_id
+        if session_id:
+            params["session_id"] = session_id
+        if limit is not None:
+            params["limit"] = limit
+        if after is not None:
+            params["after"] = after
+        if view is not None:
+            params["view"] = view
+        return cast("dict[str, Any]", await self._client.get("/v1/passports/active", params=params))
+
     async def list_active(self, agent_id: str | None = None, session_id: str | None = None) -> list[dict[str, Any]]:
         params: dict[str, str] = {}
         if agent_id:

@@ -1,4 +1,5 @@
-import { createLocalJWKSet, createRemoteJWKSet, errors as joseErrors, importJWK, jwtVerify, type JWK, type JWTPayload } from 'jose';
+import { errors as joseErrors, importJWK, jwtVerify, type JWK, type JWTPayload } from 'jose';
+import { keyResolver } from './key-resolver.js';
 import { installKeyThumbprint, passportDigest, type InstallPublicJwk } from './network-install-key.js';
 
 // Offline checks of everything STACK signs for the network: a countersignature
@@ -52,23 +53,6 @@ const KINDS = {
   detectionRules: { typ: 'stack-detection-rules+jwt', aud: 'stack:detection-rules' },
 } as const;
 type Kind = keyof typeof KINDS;
-
-const remoteCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
-
-function keyResolver(source: NetworkKeySource) {
-  const given = [source.jwks, source.jwksUrl, source.publicJwk].filter((v) => v !== undefined).length;
-  if (given !== 1) throw new Error('Pass exactly one of jwks, jwksUrl or publicJwk');
-  if (source.jwksUrl) {
-    let remote = remoteCache.get(source.jwksUrl);
-    if (!remote) {
-      remote = createRemoteJWKSet(new URL(source.jwksUrl));
-      remoteCache.set(source.jwksUrl, remote);
-    }
-    return remote;
-  }
-  const keys = source.publicJwk ? [source.publicJwk] : Array.isArray(source.jwks) ? source.jwks : source.jwks!.keys;
-  return createLocalJWKSet({ keys });
-}
 
 async function verifyStatement(kind: Kind, token: string, options: VerifyNetworkOptions): Promise<JWTPayload> {
   const { typ, aud } = KINDS[kind];

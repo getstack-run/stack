@@ -1,6 +1,6 @@
 import { StackError, sha256 } from '@stack/shared';
 
-export interface ProxyOperationRatePipeline {
+interface ProxyOperationRatePipeline {
   incr(key: string): ProxyOperationRatePipeline;
   expire(key: string, seconds: number): ProxyOperationRatePipeline;
   exec(): Promise<Array<[Error | null, unknown]> | null>;

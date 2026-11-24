@@ -1,9 +1,9 @@
 import { safeErrorSummary } from '@stack/shared';
 
 /** How long one dependency probe may take before it counts as down. */
-export const HEALTH_PROBE_TIMEOUT_MS = 2000;
+const HEALTH_PROBE_TIMEOUT_MS = 2000;
 
-export type HealthReason = 'database_unreachable' | 'redis_unreachable' | 'database_and_redis_unreachable';
+type HealthReason = 'database_unreachable' | 'redis_unreachable' | 'database_and_redis_unreachable';
 
 export type HealthResult =
   | { ok: true }
@@ -83,7 +83,7 @@ export async function answerHealth(probes: HealthProbes, timeoutMs?: number): Pr
 }
 
 /** How long one health answer is reused. */
-export const HEALTH_ANSWER_TTL_MS = 1_000;
+const HEALTH_ANSWER_TTL_MS = 1_000;
 
 /**
  * `answerHealth` shared for `ttlMs`: callers that arrive while a probe runs wait

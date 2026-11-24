@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { engineRoutes } from '../test/route-scan.js';
-import { isAdminReaders, unclassifiedMutatingRoutes, withoutComments } from './require-platform.checks.js';
+import { isAdminReaders, unclassifiedAgentReadableGets, unclassifiedMutatingRoutes, withoutComments } from './require-platform.checks.js';
 import {
   denyAgentContexts,
   requirePlatformStaff,
@@ -548,5 +548,84 @@ describe('structural - governance step-up', () => {
   it('only the session branch of auth may stamp isDashboardSession', () => {
     const stamps = [...authSrc.matchAll(/request\.isDashboardSession = true/g)];
     expect(stamps).toHaveLength(1);
+  });
+});
+
+describe('structural - every read of the engine keeps an agent to itself, or is classified on purpose', () => {
+  // A watched agent may read itself, its teammates' names and ids, and what is scoped to it (decision of 21 November 2026).
+  // It may not read the owner's profile, the account's audit log, other agents' Passports, Missions or usage, the connections it
+  // holds no grant on, or the account's money and settings. A GET therefore denies agent contexts, narrows its answer to the
+  // caller's own agent, sits in a file whose scope keeps agents out, or is listed below with the reason it is safe.
+  const SCOPE_OR_PUBLIC_FILES = new Set([
+    'members.ts', 'oauth-apps.ts', 'sso-domains.ts', 'partner.ts', // operator-admin or partner scope: agent contexts are refused
+    'inbound.ts', 'provider-oauth.ts', 'workload.ts', 'workload-wit.ts', 'oauth.ts', 'a2a.ts', 'operator-email-change-public.ts', // a signature or token is the auth; no agent bearer reaches them
+    'governance.ts', 'authority.ts', 'proxy-operations.ts', // individually gated; the decision routes are cookie-session only
+  ]);
+  const AGENT_READABLE: Record<string, string> = {
+    '/health': 'public liveness probe; no credential, nothing of an account',
+    '/v1/agents/:id/.well-known/jwks.json': 'public key set of one agent; public keys only',
+    '/v1/operators/:operator_id/jwks.json': 'public key set; public keys only',
+    '/v1/.well-known/jwks.json': 'STACK\'s public key set',
+    '/v1/internal/jwks': 'STACK\'s public key set',
+    '/v1/identity/sso/:slug/start': 'the sign-in redirect; no credential',
+    '/v1/identity/oidc/callback': 'the sign-in callback; the provider\'s code is the credential',
+    '/v1/auth/context': 'the context of the caller\'s own credential, nothing of anyone else',
+    '/v1/services/templates': 'the credential templates and the service catalogue: the same for every account, no owner data',
+    '/v1/services': 'the service catalogue: the same for every account, no owner data',
+  };
+
+  it('reads a /* or // inside a string, a template or a regular expression as code, so no route hides behind one', () => {
+    const src = [
+      "app.get('/v1/a/*', options, handler); // a comment",
+      'const u = `https://x.test/*`; /* a block',
+      'comment */ const r = /\\/\\*/;',
+      "app.get('/v1/b', opts, async () => 1);",
+    ].join('\n');
+    const stripped = withoutComments(src);
+    expect(stripped).toContain("app.get('/v1/a/*', options, handler);");
+    expect(stripped).toContain('`https://x.test/*`');
+    expect(stripped).toContain('/\\/\\*/');
+    expect(stripped).toContain("app.get('/v1/b', opts, async () => 1);");
+    expect(stripped).not.toContain('a comment');
+    expect(stripped).not.toContain('a block');
+    expect(stripped.split('\n')).toHaveLength(4);
+  });
+
+  it('classifies every read route', () => {
+    expect(
+      unclassifiedAgentReadableGets(engineRoutes, { scopeOrPublicFiles: SCOPE_OR_PUBLIC_FILES, agentReadable: AGENT_READABLE }),
+      'unclassified read routes (deny agent contexts, scope the answer to the caller\'s agent, or allowlist deliberately with a reason)',
+    ).toEqual([]);
+  });
+
+  it('lists no read route that does not exist (an allowlist entry must stay true)', () => {
+    const all = engineRoutes.files().map((file) => engineRoutes.read(file)).join('\n') + readFileSync(join(here, '..', 'start.ts'), 'utf8');
+    for (const path of Object.keys(AGENT_READABLE)) {
+      expect(all.includes(`'${path}'`), `${path} is no longer a route`).toBe(true);
+    }
+  });
+
+  it('the routes this decision narrowed keep their gate', () => {
+    const must: Array<[string, string, string]> = [
+      ['operators.ts', '/v1/operators/me', 'denyAgentContexts'],
+      ['operators.ts', '/v1/operators/me/identity-settings', 'denyAgentContexts'],
+      ['operators.ts', '/v1/operators/me/mcp-sessions', 'denyAgentContexts'],
+      ['proxy.ts', '/v1/proxy/usage', 'denyAgentContexts'],
+      ['scan.ts', '/v1/scan/usage', 'denyAgentContexts'],
+      ['evidence-packs.ts', '/v1/evidence-packs/:pack_id/download', 'denyAgentContexts'],
+      ['accountability.ts', '/v1/passports/reviews', 'denyAgentContexts'],
+      ['services.ts', '/v1/services/configurations', 'denyAgentContexts'],
+      ['identity.ts', '/v1/identity/claims', 'denyAgentContexts'],
+      ['inbound-webhooks.ts', '/v1/operator/inbound-webhooks', 'denyAgentContexts'],
+      ['cmek.ts', '/v1/operator/cmek', 'denyAgentContexts'],
+      ['passports.ts', '/v1/passports/active', 'scopeToCallerAgent'],
+      ['agents.ts', '/v1/agents/:id/stats', 'assertCallerAgentOwns'],
+    ];
+    for (const [file, path, guard] of must) {
+      const src = engineRoutes.read(file);
+      const at = src.indexOf(`'${path}'`);
+      expect(at, `${file} ${path}`).toBeGreaterThan(-1);
+      expect(src.slice(at, at + 700), `${file} ${path} keeps ${guard}`).toContain(guard);
+    }
   });
 });

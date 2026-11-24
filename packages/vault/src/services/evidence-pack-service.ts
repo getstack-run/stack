@@ -126,7 +126,7 @@ export type InlineSchemasResolver = (
   claimTypes: ReadonlySet<string>,
 ) => Promise<Record<string, ManifestInlineSchemaEntry>>;
 
-export interface EvidencePackMissionLookup {
+interface EvidencePackMissionLookup {
   findById(missionId: string): Promise<{
     mission_id: string;
     operator_id: string;

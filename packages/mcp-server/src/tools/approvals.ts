@@ -47,13 +47,13 @@ export function registerApprovalsTools(server: ToolRegistrar, ctx: ToolContext):
     async ({ status, limit }) => {
       const result = await api('GET', '/v1/governance/approvals') as { approvals?: Array<Record<string, unknown>> };
       const rows = Array.isArray(result.approvals) ? result.approvals : [];
-      const approvals = rows
-        .filter((row) => status === undefined || row['status'] === status)
-        .slice(0, limit ?? 20)
-        .map((row) => Object.fromEntries(
-          [...APPROVAL_FIELDS, 'tenant'].flatMap((key) => (key in row ? [[key, row[key]]] : [])),
-        ));
-      return toolJson({ approvals });
+      const matching = rows.filter((row) => status === undefined || row['status'] === status);
+      const shown = matching.slice(0, limit ?? 20);
+      const approvals = shown.map((row) => Object.fromEntries(
+        [...APPROVAL_FIELDS, 'tenant'].flatMap((key) => (key in row ? [[key, row[key]]] : [])),
+      ));
+      // A list that was cut says so and says how many there are, so the rest are never silently missing.
+      return toolJson({ approvals, total: matching.length, truncated: matching.length > shown.length });
     },
   );
 }

@@ -8,12 +8,16 @@
 // too), and identity verification sessions nobody finished by their time (`expired`; no agent waits on one, so nobody
 // is woken: the session reads `expired`). Nothing here is on an action's path.
 
+import { InFlightPasses } from '../lib/in-flight-passes.js';
 import { PROXY_OPERATION_UNRESOLVED_AFTER_DAYS, runPass, safeErrorSummary, type JobObserver, type PassHandle } from '@stack/shared';
 import type { Services } from './services.js';
 import { announceDecision } from '../lib/decision-reached.js';
 import { announceExpiredAuthorityRequests } from '../routes/authority-flows/setup-requests.js';
+import { mayRun, trackPass, type RunnerLeader } from '../lib/runner-leader.js';
 
 const PASS_INTERVAL_MS = 60 * 1000;
+/** The longest a pass may run before its machine hands the runner lease over: each item moves in one statement, so ten minutes is a hang. */
+const DECISION_ENDS_PASS_MAX_MS = 10 * 60_000;
 
 type RunnerServices = Pick<Services, 'intentApproval' | 'controlReviews' | 'proxyOperation' | 'identity' | 'notification' | 'registries' | 'redis' | 'kms'>;
 
@@ -100,15 +104,23 @@ export async function runDecisionEndsPass(services: RunnerServices, now: Date = 
   );
 }
 
-export function startDecisionEndsRunner(services: RunnerServices, observe?: JobObserver): () => void {
+export function startDecisionEndsRunner(services: RunnerServices, observe?: JobObserver, leader?: RunnerLeader): () => Promise<void> {
   let running = false;
+  const passes = new InFlightPasses();
   const timer = setInterval(() => {
-    if (running) return;
+    if (!mayRun(leader, 'decision_ends:intent_approvals') || running) return;
     running = true;
-    void runDecisionEndsPass(services, new Date(), observe).finally(() => {
-      running = false;
-    });
+    const ended = trackPass(leader, 'decision_ends:intent_approvals', DECISION_ENDS_PASS_MAX_MS);
+    passes.track(
+      runDecisionEndsPass(services, new Date(), observe).finally(() => {
+        running = false;
+        ended();
+      }),
+    );
   }, PASS_INTERVAL_MS);
   timer.unref();
-  return () => clearInterval(timer);
+  return async () => {
+    clearInterval(timer);
+    await passes.settled();
+  };
 }

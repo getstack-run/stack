@@ -9,9 +9,9 @@ export type { EncryptionContext };
  * Per-operator CMEK status as resolved at encrypt/decrypt time.
  * Mirrors the operators.cmek_status column added in migration 0034.
  */
-export type CmekStatus = 'none' | 'migrating' | 'active' | 'revoking' | 'revoked';
+type CmekStatus = 'none' | 'migrating' | 'active' | 'revoking' | 'revoked';
 
-export interface OperatorCmekState {
+interface OperatorCmekState {
   keyArn: string | null;
   status: CmekStatus;
 }

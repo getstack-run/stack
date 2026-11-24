@@ -35,18 +35,18 @@ import { StackError } from '../errors.js';
 // @stack/shared schemas (same convention as missions.ts).
 
 export type LlmProvider = 'anthropic' | 'openai' | 'openrouter';
-export type LlmUsageSurface =
+type LlmUsageSurface =
   | 'gateway'
   | 'sealed_execution'
   | 'prompt_injection_l3'
   | 'intent_deviation'
   | 'memory';
-export type LlmUsageProviderPayer =
+type LlmUsageProviderPayer =
   | 'customer_provider'
   | 'stack_plan'
   | 'stack_wallet'
   | 'stack_comped';
-export type LlmUsageFeePayer = 'stack_plan' | 'stack_wallet' | 'stack_comped' | 'none';
+type LlmUsageFeePayer = 'stack_plan' | 'stack_wallet' | 'stack_comped' | 'none';
 
 export interface LlmUsageRow {
   id: string;

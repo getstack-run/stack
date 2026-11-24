@@ -332,6 +332,13 @@ export interface ScanInputArgs {
    * length but not the sender's words, which outlive the message otherwise.
    */
   thirdPartyContent?: boolean;
+  /**
+   * The verdict is a record, not an alarm, and nothing is refused for it: the event is recorded at warning level at most
+   * (never critical), no notification goes out for it (`SecurityEventInput.quiet`), and `denyReason` stays null. The
+   * verdict itself is returned unchanged, for the caller to decide what the flag means. Used by memory, which keeps a
+   * flagged text with its flag.
+   */
+  quietNote?: boolean;
 }
 
 export class DetectorService {
@@ -514,14 +521,15 @@ export class DetectorService {
     const thirdParty = args.thirdPartyContent === true;
 
     const mode = args.ctx.mode;
-    const eventSeverity = mode === 'enforced' && verdict === 'critical' ? 'critical' : verdict;
+    const quiet = args.quietNote === true;
+    const eventSeverity = quiet ? 'warning' : mode === 'enforced' && verdict === 'critical' ? 'critical' : verdict;
 
     // Enforced + critical is the one combination every recording caller
     // refuses (proxy throws, inbound webhook does not forward). Stamped on
     // the event so a reader gets what the platform DID as recorded fact —
     // reconstructing it later from the agent's mode breaks the moment the
     // mode changes. Mirrors scanOutput's `redacted`.
-    const blocked = mode === 'enforced' && verdict === 'critical';
+    const blocked = !quiet && mode === 'enforced' && verdict === 'critical';
 
     const causeBits: string[] = [];
     if (match) {
@@ -544,6 +552,7 @@ export class DetectorService {
           severity: eventSeverity,
           message: `Body caught injection: ${causeBits.join(' + ')}`,
           ...(thirdParty ? { skipAgentAutoBlock: true } : {}),
+          ...(quiet ? { quiet: true } : {}),
           metadata: {
             blocked,
             ...(match

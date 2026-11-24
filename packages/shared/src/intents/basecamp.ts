@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Basecamp 4 API — https://github.com/basecamp/bc3-api. Base URL is
 // 3.basecampapi.com/{account_id}/…. Resources live under projects (known
@@ -8,7 +9,6 @@ import { defineIntent } from './types.js';
 
 const idList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 
 function altRegex(ids: IdList): string {
   const list = toList(ids);

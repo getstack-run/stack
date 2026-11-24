@@ -15,8 +15,8 @@
 import { randomBytes } from 'node:crypto';
 import { signWalletPayment, type AgentWalletKey } from './wallet-key.js';
 
-export const BASE_CHAIN_ID = 8453;
-export const BASE_CAIP2 = `eip155:${BASE_CHAIN_ID}`;
+const BASE_CHAIN_ID = 8453;
+const BASE_CAIP2 = `eip155:${BASE_CHAIN_ID}`;
 export const BASE_USDC_ADDRESS = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const BASE_USDC_DOMAIN_NAME = 'USD Coin';
 const BASE_USDC_DOMAIN_VERSION = '2';

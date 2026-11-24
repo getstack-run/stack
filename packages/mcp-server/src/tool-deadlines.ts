@@ -87,6 +87,22 @@ export const LONGEST_TOOL_DEADLINE_SECONDS = Math.max(TOOL_DEFAULT_DEADLINE_SECO
 export const TOOL_RESULT_MAX_BYTES = 3_000_000;
 
 /**
+ * Tools whose result is handed off from a smaller size than `TOOL_RESULT_MAX_BYTES`: a Signed record is one document of
+ * a few hundred kilobytes that a model rarely needs whole in its context (the receipt says what it holds), so it is saved
+ * to the drive from this size and the call answers with the file. Where there is no drive (an install's engine) the
+ * result is still returned whole.
+ */
+export const TOOL_INLINE_RESULT_MAX_BYTES: Readonly<Record<string, number>> = {
+  stack_export_signed_record: 100_000,
+  stack_download_signed_record: 100_000,
+};
+
+/** The most a tool's result may carry in the call before it is handed off. */
+export function toolInlineResultMaxBytes(tool: string): number {
+  return TOOL_INLINE_RESULT_MAX_BYTES[tool] ?? TOOL_RESULT_MAX_BYTES;
+}
+
+/**
  * The most a tool result may carry where there is no hand-off (an install's engine, which has no drive): the response
  * ceiling of 4 MiB less room for the message the result travels in.
  */

@@ -41,11 +41,7 @@ import {
   type CredentialFields,
 } from '@stack/vault';
 
-export const PROVIDER_OAUTH_RETURN_TO = {
-  connect: '/app/connections',
-  services: '/services',
-} as const;
-export type ProviderOAuthReturnTo = keyof typeof PROVIDER_OAUTH_RETURN_TO;
+export type ProviderOAuthReturnTo = 'connect' | 'services';
 
 /**
  * The providers STACK runs an OAuth app of its own for: `slack` (chat approvals
@@ -75,7 +71,7 @@ export type SystemAppScopes = (appProvider: string, serviceProvider: string) => 
  * entered once, under `google` or `microsoft`, and covers every service below;
  * an app entered under a service's own name wins for that service.
  */
-export const SHARED_OAUTH_PARENT: Readonly<Record<string, string>> = {
+const SHARED_OAUTH_PARENT: Readonly<Record<string, string>> = {
   gmail: 'google',
   google_drive: 'google',
   google_docs: 'google',

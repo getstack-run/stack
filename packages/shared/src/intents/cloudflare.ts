@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Cloudflare API v4 — https://developers.cloudflare.com/api. Base:
 // api.cloudflare.com/client/v4/…. Most resources are scoped under a zone
@@ -11,7 +12,6 @@ import { defineIntent } from './types.js';
 const zoneId = z.string().regex(/^[0-9a-f]{32}$/i, 'zone_id must be 32-char hex');
 const zoneList = z.union([zoneId, z.array(zoneId).min(1)]);
 type ZoneList = z.infer<typeof zoneList>;
-const toList = (v: ZoneList): string[] => (Array.isArray(v) ? v : [v]);
 
 function zonePathConstraint(zone: ZoneList, suffixRegex: string): Constraint {
   const list = toList(zone);

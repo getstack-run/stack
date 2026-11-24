@@ -244,9 +244,15 @@ export const auditLog = pgTable(
     // backward-compat contract as request_bytes / passport_claims_at_event).
     actor_grant_id: text('actor_grant_id'),
     actor_partner_operator_id: text('actor_partner_operator_id'),
-    // v1 is the historical partial-field hash. Every new row is v2, which
-    // binds every security-relevant stored field and an explicit claim state.
-    hash_version: integer('hash_version').notNull().default(2),
+    // Who acted: owner | member | agent | system, and that principal's id (the account's id for the owner, the member's
+    // id, the agent's id, 'system'). NULL on rows written before it was recorded. Hashed from hash version 3 on, so
+    // changing it breaks the chain; versions 1 and 2 never bound it.
+    actor_kind: text('actor_kind'),
+    actor_id: text('actor_id'),
+    // v1 is the historical partial-field hash, v2 binds every security-relevant stored field and an explicit claim state,
+    // v3 also binds who acted. No default: a writer names the version it hashed with, so an insert that leaves it out
+    // fails instead of being stamped with a version the row was not hashed under.
+    hash_version: integer('hash_version').notNull(),
     claim_binding_status: text('claim_binding_status').notNull().default('legacy_unbound'),
   },
   (table) => [
@@ -258,8 +264,12 @@ export const auditLog = pgTable(
     index('audit_operator_timestamp_idx').on(table.operator_id, table.timestamp, table.entry_id),
     index('audit_layer_action_idx').on(table.layer, table.action),
     check(
+      'audit_actor_kind_check',
+      sql`${table.actor_kind} is null or ${table.actor_kind} in ('owner', 'member', 'agent', 'system')`,
+    ),
+    check(
       'audit_hash_version_binding_check',
-      sql`(${table.hash_version} = 1 and ${table.claim_binding_status} = 'legacy_unbound') or (${table.hash_version} = 2 and ${table.claim_binding_status} in ('not_applicable', 'no_active_claims', 'bound'))`,
+      sql`(${table.hash_version} = 1 and ${table.claim_binding_status} = 'legacy_unbound') or (${table.hash_version} in (2, 3) and ${table.claim_binding_status} in ('not_applicable', 'no_active_claims', 'bound'))`,
     ),
   ],
 );

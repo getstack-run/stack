@@ -3,7 +3,8 @@
 // Scans a string (or --file contents) for prompt-injection markers via the
 // full detector chain. Records a security event on a non-clean verdict.
 
-import { stderr, exit } from 'node:process';
+import { stderr } from 'node:process';
+import { exit } from './exit.js';
 import { readFileSync } from 'node:fs';
 import { api, takeFlag } from './api.js';
 import { invokeHint } from './auth.js';

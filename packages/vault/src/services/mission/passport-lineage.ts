@@ -10,7 +10,7 @@ const MAX_HOPS = 8;
 /** How many chains the reader keeps. */
 const KEPT = 2_000;
 
-export interface PassportLineageRow {
+interface PassportLineageRow {
   agent_id: string;
   parent_passport_id: string | null;
 }

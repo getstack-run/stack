@@ -390,7 +390,7 @@ function decodeCharset(bytes: Buffer, charset: string): string | null {
 }
 
 /** Decode encoded words for display text (Subject). Undecodable words stay as written. */
-export function decodeEncodedWords(value: string): string {
+function decodeEncodedWords(value: string): string {
   const words = encodedWords(value);
   if (words.length === 0) return value.trim();
   let out = '';

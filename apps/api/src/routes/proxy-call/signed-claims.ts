@@ -13,6 +13,42 @@ import type {
 } from './types.js';
 
 /**
+ * The intent claim of a proxied call: what the agent asked for, with the URL as the place the call went (never its query string).
+ * `withBody` carries the request body too, for the claim of a call that went through.
+ */
+export function proxyIntentClaim(args: {
+  agentId: IntentClaim['agent_id'];
+  input: { service: string; method: string; url: string; body?: unknown };
+  accountability: IntentClaim['accountability'];
+  missionRef: IntentClaim['mission_ref'];
+  submittedAt: number;
+  withBody?: boolean;
+}): IntentClaim {
+  const { input } = args;
+  return {
+    type: 'intent_claim',
+    intent_type: 'http_call',
+    agent_id: args.agentId,
+    named_intent: `${input.service}:http:proxy`,
+    target: input.service,
+    action: evidenceAction(input.method, input.url),
+    parameters: {
+      service: input.service,
+      method: input.method,
+      url: evidenceUrl(input.url),
+      ...(args.withBody ? { body: input.body } : {}),
+    },
+    estimated_cost: { wallet_cents: 0, tokens: null, gas_gwei: null },
+    accountability: args.accountability,
+    reason: null,
+    requires: [],
+    user_subject: null,
+    mission_ref: args.missionRef,
+    submitted_at: args.submittedAt,
+  };
+}
+
+/**
  * 11a. producer — emit intent_claim + intent_outcome
  *      + entity_observation triple for the success path. Gated on
  *      accountability != 'standard' by design (standard-
@@ -49,22 +85,7 @@ export async function emitIntentAndOutcomeClaims(
     if (!gate.skipped) {
       intentClaimId = gate.intentClaimId;
     } else {
-      const intentBody: IntentClaim = {
-        type: 'intent_claim',
-        intent_type: 'http_call',
-        agent_id: agentId,
-        named_intent: `${input.service}:http:proxy`,
-        target: input.service,
-        action: evidenceAction(input.method, input.url),
-        parameters: { service: input.service, method: input.method, url: evidenceUrl(input.url), body: input.body },
-        estimated_cost: { wallet_cents: 0, tokens: null, gas_gwei: null },
-        accountability: mode,
-        reason: null,
-        requires: [],
-        user_subject: null,
-        mission_ref: missionRef,
-        submitted_at: start,
-      };
+      const intentBody = proxyIntentClaim({ agentId, input, accountability: mode, missionRef, submittedAt: start, withBody: true });
       try {
         const intentRes = await services.claimRegistry.registerClaim({
           operatorId,

@@ -7,7 +7,7 @@
  * and an allowlist that has gone stale or grown without a reason.
  */
 
-export const MUTATING = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
+const MUTATING = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
 /** A route as `route-table.ts` lists it. */
 export interface TableRoute { method: string; url: string }

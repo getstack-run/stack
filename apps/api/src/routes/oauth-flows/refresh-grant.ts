@@ -6,6 +6,7 @@ import {
 import type { Services } from '../../config/services.js';
 import { isValidScope, audienceForResource, stripRetiredScopes } from '../oauth-helpers.js';
 import { rotateRefreshGrant } from '../../services/oauth-grant-state.js';
+import { announceAccessRevoked } from '@stack/vault';
 import { sendOAuthError } from './responses.js';
 import { audit, recordSecurityEvent } from './records.js';
 import { issueAccessToken } from './token-issuance.js';
@@ -55,6 +56,8 @@ export async function handleRefreshGrant(
       // Keep recording the critical event even when the cache write fails.
       console.error('[oauth] reuse revocation Redis write failed', safeErrorSummary(err));
     }
+    // A service that remembers this family's bearer for a few seconds drops it now.
+    await announceAccessRevoked(services.redis, { operatorId: result.row.operator_id, kind: 'oauth_token' });
     const message = result.reason === 'integrity_failure'
       ? 'Refresh successor failed integrity validation'
       : 'Replayed refresh token (already rotated)';

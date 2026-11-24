@@ -50,6 +50,24 @@ export function generateUserCode(): string {
   return `${s.slice(0, 4)}-${s.slice(4, 8)}`;
 }
 
+/**
+ * The resource an MCP URL names, without the query or fragment it may carry. A client is given one URL, and one that chooses
+ * tool groups writes them in its query (`/mcp?groups=agents,messaging`); a client that has no protected-resource metadata
+ * sends that URL as the resource, so it must name the same resource as `/mcp` does. Only the two MCP resources are changed:
+ * anything else, a lookalike included, is returned as it came and refused by `audienceForResource` as before.
+ */
+export function canonicalResource(resource: string): string {
+  let url: URL;
+  try {
+    url = new URL(resource);
+  } catch {
+    return resource;
+  }
+  const bare = `${url.origin}${url.pathname}`;
+  const { mcpResource, mcpDirectoryResource } = deployment();
+  return bare === mcpResource || bare === mcpDirectoryResource ? bare : resource;
+}
+
 export function audienceForResource(resource: string):
   | typeof OAUTH_ACCESS_TOKEN_AUDIENCE_API
   | typeof OAUTH_ACCESS_TOKEN_AUDIENCE_MCP
@@ -126,6 +144,8 @@ function loopbackWithoutPort(uri: string): string | null {
   }
   if (u.protocol !== 'http:' || !LOOPBACK_HOSTS.has(u.hostname)) return null;
   if (u.username || u.password || u.hash) return null;
+  // Port 0 is no port a client can listen on: it names "any", so it is no redirect (a port above 65535 never parses).
+  if (u.port === '0') return null;
   return `http://${u.hostname}${u.pathname}${u.search}`;
 }
 
@@ -158,7 +178,7 @@ const PRIVATE_SCHEME = /^[a-z][a-z0-9+.-]{1,62}$/u;
  * useless without the verifier only the initiating app holds. Exact matching
  * still applies, and code-running or browser-internal schemes are refused.
  */
-export function isPrivateUseSchemeRedirect(uri: string): boolean {
+function isPrivateUseSchemeRedirect(uri: string): boolean {
   let u: URL;
   try {
     u = new URL(uri);

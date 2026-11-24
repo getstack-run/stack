@@ -1,5 +1,7 @@
+import type { Redis } from 'ioredis';
 import type { Database } from '@stack/shared';
 import {
+  announceAccessRevoked,
   OperatorService,
   OperatorErasureService,
   MemberService,
@@ -31,6 +33,8 @@ export function createOperatorAccounts(deps: {
   erasureBefore: readonly ErasureStep[];
   /** The deployment's own account service, built on the same repository. Absent: the engine's. */
   operatorService?: (repo: OperatorRepository) => OperatorService;
+  /** Where an account's end is announced to the services beside the API (`stack:revoked`). */
+  redis: Pick<Redis, 'publish'>;
 }): OperatorAccounts {
   const { db, operatorRepo, memberRepo, audit, auditArchive, erasureBefore } = deps;
   const operator = deps.operatorService ? deps.operatorService(operatorRepo) : new OperatorService(operatorRepo);
@@ -43,6 +47,7 @@ export function createOperatorAccounts(deps: {
     operatorRepo,
     archive: auditArchive,
     before: [...erasureBefore],
+    announceInaccessible: (operatorId) => announceAccessRevoked(deps.redis, { operatorId, kind: 'operator' }),
   });
   operator.setErasureService(operatorErasure);
 

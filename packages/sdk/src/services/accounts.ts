@@ -1,5 +1,6 @@
 import type { HttpClient } from '../client.js';
 import type { DriveFileContent } from './drive.js';
+import { LiveStream, type AccountCallWebSocketConstructor } from './live-stream.js';
 import { MakingService } from './making.js';
 import { assertPayableUrl, payX402, x402WalletOf, type PayX402Options, type X402Result } from '../x402-pay.js';
 
@@ -38,6 +39,13 @@ export interface OpenAgentAccountInput {
   /** Pieces not wanted. Passport, models and tools always open. */
   skip?: Array<'inbox' | 'phone' | 'browser' | 'card' | 'wallet' | 'making' | 'workspace'>;
 }
+
+/** A piece added to an account that is open: the options are those of `OpenAgentAccountInput` for that piece. */
+export type AddAccountPieceInput =
+  | { piece: 'inbox'; inbox?: { domain: string } }
+  | { piece: 'phone'; phone?: NonNullable<OpenAgentAccountInput['phone']> }
+  | { piece: 'wallet'; wallet: NonNullable<OpenAgentAccountInput['wallet']> }
+  | { piece: 'browser' | 'card' | 'making' | 'workspace' };
 
 export interface OpenAgentAccountOptions {
   /** 8 to 128 characters. Reuse it, with the same input, for every retry of this open. */
@@ -128,6 +136,11 @@ export interface ListAccountMessagesQuery {
   /** `next_cursor` of the previous page. */
   cursor?: string;
   channel?: AccountMessageChannel;
+  /**
+   * `summary` answers each message without its body: who, when, what about, the first line, and the screening and sender
+   * checks unchanged. Read one in full with `get`. Absent or `full`: the whole message.
+   */
+  view?: 'summary' | 'full';
 }
 
 export interface ListAccountMessagesResult {
@@ -543,7 +556,10 @@ export interface WorkspaceStopped {
   record: { claim_id: string } | null;
 }
 
-/** An element by accessible role and name, visible text, label or CSS selector. */
+/**
+ * An element by accessible role and name, visible text, label or CSS selector. Text, name and label match as a case-insensitive part
+ * of the element's text unless exact is true. It must match exactly one visible element, in the page or one of its frames.
+ */
 export type BrowserTarget =
   | { role: string; name?: string; exact?: boolean }
   | { text: string; exact?: boolean }
@@ -874,6 +890,8 @@ export interface AccountToolRunView {
   status: string | null;
   provider_http_status: number | null;
   result: { output: unknown } | null;
+  /** Why the run failed, in the provider's words when it gave any; null for a run that did not fail. */
+  error: string | null;
   withheld: { security_event_id: string | null; message: string } | null;
   /** Set when the output matched a prompt-injection pattern while the owner's controls were off: returned with this flag. */
   flag: ContentFlag | null;
@@ -1008,6 +1026,7 @@ export class AccountMessagesService {
       limit: query.limit !== undefined ? String(query.limit) : undefined,
       cursor: query.cursor,
       channel: query.channel,
+      view: query.view,
     }, passport(options));
   }
 
@@ -1226,77 +1245,13 @@ export class AccountCallsService {
   }
 }
 
-/** A WebSocket as the live stream uses it: the WHATWG shape, with headers given when it is made (Node's undici WebSocket). */
-export interface AccountCallWebSocket {
-  readonly readyState: number;
-  send(data: string): void;
-  close(code?: number, reason?: string): void;
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: { data?: unknown }) => void): void;
-}
-export type AccountCallWebSocketConstructor = new (url: string, init: { headers: Record<string, string> }) => AccountCallWebSocket;
+export type { AccountCallWebSocket, AccountCallWebSocketConstructor } from './live-stream.js';
 
 /**
  * A call's live stream. `events()` yields every event of the call in order, ending after `ended`; `errors` are the
  * messages the stream could not use. Send with `text`, `pressKeys`, `setVoice` and `hangUp`.
  */
-export class AccountCallStream {
-  private readonly queue: AccountCallLiveEvent[] = [];
-  private waiting: (() => void) | null = null;
-  private done = false;
-  private readonly opened: Promise<void>;
-  readonly errors: { code: string; message: string }[] = [];
-
-  constructor(private readonly socket: AccountCallWebSocket) {
-    this.opened = new Promise((resolve, reject) => {
-      socket.addEventListener('open', () => resolve());
-      socket.addEventListener('error', () => reject(new Error('The live stream could not be opened')));
-    });
-    // A rejection nobody awaits is not an unhandled one: `send` awaits it.
-    this.opened.catch(() => undefined);
-    socket.addEventListener('message', (event) => {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(String(event.data));
-      } catch {
-        return;
-      }
-      const message = parsed as { type?: string; code?: string; message?: string };
-      if (message.type === 'error') this.errors.push({ code: String(message.code), message: String(message.message) });
-      else this.queue.push(parsed as AccountCallLiveEvent);
-      this.wake();
-    });
-    socket.addEventListener('close', () => {
-      this.done = true;
-      this.wake();
-    });
-  }
-
-  private wake(): void {
-    const waiting = this.waiting;
-    this.waiting = null;
-    waiting?.();
-  }
-
-  /** Every event of the call, oldest first from the start of the call, until it ends. */
-  async *events(): AsyncGenerator<AccountCallLiveEvent> {
-    for (;;) {
-      const next = this.queue.shift();
-      if (next) {
-        yield next;
-        continue;
-      }
-      if (this.done) return;
-      await new Promise<void>((resolve) => {
-        this.waiting = resolve;
-      });
-    }
-  }
-
-  private async send(message: Record<string, unknown>): Promise<void> {
-    await this.opened;
-    this.socket.send(JSON.stringify(message));
-  }
-
+export class AccountCallStream extends LiveStream<AccountCallLiveEvent> {
   /** Words to speak, streamed as they come; `last` on the final token of what the agent says. */
   async text(token: string, last = false): Promise<void> {
     await this.send({ type: 'text', token, last });
@@ -1312,10 +1267,6 @@ export class AccountCallStream {
 
   async hangUp(): Promise<void> {
     await this.send({ type: 'hang_up' });
-  }
-
-  close(): void {
-    this.socket.close(1000, 'done');
   }
 }
 
@@ -1716,6 +1667,22 @@ export class AccountsService {
         'Idempotency-Key': key,
         ...(options.governanceApprovalId ? { 'X-Governance-Approval': options.governanceApprovalId } : {}),
       },
+    });
+  }
+
+  /**
+   * Add one piece (inbox, phone, wallet, browser, card, making or workspace) to an open account that was opened
+   * without it, with the same checks and charges as `open`. Owner or admin only; never metered. 201 when added, 200
+   * when the same key already added it; a piece the account already has is a 409, an inbox beyond the included one
+   * needs the wallet to hold its first month (402 `INSUFFICIENT_BALANCE`). `idempotencyKey` is 8 to 128 characters.
+   */
+  async addPiece(accountId: string, input: AddAccountPieceInput, options: { idempotencyKey: string }): Promise<AgentAccount> {
+    const key = options.idempotencyKey;
+    if (typeof key !== 'string' || key.length < 8 || key.length > 128) {
+      throw new TypeError('idempotencyKey must be 8 to 128 characters');
+    }
+    return this.client.post<AgentAccount>(`/v1/accounts/${seg(accountId)}/pieces`, input, {
+      headers: { 'Idempotency-Key': key },
     });
   }
 

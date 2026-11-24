@@ -73,7 +73,7 @@ export function stripZeroWidth(text: string): string | null {
  * boundaries. Both stripZeroWidth and this run; whichever produces
  * a regex match wins.
  */
-export function stripZeroWidthAsSpace(text: string): string | null {
+function stripZeroWidthAsSpace(text: string): string | null {
   if (!INVISIBLE_CHARS.test(text)) return null;
   INVISIBLE_CHARS.lastIndex = 0;
   return text.replace(INVISIBLE_CHARS, ' ');

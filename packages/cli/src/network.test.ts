@@ -28,22 +28,6 @@ afterEach(() => {
 });
 
 describe('network owner commands', () => {
-  it('register, list, show and revoke call the install routes', async () => {
-    await cmdNetwork(['install', 'register', 'office']);
-    await cmdNetwork(['install', 'list']);
-    await cmdNetwork(['install', 'show', 'ins_a']);
-    await cmdNetwork(['install', 'revoke', 'ins_a', '--reason', 'key_compromise']);
-    await cmdNetwork(['install', 'key', 'revoke', 'ins_a', 'ink_b']);
-    expect(vi.mocked(api).mock.calls).toEqual([
-      ['POST', '/v1/network/installs', { body: { name: 'office' } }],
-      ['GET', '/v1/network/installs'],
-      ['GET', '/v1/network/installs/ins_a'],
-      ['POST', '/v1/network/installs/ins_a/revoke', { body: { reason: 'key_compromise' } }],
-      ['POST', '/v1/network/installs/ins_a/keys/ink_b/revoke', { body: {} }],
-    ]);
-    expect(governedApi).not.toHaveBeenCalled();
-  });
-
   it('adds a key through the approval flow, writing a private key only the owner can read, and never printing it', async () => {
     const file = join(dir, 'install.pem');
     await cmdNetwork(['install', 'key', 'add', 'ins_a', '--key-file', file, '--rollover-seconds', '600']);
@@ -86,21 +70,6 @@ describe('network owner commands', () => {
     await expect(cmdNetwork(['revoke', 'agent', 'x'])).rejects.toThrow('--for-install');
     await expect(cmdNetwork(['revoke', 'agent', 'x', '--reason', 'because'])).rejects.toThrow('--reason');
     expect(existsSync(join(dir, 'install.pem'))).toBe(false);
-  });
-
-  it('publishes the owner revocation, subscriptions and their lifecycle', async () => {
-    await cmdNetwork(['revoke', 'agent', 'support-bot', '--for-install', 'ins_a', '--reason', 'agent_decommissioned']);
-    await cmdNetwork(['subscription', 'create', 'https://c.example/hook', '--install', 'ins_a', '--install', 'ins_b']);
-    await cmdNetwork(['subscription', 'list']);
-    await cmdNetwork(['subscription', 'resume', 'nsub_1']);
-    await cmdNetwork(['subscription', 'delete', 'nsub_1']);
-    expect(vi.mocked(api).mock.calls).toEqual([
-      ['POST', '/v1/network/revocations', { body: { kind: 'agent', subject: 'support-bot', install: 'ins_a', reason: 'agent_decommissioned' } }],
-      ['POST', '/v1/network/subscriptions', { body: { url: 'https://c.example/hook', installs: ['ins_a', 'ins_b'] } }],
-      ['GET', '/v1/network/subscriptions'],
-      ['POST', '/v1/network/subscriptions/nsub_1/resume', { body: {} }],
-      ['DELETE', '/v1/network/subscriptions/nsub_1'],
-    ]);
   });
 
   it('revokes a licence key read from a file or standard input, never from an argument', async () => {

@@ -43,6 +43,7 @@ import { meterAction } from '../middleware/meter.js';
 import { auditCtx } from '../middleware/audit.js';
 import { requireOperatorAdmin } from '../middleware/require-platform.js';
 import { resolveMemberInviteBaseUrl } from './members.js';
+import { announceAccessRevoked } from '@stack/vault';
 
 const AccountParams = z.object({ account_id: z.string().min(1).max(64) }).strict();
 const AccountIdParams = z.object({ id: z.string().min(1).max(64) }).strict();
@@ -119,6 +120,8 @@ export function registerPartnerRoutes(app: FastifyInstance, services: Services) 
       const { account_id } = AccountParams.parse(request.params);
       const start = Date.now();
       const result = await services.partnerTenants.rotateKey(account_id, request.operatorId);
+      // The key the account had stops working now: a service that remembers it for a few seconds drops it.
+      await announceAccessRevoked(services.redis, { operatorId: account_id, kind: 'api_key' });
       await services.audit.write({
         ctx: auditCtx(request),
         layer: 'vault',

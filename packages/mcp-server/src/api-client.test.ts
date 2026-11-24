@@ -97,7 +97,35 @@ describe('api() response handling', () => {
       message: 'needs approval',
       approval_id: 'gvr_1',
       approval_url: 'https://getstack.run/approve/gvr_1',
+      next_step: expect.stringContaining('governance_approval_id'),
     });
+  });
+
+  it('says what to do next with a governance step-up: the link to the person, then the same call with governance_approval_id', async () => {
+    respond(
+      '{"error":{"code":"GOVERNANCE_APPROVAL_REQUIRED","message":"needs approval","details":{"approval_id":"gvr_1","approval_url":"https://getstack.run/approve/gvr_1"}}}',
+      { status: 403 },
+    );
+    const { api } = createApiClient(BASE, 'sk_test_key');
+    const error = await api('POST', '/v1/agents/agt_1/unblock', {}).catch((e: unknown) => e);
+    const next = (JSON.parse((error as Error).message) as { next_step: string }).next_step;
+    expect(next).toContain('approval_url');
+    expect(next).toContain('governance_approval_id set to gvr_1');
+  });
+
+  it('reads an answer in the flat OAuth shape, so a missing scope is not a bare 403', async () => {
+    respond('{"error":"insufficient_scope","error_description":"This access token does not carry the required admin scope.","scope":"admin"}', { status: 403 });
+    const { api } = createApiClient(BASE, 'sk_test_key');
+    await expect(api('GET', '/v1/admin/repo/state')).rejects.toThrow(/required admin scope\. Sign in again and grant the admin scope/);
+  });
+
+  it('names what was refused when a 403 gives no reason, without the query', async () => {
+    respond('', { status: 403 });
+    const { api } = createApiClient(BASE, 'sk_test_key');
+    await expect(api('GET', '/v1/admin/repo/state?x=secret')).rejects.toThrow('STACK refused GET /v1/admin/repo/state and gave no reason');
+    respond('', { status: 403 });
+    const error = await api('GET', '/v1/admin/repo/state?x=secret').catch((e: unknown) => e);
+    expect((error as Error).message).not.toContain('secret');
   });
 
   it.each(['PENDING', 'REJECTED', 'EXPIRED'])('rethrows a retry whose approval is %s with its typed code', async (state) => {
@@ -111,6 +139,7 @@ describe('api() response handling', () => {
       code: `GOVERNANCE_APPROVAL_${state}`,
       message: 'cannot use it',
       approval_id: 'gvr_1',
+      next_step: expect.any(String),
     });
   });
 });

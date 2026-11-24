@@ -10,7 +10,8 @@
 //                  min_severity?: 'info'|'warning'|'critical' }
 //     PATCH body: { destination_ids?, events?, min_severity? }
 
-import { stdout, stderr, exit } from 'node:process';
+import { stdout, stderr } from 'node:process';
+import { exit } from './exit.js';
 import { api, takeFlag } from './api.js';
 import { invokeHint } from './auth.js';
 import { printJson, printTable, printRecord, fmt, fmtTs } from './format.js';

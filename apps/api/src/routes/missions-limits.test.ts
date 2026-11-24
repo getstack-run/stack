@@ -41,7 +41,6 @@ const view = {
 };
 
 async function makeApp() {
-  const rateLimits: string[] = [];
   const services = {
     entitlements: { controlsEnabled: vi.fn(async () => true) },
     mission: {
@@ -58,13 +57,9 @@ async function makeApp() {
   const app = Fastify();
   apps.push(app);
   app.setErrorHandler(errorHandler);
-  // A route's own rate limit is a `rateLimit` in its config: the owner's routes carry none.
-  app.addHook('onRoute', (route) => {
-    if ((route.config as { rateLimit?: unknown } | undefined)?.rateLimit) rateLimits.push(`${String(route.method)} ${route.url}`);
-  });
   registerMissionsRoutes(app, services as never);
   await app.ready();
-  return { app, services, rateLimits };
+  return { app, services };
 }
 
 describe('POST /v1/missions/:id/review', () => {
@@ -96,11 +91,6 @@ describe('POST /v1/missions/:id/review', () => {
 });
 
 describe('the owner routes for the limits of a Mission', () => {
-  it('carry no rate limit of their own', async () => {
-    const { rateLimits } = await makeApp();
-    expect(rateLimits).toEqual([]);
-  });
-
   it('take a making allowance of any size', async () => {
     const { app, services } = await makeApp();
     const response = await app.inject({ method: 'PUT', url: '/v1/missions/ms_one/making-allowance', headers: { authorization: 'Bearer key' }, payload: { making_orders_up_to_cents: 250_000_000 } });

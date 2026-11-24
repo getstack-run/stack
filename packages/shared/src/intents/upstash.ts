@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Upstash — two distinct planes.
 //   Data plane (Redis REST): https://{endpoint}.upstash.io/{cmd}/{key}/…
@@ -13,7 +14,6 @@ import { defineIntent } from './types.js';
 const keyPrefix = z.string().min(1).max(256);
 const prefixList = z.union([keyPrefix, z.array(keyPrefix).min(1)]);
 type PrefixList = z.infer<typeof prefixList>;
-const toList = (v: PrefixList): string[] => (Array.isArray(v) ? v : [v]);
 
 function cmdConstraint(cmds: string[], prefix?: PrefixList): Constraint {
   const cmdAlt = cmds.join('|');

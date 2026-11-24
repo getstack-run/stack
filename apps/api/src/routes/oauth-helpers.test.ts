@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
+import { deployment } from '@stack/shared';
 import {
   hashToken,
   verifyPkceS256,
   generateUserCode,
   audienceForResource,
+  canonicalResource,
   isValidScope,
   redirectUriRegistered,
   isLoopbackOrHttps,
@@ -18,10 +20,6 @@ describe('hashToken', () => {
     expect(hashed).toHaveLength(64);
     expect(hashed).toMatch(/^[0-9a-f]{64}$/);
     expect(hashed).toBe(hashToken(raw)); // deterministic
-  });
-
-  it('different inputs produce different hashes', () => {
-    expect(hashToken('a')).not.toBe(hashToken('b'));
   });
 });
 
@@ -61,12 +59,6 @@ describe('generateUserCode', () => {
       expect(code).not.toMatch(/[IO01AEU]/);
     }
   });
-
-  it('codes are not all identical (entropy sanity check)', () => {
-    const seen = new Set<string>();
-    for (let i = 0; i < 50; i++) seen.add(generateUserCode());
-    expect(seen.size).toBeGreaterThan(40); // collisions vanishingly rare in 50 draws
-  });
 });
 
 describe('audienceForResource', () => {
@@ -81,6 +73,27 @@ describe('audienceForResource', () => {
   it('returns null for unknown resource', () => {
     expect(audienceForResource('https://evil.example.com')).toBeNull();
     expect(audienceForResource('')).toBeNull();
+  });
+});
+
+describe('canonicalResource', () => {
+  it('drops the query a client carries from the MCP URL it was given, so a URL that chooses tool groups names the same resource', () => {
+    expect(canonicalResource('https://mcp.getstack.run/mcp?groups=agents,messaging')).toBe('https://mcp.getstack.run/mcp');
+    expect(canonicalResource('https://mcp.getstack.run/mcp?groups=all#x')).toBe('https://mcp.getstack.run/mcp');
+    expect(audienceForResource(canonicalResource('https://mcp.getstack.run/mcp?groups=agents'))).toBe('stack:mcp');
+  });
+
+  it('does the same for the directory resource', () => {
+    const directory = deployment().mcpDirectoryResource;
+    expect(canonicalResource(`${directory}?groups=agents`)).toBe(directory);
+  });
+
+  it('leaves every other resource as it is, so an unknown or a lookalike resource is still refused', () => {
+    expect(canonicalResource('https://api.getstack.run')).toBe('https://api.getstack.run');
+    expect(canonicalResource('https://evil.example/mcp?groups=agents')).toBe('https://evil.example/mcp?groups=agents');
+    expect(canonicalResource('https://mcp.getstack.run/mcp/extra?groups=agents')).toBe('https://mcp.getstack.run/mcp/extra?groups=agents');
+    expect(canonicalResource('not a url')).toBe('not a url');
+    expect(audienceForResource(canonicalResource('https://evil.example/mcp?groups=agents'))).toBeNull();
   });
 });
 

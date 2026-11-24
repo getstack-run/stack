@@ -287,14 +287,20 @@ class AsyncMemoryService:
     # ─── the owner: on or off ───────────────────────────────────────
 
     async def get_settings(self) -> dict[str, Any]:
-        """Owner only: ``{"enabled", "call_memory_access", "updated_at"}``."""
+        """Owner only: ``{"enabled", "call_memory_access", "agents_may_steer_extraction", "updated_at"}``."""
         return cast("dict[str, Any]", await self._client.get("/v1/memory/settings"))
 
     async def update_settings(
-        self, *, enabled: bool | None = None, call_memory_access: bool | None = None
+        self,
+        *,
+        enabled: bool | None = None,
+        call_memory_access: bool | None = None,
+        agents_may_steer_extraction: bool | None = None,
     ) -> dict[str, Any]:
         """Owner or admin only; see ``MemoryService.update_settings``."""
         return cast(
             "dict[str, Any]",
-            await self._client.put("/v1/memory/settings", json=settings_body(enabled, call_memory_access)),
+            await self._client.put(
+                "/v1/memory/settings", json=settings_body(enabled, call_memory_access, agents_may_steer_extraction)
+            ),
         )

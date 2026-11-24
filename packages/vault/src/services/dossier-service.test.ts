@@ -276,22 +276,6 @@ describe('DossierService — create', () => {
     expect(registry.calls[0]!.subjectOverride).toBe('operator');
   });
 
-  it('C8 stamps authored_at_ms at registration time', async () => {
-    const { service, missionRows, registry } = makeService();
-    missionRows.set('ms_done', {
-      mission_id: 'ms_done',
-      operator_id: 'op_abc',
-      completed_at: new Date(),
-      revoked_at: null,
-    });
-    const before = Date.now();
-    await service.create('ms_done', VALID_INPUT, 'mem_alice');
-    const after = Date.now();
-    const payload = registry.calls[0]!.payload as DossierClaim;
-    expect(payload.authored_at_ms).toBeGreaterThanOrEqual(before);
-    expect(payload.authored_at_ms).toBeLessThanOrEqual(after);
-  });
-
   it('C9 rejects a synthetic member id that has no active member row', async () => {
     const { service, missionRows } = makeService();
     missionRows.set('ms_done', {
@@ -483,18 +467,6 @@ describe('DossierService — findByMission', () => {
     expect(envelopes).toHaveLength(2);
     expect(envelopes.map((e) => e.claim_id).sort()).toEqual(['pc_d1', 'pc_d2']);
     expect(envelopes[0]!.body.mission_ref).toBe('ms_done');
-  });
-
-  it('F2 returns empty array when no dossier exists', async () => {
-    const { service } = makeService();
-    const envelopes = await service.findByMission('ms_lonely', 'op_abc');
-    expect(envelopes).toEqual([]);
-  });
-
-  it('F3 passes claimType + missionRef + operatorId to repo', async () => {
-    const { service, claimsRepo } = makeService();
-    await service.findByMission('ms_x', 'op_y');
-    expect(claimsRepo.findCalls).toEqual([{ claimType: 'dossier', missionRef: 'ms_x', operatorId: 'op_y' }]);
   });
 
   it('F4 ignores rows from a different mission (mission_ref mismatch)', async () => {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Sentry API — https://docs.sentry.io/api. Base: sentry.io/api/0/…
 // (or self-hosted host). Resources are keyed by {organization_slug} and
@@ -10,7 +11,6 @@ import { defineIntent } from './types.js';
 const slug = z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9-]*$/);
 const slugList = z.union([slug, z.array(slug).min(1)]);
 type SlugList = z.infer<typeof slugList>;
-const toList = (v: SlugList): string[] => (Array.isArray(v) ? v : [v]);
 
 function orgPathConstraint(org: SlugList, suffix: string): Constraint {
   const list = toList(org);

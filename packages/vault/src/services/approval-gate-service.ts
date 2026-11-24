@@ -285,7 +285,7 @@ export class ApprovalGateService {
       return {
         allowed: false,
         reason: 'wrong_status',
-        message: `Approval status is '${row.status}', not 'approved'.`,
+        message: `Approval status is '${row.status}', not 'approved'.${row.status === 'pending' ? ' Its owner approves it in the STACK Console, or with stack_decide_intent.' : ''}`,
         intentClaim: null,
         metadata: { approval_id: row.id, gate_reason: 'wrong_status' },
       };

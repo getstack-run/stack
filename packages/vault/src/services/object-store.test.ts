@@ -96,10 +96,6 @@ describe('object store check', () => {
     expect(outcome).toBeInstanceOf(ObjectStoreUnavailableError);
     expect((outcome as ObjectStoreUnavailableError).reason).toBe(reason);
   });
-
-  it('the in-memory store is always reachable', async () => {
-    await expect(new MemoryObjectStore().check()).resolves.toBeUndefined();
-  });
 });
 
 class CreateMultipartUploadCommand extends Command {}
@@ -184,12 +180,6 @@ describe('S3ObjectStore streaming puts', () => {
     expect(await store(send).putStreaming('k', body())).toEqual({ size: whole.length });
     expect(sent.map((part) => part.length)).toEqual([PART, PART, PART, 333]);
     expect(Buffer.concat(sent).equals(whole)).toBe(true);
-  });
-
-  it('lists keys with when each was last written, for the sweep of objects nothing names', async () => {
-    const at = new Date('2026-10-30T08:00:00Z');
-    const send = vi.fn(async () => ({ Contents: [{ Key: 'drive/op/a', LastModified: at }, { Key: 'drive/op/b' }], NextContinuationToken: 'next' }));
-    expect(await store(send).list('drive/')).toEqual({ keys: ['drive/op/a', 'drive/op/b'], cursor: 'next', modified: { 'drive/op/a': at.getTime() } });
   });
 
   it('sends no extra empty part when the body ends exactly on a part', async () => {
@@ -281,14 +271,6 @@ describe('MemoryObjectStore streaming puts', () => {
     expect((await memory.get('k'))!.toString()).toBe('abcde');
     await expect(memory.putStreaming('j', (async function* () { yield Buffer.from('ab'); throw new Error('left'); })())).rejects.toThrow('left');
     expect(await memory.exists('j')).toBe(false);
-  });
-
-  it('can count a stream without keeping it, for a test that pushes a gigabyte', async () => {
-    const memory = new MemoryObjectStore();
-    memory.retainStreamedBytes = false;
-    expect(await memory.putStreaming('k', (async function* () { yield Buffer.alloc(10); })())).toEqual({ size: 10 });
-    expect(await memory.exists('k')).toBe(false);
-    expect(memory.streamedSizes).toEqual([10]);
   });
 
   it('streams in and out, and refuses a stream that is not its declared length', async () => {

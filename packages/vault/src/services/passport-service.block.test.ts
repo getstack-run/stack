@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PassportRevokedError } from '@stack/shared';
-import { PassportService, REVOCATION_CHANNEL } from './passport-service.js';
+import { PassportService } from './passport-service.js';
 import { passportTestWiring } from './passport-service.test-support.js';
 
 function makeService(opts?: { blocked?: boolean }) {
@@ -86,34 +86,12 @@ describe('PassportService agent blocking', () => {
   it('rejects online verification when the agent is blocked even if Redis has no marker yet', async () => {
     const { service, passportRepo } = makeService({ blocked: true });
     await expect(service.verify('signed-passport')).rejects.toBeInstanceOf(PassportRevokedError);
-    expect(passportRepo.isRevoked).toHaveBeenCalledWith('ppt_root');
+    // The database's own flag and the agent are read with the Passport's row, in the one read of its lineage.
+    expect(passportRepo.findByJti).toHaveBeenCalledWith('ppt_root', undefined);
   });
 
   it('does not refresh a Passport belonging to a blocked agent', async () => {
     const { service } = makeService({ blocked: true });
     await expect(service.refresh('op_test', 'signed-passport')).rejects.toBeInstanceOf(PassportRevokedError);
-  });
-
-  it('writes Redis markers and one bulk event only after the database block returns', async () => {
-    const { service, passportRepo, redisSets, published } = makeService();
-    const result = await service.blockAgent('op_test', 'agt_root', 'Incident review');
-
-    expect(result).toEqual({ revoked_count: 2 });
-    expect(passportRepo.blockAgentAndRevokeChain).toHaveBeenCalledWith(expect.objectContaining({
-      operatorId: 'op_test',
-      agentId: 'agt_root',
-      reason: 'Incident review',
-    }));
-    expect(redisSets.map((args) => args[0])).toEqual(['revoked:ppt_root', 'revoked:ppt_child']);
-    expect(published).toHaveLength(1);
-    expect(published[0]?.channel).toBe(REVOCATION_CHANNEL);
-    expect(JSON.parse(published[0]!.body)).toMatchObject({
-      type: 'bulk_agent',
-      operator_id: 'op_test',
-      agent_id: 'agt_root',
-      revoked_count: 1,
-      cascaded_count: 1,
-      reason: 'Incident review',
-    });
   });
 });

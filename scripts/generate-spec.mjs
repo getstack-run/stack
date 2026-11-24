@@ -34,8 +34,8 @@ import { INTERFACE_SPECS, interfaceBlocks, interfaceCoverage, interfaceSchemas }
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 // The specification files are read and written under SPEC_BASE, the code under ROOT. They are the same
 // directory except in this script's own tests, which point SPEC_BASE at a copy they have damaged.
-const SPEC_BASE = process.env.STACK_SPEC_ROOT ?? ROOT;
-const SPEC = join(SPEC_BASE, 'spec');
+let SPEC_BASE = process.env.STACK_SPEC_ROOT ?? ROOT;
+let SPEC = join(SPEC_BASE, 'spec');
 const SCHEMA_DIALECT = 'http://json-schema.org/draft-07/schema#';
 
 // Each specification: folder, the name used in ids, the title, the schema ids
@@ -115,7 +115,21 @@ const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex')
 
 // ─── Loading the reference implementation ───────────────────────────
 
+const made = new Map();
+/** The result of `make`, made on the first call with `key` in this process: code-derived work that a repeated run does not need again. */
+function memoised(key, make) {
+  if (!made.has(key)) made.set(key, Promise.resolve().then(make));
+  return made.get(key);
+}
+
+let loaded;
+/** The reference implementation, loaded on the first call and kept: loading it is most of the time of a run. */
 async function load() {
+  loaded ??= await loadReference();
+  return loaded;
+}
+
+async function loadReference() {
   const need = (p) => {
     if (!existsSync(join(ROOT, p))) {
       throw new Error(`${p} is missing: run \`pnpm exec turbo build\` first`);
@@ -271,7 +285,18 @@ function generateSchemas(ctx) {
 
 // ─── MCP tool definitions ───────────────────────────────────────────
 
-async function listTools(ctx, opts) {
+async function listTools(ctx, opts, memo) {
+  // What a server lists is a function of the built code, so a caller that names the listing (`memo`) gets the one already made when
+  // this script is asked again in the same process (its tests ask once per damaged copy of the specification).
+  if (memo) {
+    ctx.listings ??= new Map();
+    if (!ctx.listings.has(memo)) ctx.listings.set(memo, listToolsFresh(ctx, opts));
+    return ctx.listings.get(memo);
+  }
+  return listToolsFresh(ctx, opts);
+}
+
+async function listToolsFresh(ctx, opts) {
   // The private build lists every tool group; the engine alone lists the engine's.
   const createServer = ctx.mcp.createHostedMcpServer ?? ctx.mcp.createStackMcpServer;
   const server = createServer('http://localhost:0', 'sk_unused', opts);
@@ -314,8 +339,13 @@ function servedByTool(ctx) {
 async function generateMcpTools(ctx) {
   const servedBy = servedByTool(ctx);
   const exposure = ctx.mcp.exposureOf(ctx.mcp.ALL_TOOL_MODULES ?? ctx.mcp.ENGINE_TOOL_MODULES);
-  const standard = await listTools(ctx, { profile: 'standard' });
-  const directoryTools = new Map((await listTools(ctx, { profile: 'directory' })).map((t) => [t.name, t]));
+  // The tool that switches tool groups on is listed only to a session that loads its tools by group, so it is read from one.
+  const loader = ctx.mcp.HOSTED_TOOL_GROUPS
+    ? (await listTools(ctx, { profile: 'standard', toolSet: new ctx.mcp.ToolSetController('owner', [], { groups: ctx.mcp.HOSTED_TOOL_GROUPS }) }, 'loader'))
+      .filter((tool) => tool.name === ctx.mcp.LOAD_TOOLS_TOOL)
+    : [];
+  const standard = [...await listTools(ctx, { profile: 'standard' }, 'standard'), ...loader];
+  const directoryTools = new Map((await listTools(ctx, { profile: 'directory', directoryClient: 'other' }, 'directory')).map((t) => [t.name, t]));
   const directory = new Set(directoryTools.keys());
   // What the directory lists in place of the standard text: a deployment can give it its own (a tool's `forDirectory`
   // text or a module's `directoryDescriptions`), and the specification is the contract for that profile too.
@@ -825,16 +855,19 @@ export async function generate() {
   const ctx = await load();
   const { claimTypes } = generateSchemas(ctx);
   const { tools, directoryCount } = await generateMcpTools(ctx);
-  const rest = await generateRestApi({
+  // The REST document and the error codes are read from the built API and the source, and the only thing of the specification they
+  // take is the version: they are made once per version in a process.
+  const specVersion = readVersion('spec/rest-api/SPEC.md');
+  const rest = await memoised(`rest:${specVersion}`, () => generateRestApi({
     root: ROOT,
     hostedLayer: ctx.hostedLayer,
-    specVersion: readVersion('spec/rest-api/SPEC.md'),
+    specVersion,
     shared: ctx.shared,
     zod: ctx.zod,
-  });
+  }));
   emit('spec/rest-api/openapi.json', pretty(rest.engine));
   await extend('rest-api', { ctx, rest, emit, emitCode, pretty });
-  const derived = { claimTypes, tools, directoryCount, rest: { document: rest.engine, codes: errorCodes(ROOT) } };
+  const derived = { claimTypes, tools, directoryCount, rest: { document: rest.engine, codes: await memoised('codes', () => errorCodes(ROOT)) } };
   const generated = blocks(ctx, derived);
 
   // Fill the blocks of every SPEC.md and README.md that has them.
@@ -852,7 +885,7 @@ export async function generate() {
   const restProblems = restCoverage({
     prose: prose('spec/rest-api/SPEC.md'),
     engineCodes: derived.rest.codes,
-    hostedCodes: ctx.hostedLayer ? errorCodes(ROOT, { includeHosted: true }) : null,
+    hostedCodes: ctx.hostedLayer ? await memoised('codes:hosted', () => errorCodes(ROOT, { includeHosted: true })) : null,
     document: rest.engine,
   });
   if (restProblems.length > 0) throw new Error(`the REST specification text has fallen behind the code:\n  ${restProblems.join('\n  ')}`);
@@ -878,8 +911,8 @@ function walk(dir, acc = []) {
   return acc;
 }
 
-async function main() {
-  const check = process.argv.includes('--check');
+/** Generates everything and compares it with the disk (writing the differences unless `check`): the stale paths, and what was generated. */
+async function findStale(check) {
   const files = await generate();
   const code = generatedCode();
   const stale = [];
@@ -907,14 +940,38 @@ async function main() {
       if (!files.has(rel)) stale.push(`${rel} (no longer generated)`);
     }
   }
+  return { stale, total: files.size + code.size };
+}
+
+const outOfDate = (stale) => `spec is out of date with the code (${stale.length} file(s)):\n  ${stale.join('\n  ')}\nRun \`node scripts/generate-spec.mjs\` and commit the result.`;
+
+/**
+ * `--check` against the specification under `base` (a copy of the repository's spec/ folder's parent, as this script's tests
+ * damage them), without a process of its own: the reference implementation is loaded once and reused, so a test that checks many
+ * damaged copies pays for the load once. Returns what `--check` would print and its exit status.
+ */
+export async function checkSpec(base = ROOT) {
+  SPEC_BASE = base;
+  SPEC = join(base, 'spec');
+  try {
+    const { stale, total } = await findStale(true);
+    return stale.length > 0 ? { status: 1, output: outOfDate(stale) } : { status: 0, output: `spec is current (${total} generated files)` };
+  } catch (error) {
+    return { status: 1, output: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function main() {
+  const check = process.argv.includes('--check');
+  const { stale, total } = await findStale(check);
   if (check) {
     if (stale.length > 0) {
-      console.error(`spec is out of date with the code (${stale.length} file(s)):\n  ${stale.join('\n  ')}\nRun \`node scripts/generate-spec.mjs\` and commit the result.`);
+      console.error(outOfDate(stale));
       process.exit(1);
     }
-    console.log(`spec is current (${files.size + code.size} generated files)`);
+    console.log(`spec is current (${total} generated files)`);
   } else {
-    console.log(`wrote ${stale.length} changed file(s) of ${files.size + code.size} generated`);
+    console.log(`wrote ${stale.length} changed file(s) of ${total} generated`);
   }
 }
 

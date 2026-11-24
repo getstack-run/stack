@@ -10,9 +10,9 @@ import type { ModelAccess } from '../../lib/model-access-policy.js';
 import type { enforceRuntimeAuthority } from '../../lib/runtime-authority.js';
 import type { LlmHandlerConfig } from './provider-configs.js';
 
-export type PassportClaims = Awaited<ReturnType<Services['passport']['verify']>>;
-export type AccountabilityMode = 'enforced' | 'logged' | 'standard';
-export type AuthorityDecision = Awaited<ReturnType<typeof enforceRuntimeAuthority>>;
+type PassportClaims = Awaited<ReturnType<Services['passport']['verify']>>;
+type AccountabilityMode = 'enforced' | 'logged' | 'standard';
+type AuthorityDecision = Awaited<ReturnType<typeof enforceRuntimeAuthority>>;
 
 /** What the approval gate returns once it has let the call through. */
 export type ApprovedGate = Extract<
@@ -23,7 +23,7 @@ export type ApprovedGate = Extract<
 /** The calling agent's row, which carries the per-agent redaction flag. */
 export type GatewayAgent = NonNullable<Awaited<ReturnType<Services['agent']['getById']>>>;
 
-export type LlmNormalizedRequest = NormalizedRequest & {
+type LlmNormalizedRequest = NormalizedRequest & {
   resource_type: string;
   resource_ref: string;
 };

@@ -1,4 +1,5 @@
-import { stderr, exit } from 'node:process';
+import { stderr } from 'node:process';
+import { exit } from './exit.js';
 import { api, takeFlag } from './api.js';
 import { invokeHint } from './auth.js';
 import { fmtTs, printJson, printRecord, printTable } from './format.js';

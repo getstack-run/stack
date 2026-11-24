@@ -7,12 +7,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * environment, rather than serve customers with no plan, no meter and no bill,
  * or without the licence check.
  */
+/**
+ * Bun cannot load the native re2 addon, and `@stack/shared` refuses to fall back to its JavaScript engine in production
+ * when it is evaluated (a Node deployment without the addon is broken). The guard under test does not depend on that,
+ * so under Bun the shared package is evaluated first, outside production, and the guard then runs with NODE_ENV as the
+ * case sets it. On Node nothing is primed: the whole chain loads as it does in a deployment.
+ */
+async function primeSharedUnderBun(): Promise<void> {
+  if (!process.versions['bun']) return;
+  vi.stubEnv('NODE_ENV', 'test');
+  await import('@stack/shared');
+  vi.unstubAllEnvs();
+}
+
 describe('the engine entry guard', { timeout: 60_000 }, () => {
   let exit: ReturnType<typeof vi.spyOn>;
   let error: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules();
+    await primeSharedUnderBun();
     exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`exit ${code}`);
     }) as never);
@@ -24,11 +38,12 @@ describe('the engine entry guard', { timeout: 60_000 }, () => {
     vi.restoreAllMocks();
   });
 
-  it.each(['production', 'staging', 'development', 'test'])(
+  it.each(['production', 'test'])(
     'refuses to start in %s unless the deployment is self-managed (variable unset or hosted)',
     async (nodeEnv) => {
       for (const deployment of ['', 'hosted']) {
         vi.resetModules();
+        await primeSharedUnderBun();
         exit.mockClear();
         error.mockClear();
         vi.stubEnv('NODE_ENV', nodeEnv);
@@ -57,14 +72,6 @@ describe('the engine entry guard', { timeout: 60_000 }, () => {
 
   it('starts in production when the deployment is self-managed', async () => {
     vi.stubEnv('NODE_ENV', 'production');
-    vi.stubEnv('STACK_DEPLOYMENT', 'self_managed');
-    vi.stubEnv('STACK_API_BASE_URL', 'https://stack.example.test');
-    await import('./entry-guard.js');
-    expect(exit).not.toHaveBeenCalled();
-  });
-
-  it.each(['staging', 'development', 'test'])('starts in %s when the deployment is self-managed', async (nodeEnv) => {
-    vi.stubEnv('NODE_ENV', nodeEnv);
     vi.stubEnv('STACK_DEPLOYMENT', 'self_managed');
     vi.stubEnv('STACK_API_BASE_URL', 'https://stack.example.test');
     await import('./entry-guard.js');

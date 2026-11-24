@@ -21,7 +21,7 @@ export const HELD_ANSWER_MAX_BYTES = 16 * 1024 * 1024;
  * streams from that point on instead of waiting, as one past its own bound does: the data trail is recorded either way. An
  * answer the runtime authority needs whole is not counted here; it is held to its own bound.
  */
-export const HELD_ANSWERS_TOTAL_MAX_BYTES = 64 * 1024 * 1024;
+const HELD_ANSWERS_TOTAL_MAX_BYTES = 64 * 1024 * 1024;
 
 /** What a delivery that writes somewhere of the caller's own checks before anything is held or sent. */
 export interface DeliveryAdmission {
@@ -64,7 +64,7 @@ export interface DeliveryCaller {
   accountability?: 'enforced' | 'logged' | 'standard';
 }
 
-export interface DeliveryInput {
+interface DeliveryInput {
   request: FastifyRequest;
   reply: FastifyReply;
   /** The call that was made: its method and path, for naming what is saved. */

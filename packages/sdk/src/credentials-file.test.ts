@@ -1,8 +1,13 @@
 import { mkdtemp, readFile, rm, stat, utimes, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { credentialsFilePath, readCredentialsFile, withCredentialsLock, writeCredentialsFile, type StoredCredentials } from './credentials-file.js';
+
+// The home folder is redirected by mocking homedir, not by setting HOME: Bun reads the home folder once at start, so a
+// HOME set here would leave the test writing the real ~/.stack/credentials.json of whoever runs it.
+const holder = vi.hoisted(() => ({ home: '' }));
+vi.mock('node:os', async original => ({ ...await original<object>(), homedir: () => holder.home }));
 
 // ~/.stack/credentials.json as spec/credentials-files describes it: what this client reads, what it writes, with which mode.
 
@@ -17,17 +22,12 @@ const CREDENTIALS: StoredCredentials = {
 
 describe('the operator sign-in file', () => {
   let home = '';
-  const saved = { HOME: process.env['HOME'], USERPROFILE: process.env['USERPROFILE'] };
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'stack-home-'));
-    process.env['HOME'] = home;
-    process.env['USERPROFILE'] = home;
+    holder.home = home;
   });
   afterEach(async () => {
-    for (const [key, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
+    holder.home = '';
     await rm(home, { recursive: true, force: true });
   });
 
@@ -103,6 +103,24 @@ describe('the operator sign-in file', () => {
       expect(order[0]!.split(' ')[0]).toBe(order[1]!.split(' ')[0]);
       expect(order[2]!.split(' ')[0]).toBe(order[3]!.split(' ')[0]);
     });
+  });
+
+  it('never lets two holders in at once, when many take and release it in turn', async () => {
+    // On Windows a create that meets a lock being made or removed fails with EPERM, not EEXIST; that must wait, not go on unlocked.
+    let active = 0;
+    let most = 0;
+    const holder = async () => {
+      for (let i = 0; i < 40; i += 1) {
+        await withCredentialsLock(async () => {
+          active += 1;
+          most = Math.max(most, active);
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          active -= 1;
+        });
+      }
+    };
+    await Promise.all([holder(), holder(), holder(), holder()]);
+    expect(most).toBe(1);
   });
 
   it('keeps the fields it does not know', async () => {

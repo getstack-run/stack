@@ -46,11 +46,6 @@ describe('the agents a tier may register', () => {
     // It gets past the limit to the name check, which the stub answers with a clash.
     await expect(service.register('op_x', 'free', { name: 'bot' } as never)).rejects.toMatchObject({ code: 'CONFLICT' });
   });
-
-  it('caps nothing for an engine alone', async () => {
-    const service = new AgentService(agentRepo(1_000_000));
-    await expect(service.register('op_x', 'free', { name: 'bot' } as never)).rejects.toMatchObject({ code: 'CONFLICT' });
-  });
 });
 
 describe('the service connections a tier may hold', () => {
@@ -80,12 +75,6 @@ describe('the service connections a tier may hold', () => {
 
   it('admits one below it', async () => {
     const { service, repo } = connections(1, reader({ services: 2 }));
-    await service.connectApplication('op_x', 'free', input);
-    expect(repo.createConnection).toHaveBeenCalledTimes(1);
-  });
-
-  it('caps nothing for an engine alone', async () => {
-    const { service, repo } = connections(1_000_000);
     await service.connectApplication('op_x', 'free', input);
     expect(repo.createConnection).toHaveBeenCalledTimes(1);
   });

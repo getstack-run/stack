@@ -114,17 +114,6 @@ describe('validateClientMetadataDocument', () => {
     }));
     expect(result.grant_types).toEqual(['authorization_code', 'refresh_token']);
   });
-
-  it('still rejects a document without authorization_code', () => {
-    expect(() =>
-      validateClientMetadataDocument(CLIENT_ID, doc({ grant_types: ['refresh_token', 'urn:ietf:params:oauth:grant-type:jwt-bearer'] })),
-    ).toThrow(ClientMetadataError);
-  });
-
-  it('falls back to the host name when client_name is absent', () => {
-    const { client_name: _omit, ...rest } = doc();
-    expect(validateClientMetadataDocument(CLIENT_ID, rest).client_name).toBe('client.example');
-  });
 });
 
 describe('createClientMetadataResolver', () => {

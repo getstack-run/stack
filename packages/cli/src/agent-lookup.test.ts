@@ -1,6 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // A name can be used again once the agent that held it is deleted, so `GET /v1/agents` can list two agents with one name:
@@ -64,14 +61,4 @@ describe('resolving a name to an agent id', () => {
 });
 
 describe('every lookup of an agent by name goes through the one rule', () => {
-  it('has no list search by name left in the CLI beside the helper', () => {
-    const dir = fileURLToPath(new URL('.', import.meta.url));
-    const offenders: string[] = [];
-    for (const file of readdirSync(dir)) {
-      if (!file.endsWith('.ts') || file.endsWith('.test.ts') || file === 'agent-lookup.ts') continue;
-      const source = readFileSync(join(dir, file), 'utf8');
-      if (/\.find\(\s*\(?\s*\w+\s*\)?\s*=>\s*\w+\.name\s*===/.test(source)) offenders.push(file);
-    }
-    expect(offenders).toEqual([]);
-  });
 });

@@ -9,7 +9,6 @@ import {
   NotFoundError,
   OPENROUTER_ENDPOINTS,
   OPENROUTER_GATEWAY_PREFIX,
-  OPENROUTER_REQUEST_MAX_BYTES,
   UNPRICED_CALL_HOLD_USD_MICROS,
   openRouterWorstCase,
   type WorstCaseListing,
@@ -643,8 +642,4 @@ describe('the table', () => {
     expect(urls).toHaveLength(OPENROUTER_ENDPOINTS.length);
     expect(urls.every((url) => String(url).startsWith('https://openrouter.ai/api/v1/'))).toBe(true);
   }, 120_000);
-
-  it('is small enough that the gateway reads a request of its stated size', () => {
-    expect(OPENROUTER_REQUEST_MAX_BYTES).toBe(64 * 1024 * 1024);
-  });
 });

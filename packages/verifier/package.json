@@ -48,7 +48,7 @@
     "dev": "tsc --watch",
     "pretypecheck": "pnpm run activity:check",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-native/bin/tsc --noEmit",
     "pretest": "pnpm run activity:check",
     "test": "vitest run",
     "clean": "rm -rf dist .turbo",

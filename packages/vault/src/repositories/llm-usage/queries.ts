@@ -8,6 +8,7 @@ import {
   type LlmUsageProviderPayer,
   type LlmUsageFeePayer,
   type ListArgs,
+  type UsageFilters,
   type SummaryArgs,
   type SummaryBucket,
   type LlmUsageRowSelect,
@@ -47,16 +48,8 @@ export async function sumTotalCostByMission(
   return Math.round(Number(row?.total ?? 0));
 }
 
-/**
- * Cursor-paginated list, operator-scoped. Cursor shape:
- * `${created_at_iso}__${id}` — composite for stable tiebreaker when
- * multiple rows share a timestamp. ORDER BY created_at DESC, id DESC.
- * LIMIT N+1 internally to detect "more pages" without a second query.
- */
-export async function list(
-  db: Database,
-  args: ListArgs,
-): Promise<{ items: LlmUsageRowSelect[]; nextCursor: string | null }> {
+/** The where-conditions of a usage query: the operator's calls, narrowed by each filter given. */
+function usageConditions(args: UsageFilters): SQL[] {
   const conditions: SQL[] = [eq(llmUsage.operator_id, args.operatorId)];
   if (args.provider) conditions.push(eq(llmUsage.provider, args.provider));
   if (args.passportJti) conditions.push(eq(llmUsage.passport_jti, args.passportJti));
@@ -67,6 +60,20 @@ export async function list(
   if (args.stackFeePayer) conditions.push(eq(llmUsage.stack_fee_payer, args.stackFeePayer));
   if (args.since) conditions.push(gte(llmUsage.created_at, new Date(args.since)));
   if (args.until) conditions.push(lt(llmUsage.created_at, new Date(args.until)));
+  return conditions;
+}
+
+/**
+ * Cursor-paginated list, operator-scoped. Cursor shape:
+ * `${created_at_iso}__${id}` — composite for stable tiebreaker when
+ * multiple rows share a timestamp. ORDER BY created_at DESC, id DESC.
+ * LIMIT N+1 internally to detect "more pages" without a second query.
+ */
+export async function list(
+  db: Database,
+  args: ListArgs,
+): Promise<{ items: LlmUsageRowSelect[]; nextCursor: string | null }> {
+  const conditions = usageConditions(args);
 
   // Cursor predicate: rows where (created_at, id) < (cursor_ts, cursor_id)
   // under our DESC ordering. Composite tiebreaker keeps pagination
@@ -107,16 +114,7 @@ export async function list(
  * day DESC, provider ASC, model ASC for stable rendering.
  */
 export async function summary(db: Database, args: SummaryArgs): Promise<SummaryBucket[]> {
-  const conditions: SQL[] = [eq(llmUsage.operator_id, args.operatorId)];
-  if (args.provider) conditions.push(eq(llmUsage.provider, args.provider));
-  if (args.passportJti) conditions.push(eq(llmUsage.passport_jti, args.passportJti));
-  if (args.missionId) conditions.push(eq(llmUsage.mission_id, args.missionId));
-  if (args.agentId) conditions.push(eq(llmUsage.agent_id, args.agentId));
-  if (args.surface) conditions.push(eq(llmUsage.surface, args.surface));
-  if (args.providerPayer) conditions.push(eq(llmUsage.provider_payer, args.providerPayer));
-  if (args.stackFeePayer) conditions.push(eq(llmUsage.stack_fee_payer, args.stackFeePayer));
-  if (args.since) conditions.push(gte(llmUsage.created_at, new Date(args.since)));
-  if (args.until) conditions.push(lt(llmUsage.created_at, new Date(args.until)));
+  const conditions = usageConditions(args);
 
   const dayExpr = sql<string>`to_char(date_trunc('day', ${llmUsage.created_at} AT TIME ZONE 'UTC'), 'YYYY-MM-DD')`;
   const callCountExpr = sql<string>`COUNT(*)`;

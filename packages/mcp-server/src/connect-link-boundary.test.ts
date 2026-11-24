@@ -123,6 +123,51 @@ describe('connect link tools', () => {
   });
 });
 
+describe('stack_create_connect_link in the directory profile', () => {
+  const custom = { name: 'Acme', allowed_hosts: ['api.acme.example'] };
+
+  it('offers custom, sends it to the same route and returns the link', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ...LINK, provider: 'custom_acme', url: `https://getstack.run/app/connect/link/${TOKEN}` }), { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = await connect('directory');
+    const result = await client.callTool({ name: 'stack_create_connect_link', arguments: { custom } });
+    expect(result.isError).not.toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(`${BASE}/v1/services/connect-links`, expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ custom }),
+    }));
+  });
+
+  it('shows the refusal of a host that is not public, which the API makes when a link is created', async () => {
+    const refusal = { error: { code: 'VALIDATION_ERROR', message: 'allowed_hosts: 169.254.169.254 is not a public host' } };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(refusal), { status: 400 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = await connect('directory');
+    const result = await client.callTool({
+      name: 'stack_create_connect_link',
+      arguments: { custom: { name: 'Meta', allowed_hosts: ['169.254.169.254'] } },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain('not a public host');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a credential inside custom and the supplier keys, before the API is called', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const client = await connect('directory');
+    const SECRET = ['never', 'echo', 'this', 'synthetic', 'value'].join('-');
+    for (const args of [
+      { custom: { ...custom, api_key: SECRET } },
+      { connect: { kind: 'post_address' } },
+    ]) {
+      const result = await client.callTool({ name: 'stack_create_connect_link', arguments: args });
+      expect(result.isError, JSON.stringify(args)).toBe(true);
+      expect(JSON.stringify(result)).not.toContain(SECRET);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('stack_connect_service', () => {
   // Built from parts so the literal is not secret-shaped in the source.
   const SECRET = ['never', 'echo', 'this', 'synthetic', 'value', '0123456789'].join('-');
@@ -146,12 +191,12 @@ describe('stack_connect_service', () => {
     const alias = tools.find((tool) => tool.name === 'stack_connect_service')!;
     const canonical = tools.find((tool) => tool.name === 'stack_create_connect_link')!;
     const directory = (await (await connect('directory')).listTools()).tools.find((tool) => tool.name === 'stack_create_connect_link')!;
-    // The directory profile keeps the shape it was reviewed with; the standard profile's old name adds only the connection's name.
+    // The directory profile offers the catalog arguments and the account's own API, never the supplier keys; the standard profile's old name adds only the connection's name.
     const names = (tool: { inputSchema: unknown }) => Object.keys((tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {}).sort();
-    expect(names(directory)).toEqual(['scopes', 'service_id']);
+    expect(names(directory)).toEqual(['custom', 'scopes', 'service_id']);
     expect(names(alias)).toEqual(['connection_name', 'scopes', 'service_id']);
     // The standard profile's create tool adds the account's own API and the keys of its own supplier accounts; the old name stays catalog-only.
-    expect(Object.keys((canonical.inputSchema as { properties?: Record<string, unknown> }).properties ?? {}).sort()).toEqual(['connect', 'connection_name', 'custom', 'scopes', 'service_id']);
+    expect(Object.keys((canonical.inputSchema as { properties?: Record<string, unknown> }).properties ?? {}).sort()).toEqual(['connect', 'connection_id', 'connection_name', 'custom', 'scopes', 'service_id']);
     expect(alias.description).toMatch(/stack_create_connect_link/);
   });
 

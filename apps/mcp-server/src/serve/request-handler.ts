@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { createStackMcpServer, ENGINE_TOOL_MODULES } from '@stack/mcp-server';
+import { createStackMcpServer, directoryClientKindOf, ENGINE_TOOL_MODULES } from '@stack/mcp-server';
 import { signForwardedClient } from '@stack/shared';
 import type { McpServeExtension } from '../extension.js';
 import { apiKeyMatches, hashApiKey } from './bearer-binding.js';
@@ -24,11 +24,11 @@ import { handleHealth, handleOpenaiAppsChallenge } from './health.js';
 import { isAllowedOrigin, setCorsHeaders } from './origin.js';
 import { handleProtectedResourceMetadata } from './resource-metadata.js';
 import {
-  sendAuthenticationUnavailable,
   sendBodyCapacityUnavailable,
   sendCapacityUnavailable,
+  sendInvalidGroups,
+  answerUnlessAccepted,
   sendInvalidToken,
-  sendSubscriptionRequired,
   sendPayloadTooLarge,
   sendRequestDeadlineError,
   sendRequestTimeout,
@@ -37,9 +37,11 @@ import {
 } from './responses.js';
 import type { SessionRegistry } from './sessions.js';
 import { releaseAnsweredJsonStreams } from './transport-cleanup.js';
-import { asksForToolList, createSessionToolSet, TOOL_SET_STALE_MS, toolCallNeedsReread } from './tool-sets.js';
+import { asksForToolList, createSessionToolSet } from './tool-sets.js';
+import type { AuthContextCache } from './auth-cache.js';
 import type { ServerSettings } from './settings.js';
-import type { SessionState } from './types.js';
+import type { ToolPiecesStore } from './tool-pieces-store.js';
+import type { SessionState, SessionToolSet } from './types.js';
 
 /**
  * The request pipeline for every path: CORS and Origin, health, discovery,
@@ -49,8 +51,10 @@ import type { SessionState } from './types.js';
 export function createHttpRequestHandler(
   settings: ServerSettings,
   registry: SessionRegistry,
-  extension: McpServeExtension | null = null,
+  extension: McpServeExtension | null,
+  shared: { authCache: AuthContextCache; toolPieces: ToolPiecesStore },
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const { authCache, toolPieces } = shared;
   const {
     apiUrl, oauthEnabled, fetchImpl, now, sessionIdleTtlMs, authValidationTimeoutMs,
     maxRequestBodyBytes, maxNewSessionBodyBytes, bodyReceiveTimeoutMs, jsonKeepaliveMs, maxResponseBytes, requestTimeoutMs,
@@ -141,7 +145,7 @@ export function createHttpRequestHandler(
     }
 
     if (req.method === 'POST' && declaredBodyIsTooLarge(req, maxRequestBodyBytes)) {
-      sendPayloadTooLarge(res, 'request');
+      sendPayloadTooLarge(res, 'request', maxRequestBodyBytes);
       req.resume();
       return;
     }
@@ -180,7 +184,7 @@ export function createHttpRequestHandler(
     const ownSession = entry !== undefined && apiKeyMatches(apiKey, entry.apiKeyHash);
     const bodyLimit = ownSession ? maxRequestBodyBytes : maxNewSessionBodyBytes;
     if (req.method === 'POST' && declaredBodyIsTooLarge(req, bodyLimit)) {
-      sendPayloadTooLarge(res, 'request');
+      sendPayloadTooLarge(res, 'request', bodyLimit);
       req.resume();
       return;
     }
@@ -304,7 +308,7 @@ export function createHttpRequestHandler(
         });
       } catch (error) {
         if (error instanceof PayloadTooLargeError) {
-          sendPayloadTooLarge(res, 'request');
+          sendPayloadTooLarge(res, 'request', bodyLimit);
         } else if (error instanceof LargeBodyCapacityError) {
           sendBodyCapacityUnavailable(res);
         } else if (error instanceof RequestBodySyntaxError) {
@@ -337,6 +341,18 @@ export function createHttpRequestHandler(
       else installResponseByteLimit(res, maxResponseBytes, resultTooLarge, jsonKeepaliveMs, requestIds);
     }
 
+    // What the API says about the bearer: asked once for a burst of requests when the process hears the revocation channel
+    // (the answer is kept for seconds and dropped on each message, but the channel carries Passport revocations only), asked
+    // on every request when it does not.
+    const authenticate = () => authCache.resolve(bearerFingerprint, () => resolveAuthContext(
+      apiUrl,
+      apiKey,
+      fetchImpl,
+      authValidationTimeoutMs,
+      forwardedClientFor(clientAddressOf(req)),
+      { logger: settings.logger },
+    ));
+
     if (sessionId && entry) {
       if (entry.lastSeenAt <= now() - sessionIdleTtlMs) {
         transports.delete(sessionId);
@@ -355,28 +371,9 @@ export function createHttpRequestHandler(
         return;
       }
 
-      const authContext = await resolveAuthContext(
-        apiUrl,
-        apiKey,
-        fetchImpl,
-        authValidationTimeoutMs,
-        forwardedClientFor(clientAddressOf(req)),
-      );
+      const authContext = await authenticate();
       if (deadline.signal.aborted) return;
-      if (authContext.status !== 'valid') {
-        if (authContext.status === 'invalid') {
-          sendInvalidToken(res, oauthEnabled, endpoint);
-        } else if (authContext.status === 'subscription_required') {
-          sendSubscriptionRequired(res, authContext.body);
-        } else {
-          sendAuthenticationUnavailable(res, authContext.retryAfterSeconds);
-        }
-        return;
-      }
-      if (!endpoint.acceptsResource(authContext.oauthResource)) {
-        sendInvalidToken(res, oauthEnabled, endpoint);
-        return;
-      }
+      if (!answerUnlessAccepted(res, oauthEnabled, endpoint, authContext)) return;
 
       // Re-check the entry after the network call. A sweep or a concurrent
       // DELETE can close it while credential validation is in flight.
@@ -398,16 +395,18 @@ export function createHttpRequestHandler(
         return;
       }
 
-      // A session that lists by who is connected and which pieces are on reads them again before it answers a
-      // tool list that is more than a few seconds old, so `tools/list` is always answered with the current set.
-      if (entry.toolSet && req.method === 'POST' && asksForToolList(parsedBody) && now() - entry.toolSet.readAt > TOOL_SET_STALE_MS) {
+      // A session that lists by who is connected and which pieces are on answers `tools/list` from the pieces of its
+      // account as this process last read them. They are read again before the answer only when the account changed
+      // (the API says so), the reading is old, or none was ever made: one read for all the account's sessions.
+      if (entry.toolSet && req.method === 'POST' && asksForToolList(parsedBody) && entry.toolSet.listIsStale(now())) {
         await entry.toolSet.refresh();
         if (deadline.signal.aborted) return;
       }
-      // A tool call reads them again first when they were never read (the read at connect failed) or when the tool
-      // it names is not listed and the last read is a few seconds old, so a failed first read is never what refuses a
-      // tool the account has. One read at most; a tool still not listed after it is refused as before.
-      if (entry.toolSet && req.method === 'POST' && toolCallNeedsReread(entry.toolSet, parsedBody, now())) {
+      // A tool call reads them again first when they were never read and the pause after the failed read is over, or
+      // when the tool it names is not listed and the reading is older than the account's window, so a failed first
+      // read is never what refuses a tool the account has, and never what makes every call read again. One read at
+      // most; a tool still not listed after it is refused as before.
+      if (entry.toolSet && req.method === 'POST' && entry.toolSet.callNeedsReread(parsedBody, now())) {
         await entry.toolSet.refresh();
         if (deadline.signal.aborted) return;
       }
@@ -456,31 +455,30 @@ export function createHttpRequestHandler(
     let partialTransport: StreamableHTTPServerTransport | undefined;
     let retained = false;
     let partialClosed = false;
+    // The session's share of what its principal's sessions read together; given up when the session ends.
+    let sessionToolSet: SessionToolSet | undefined;
     try {
-      const authContext = await resolveAuthContext(
-        apiUrl,
-        apiKey,
-        fetchImpl,
-        authValidationTimeoutMs,
-        forwardedClientFor(clientAddressOf(req)),
-      );
+      const authContext = await authenticate();
       if (deadline.signal.aborted) return;
-      if (authContext.status !== 'valid') {
-        if (authContext.status === 'invalid') {
-          sendInvalidToken(res, oauthEnabled, endpoint);
-        } else if (authContext.status === 'subscription_required') {
-          sendSubscriptionRequired(res, authContext.body);
-        } else {
-          sendAuthenticationUnavailable(res, authContext.retryAfterSeconds);
+      if (!answerUnlessAccepted(res, oauthEnabled, endpoint, authContext)) return;
+
+      // The tool groups the client asked for in the URL it connected with (`/mcp?groups=agents,messaging`), read once, when the
+      // session opens: the query is no part of the path the endpoint, the OAuth resource and the protected-resource metadata
+      // are matched on, so none of them changes with it. An unknown group is refused here, in words that name the valid ones.
+      // The directory endpoint and a server with grouping off ignore it. `all` lists every tool the rules list, as before groups.
+      const groupsPolicy = endpoint.profile === 'standard' && settings.toolGroups ? extension?.toolGroups : undefined;
+      let connectGroups: readonly string[] | 'all' = [];
+      if (groupsPolicy) {
+        const asked = groupsPolicy.parseConnect(url.searchParams.getAll('groups'));
+        if (!asked.ok) {
+          const first = Array.isArray(parsedBody) ? parsedBody[0] : parsedBody;
+          const id = typeof first === 'object' && first !== null ? (first as { id?: unknown }).id : undefined;
+          sendInvalidGroups(res, asked.message, typeof id === 'string' || typeof id === 'number' ? id : null);
+          return;
         }
-        return;
+        connectGroups = asked.groups;
       }
-      // Resource binding: a token granted for one MCP resource is refused on
-      // the other path with that path's OAuth challenge.
-      if (!endpoint.acceptsResource(authContext.oauthResource)) {
-        sendInvalidToken(res, oauthEnabled, endpoint);
-        return;
-      }
+      const sessionGroups = connectGroups === 'all' ? undefined : groupsPolicy;
 
       // A client that advertises elicitation gets SSE responses: the only way
       // to send it `elicitation/create` on the stream of the tool call that
@@ -509,6 +507,7 @@ export function createHttpRequestHandler(
       };
 
       transport.onclose = () => {
+        sessionToolSet?.detach();
         if (transport.sessionId && transports.get(transport.sessionId)?.transport === transport) {
           transports.delete(transport.sessionId);
         }
@@ -518,25 +517,34 @@ export function createHttpRequestHandler(
         || authContext.principalFingerprint.startsWith('member:')
         ? authContext.principalFingerprint
         : undefined;
-      // Who is connected and which pieces are on decide which tools are listed, in the standard profile only: the
-      // directory's list is the reviewed one. Without a deployment that says so, every tool is listed.
-      const toolSet = extension?.toolSets && endpoint.profile === 'standard'
-        ? await createSessionToolSet(extension.toolSets, {
+      // Who is connected and which pieces are on decide which tools are listed, on both profiles. Without a deployment
+      // that says so, every tool is listed.
+      const toolSet = extension?.toolSets
+        ? await createSessionToolSet(extension.toolSets, toolPieces, {
+          principal: authContext.principalFingerprint,
           apiUrl,
           bearer: apiKey,
           fetchImpl,
           timeoutMs: authValidationTimeoutMs,
           audience: authContext.principalFingerprint.startsWith('agent:') ? 'agent' : 'owner',
+          // The directory's sessions are a person's, who has always been offered the tools for an agent there (the person gives the
+          // call the agent's Passport): they are narrowed by the account's pieces and not by who is connected.
+          ...(endpoint.profile === 'directory' ? { agentToolsToOwner: true } : {}),
+          // The standard profile lists a small core and the groups the session switches on; the directory's list is fixed.
+          ...(sessionGroups ? { groups: sessionGroups, initialGroups: connectGroups as readonly string[], connectUrl: settings.mcpResource } : {}),
           forwardedClient: () => forwardedClientFor(state.clientAddress),
-          now,
           logger: settings.logger,
         })
         : undefined;
+      sessionToolSet = toolSet;
       if (deadline.signal.aborted) return;
       const server = createStackMcpServer(apiUrl, apiKey, {
         isPlatformStaff: authContext.isPlatformStaff,
         ...(toolSet ? { toolSet: toolSet.controller } : {}),
         profile: endpoint.profile,
+        // Only a client positively identified as another than ChatGPT lists the money tools of the directory profile; one
+        // that cannot be identified is treated as ChatGPT (`directoryClientKindOf`).
+        ...(endpoint.profile === 'directory' ? { directoryClient: directoryClientKindOf(authContext.oauthClientId) } : {}),
         // The engine serves the engine's tools and opens an approval's page for the person; a deployment adds its own.
         modules: extension?.modules ?? ENGINE_TOOL_MODULES,
         ...(extension?.confirmer ? { confirmer: extension.confirmer } : {}),
@@ -598,6 +606,7 @@ export function createHttpRequestHandler(
       retained = true;
     } finally {
       releaseReservation();
+      if (!retained) sessionToolSet?.detach();
       if (partialTransport && !retained && !partialClosed) {
         await closeTransports([partialTransport]);
       }

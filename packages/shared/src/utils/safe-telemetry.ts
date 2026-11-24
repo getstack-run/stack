@@ -15,9 +15,38 @@ const PG_IDENTIFIER = /^[a-z0-9_]{1,63}$/u;
 // eslint-disable-next-line no-useless-escape -- this validator is pinned byte for byte by the telemetry security test and mirrored in the dashboard
 const CONSOLE_LABEL = /^[A-Za-z \[\]:_\-.]{1,80}$/u;
 const FRAME_BASENAME = /^[\w.-]+\.(?:js|ts|mjs)$/u;
+const PACKAGE_NAME = /^(?:@[a-z0-9][\w.-]{0,63}\/)?[a-z0-9][\w.-]{0,63}$/u;
+const MAX_CALLER_FRAMES = 4;
 const RELEASE_SHA = /^[0-9a-f]{40}$/u;
 const ROUTE_TEMPLATE = /^\/[A-Za-z0-9_\-.:/*]{0,199}$/u;
 const MAX_CAUSE_DEPTH = 5;
+// SQLSTATE 08P01 is what PgBouncer, the pooler in front of the managed database, uses for every refusal of its own, so the code
+// alone cannot tell "the pool is full" from "a server connection broke". Its reasons are a closed list of fixed phrases: a
+// message that matches one is reduced to the fixed token on the right, and any other message is never read further.
+const PGBOUNCER_REASONS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/query_wait_timeout/u, 'query_wait_timeout'],
+  [/no more connections allowed \(max_client_conn\)/u, 'max_client_conn'],
+  [/no more connections allowed \(max_db_connections\)/u, 'max_db_connections'],
+  [/no more connections allowed \(max_user_connections\)/u, 'max_user_connections'],
+  [/server login has been failing/u, 'server_login_failing'],
+  [/cannot connect to server/u, 'cannot_connect_to_server'],
+  [/server conn crashed/u, 'server_conn_crashed'],
+  [/client_idle_timeout|idle transaction timeout|idle_transaction_timeout/u, 'idle_timeout'],
+  [/client_login_timeout/u, 'client_login_timeout'],
+  [/server_lifetime|server_idle_timeout/u, 'server_recycled'],
+  [/bouncer config error/u, 'bouncer_config_error'],
+  [/prepared statement/u, 'prepared_statement'],
+];
+
+function knownReason(value: unknown): string | undefined {
+  return typeof value === 'string' && PGBOUNCER_REASONS.some(([, token]) => token === value) ? value : undefined;
+}
+
+function pgbouncerReason(message: unknown): string | undefined {
+  if (typeof message !== 'string') return undefined;
+  for (const [pattern, token] of PGBOUNCER_REASONS) if (pattern.test(message)) return token;
+  return undefined;
+}
 const MAX_ROUTE_TEMPLATES = 4096;
 const INSTALLED = Symbol.for('stack.safe-console-installed');
 const ROUTE_REGISTRY = Symbol.for('stack.safe-route-templates');
@@ -27,6 +56,8 @@ export interface SafeErrorSummary {
   code?: string;
   /** Postgres SQLSTATE from any level of the `.cause` chain. */
   pg_code?: string;
+  /** For a 08P01 (PgBouncer's own refusals) why, as a fixed token from a closed list; never the message. */
+  pg_reason?: string;
   /** Postgres table name (a schema identifier, never row data). */
   table?: string;
   /** Postgres constraint name (a schema identifier, never row data). */
@@ -73,6 +104,15 @@ export function registerSafeRouteTemplate(template: unknown): void {
 /** Return the value only when it is a registered route template. */
 export function safeRouteTemplate(value: unknown): string | undefined {
   return typeof value === 'string' && routeRegistry().has(value) ? value : undefined;
+}
+
+/**
+ * Sentry environment: `staging` on a staging deployment (`STACK_STAGING=true`, which also runs with NODE_ENV=production), else
+ * NODE_ENV, else `development`. Sentry's alert rules email for `production` only, so staging never alerts staff.
+ */
+export function sentryEnvironment(env: Readonly<Record<string, string | undefined>> = process.env): string {
+  if (env['STACK_STAGING']?.trim() === 'true') return 'staging';
+  return env['NODE_ENV'] || 'development';
 }
 
 /**
@@ -124,6 +164,7 @@ export function safeErrorSummary(error: unknown): SafeErrorSummary {
           // SQLSTATE, so an unrelated object's `table` property (which could
           // hold a lowercase token) is never mistaken for a schema name.
           summary.pg_code ??= levelPgCode;
+          if (levelPgCode === '08P01') summary.pg_reason ??= pgbouncerReason(record['message']) ?? knownReason(record['pg_reason']);
           summary.table ??= matching(PG_IDENTIFIER, record['table_name'])
             ?? matching(PG_IDENTIFIER, record['table']);
           summary.constraint ??= matching(PG_IDENTIFIER, record['constraint_name'])
@@ -135,7 +176,7 @@ export function safeErrorSummary(error: unknown): SafeErrorSummary {
       }
     }
     if (route !== undefined) summary.route = route;
-    for (const key of ['code', 'pg_code', 'table', 'constraint'] as const) {
+    for (const key of ['code', 'pg_code', 'pg_reason', 'table', 'constraint'] as const) {
       if (summary[key] === undefined) delete summary[key];
     }
     return summary;
@@ -245,12 +286,15 @@ export function sanitizeSentryEvent<T>(event: T, hint?: unknown): T {
     if (typeof site === 'string' && SAFE_SITES.has(site)) safeTags['site'] = site;
     const pgCode = matching(SQLSTATE, sourceTags['pg_code']);
     if (pgCode !== undefined) safeTags['pg_code'] = pgCode;
+    const pgReason = matching(/^[a-z_]{1,40}$/u, sourceTags['pg_reason']);
+    if (pgReason !== undefined && PGBOUNCER_REASONS.some(([, token]) => token === pgReason)) safeTags['pg_reason'] = pgReason;
   }
   if (safeTags['pg_code'] === undefined && hint && typeof hint === 'object') {
     try {
       const original = (hint as { originalException?: unknown }).originalException;
-      const pgCode = safeErrorSummary(original).pg_code;
-      if (pgCode !== undefined) safeTags['pg_code'] = pgCode;
+      const summary = safeErrorSummary(original);
+      if (summary.pg_code !== undefined) safeTags['pg_code'] = summary.pg_code;
+      if (summary.pg_reason !== undefined && safeTags['pg_reason'] === undefined) safeTags['pg_reason'] = summary.pg_reason;
     } catch {
       // A hostile hint must not break event delivery.
     }
@@ -260,11 +304,60 @@ export function sanitizeSentryEvent<T>(event: T, hint?: unknown): T {
   return output as T;
 }
 
+type ConsoleHint = { first: string; args: number; at: string[] };
+
+/**
+ * Where a console call came from: the validated basename and line of each
+ * caller frame, and for a frame inside a dependency its package name and file.
+ * Nothing but characters that pass the basename and package-name rules is ever
+ * kept, so a path, URL or argument text cannot get through.
+ */
+function safeCallerFrames(stack: unknown): string[] {
+  if (typeof stack !== 'string') return [];
+  const out: string[] = [];
+  for (const line of stack.split(/\r?\n/u).slice(1)) {
+    if (out.length >= MAX_CALLER_FRAMES) break;
+    const located = /(?:\(|\s)([^()\s][^()]*?):(\d{1,7}):\d{1,7}\)?$/u.exec(line);
+    const path = located?.[1];
+    const lineNumber = located?.[2];
+    if (path === undefined || lineNumber === undefined || path.startsWith('node:')) continue;
+    const parts = path.split(/[\\/]/u);
+    const base = matching(FRAME_BASENAME, parts[parts.length - 1]);
+    if (base === undefined || /^safe-telemetry\.(?:js|ts|mjs)$/u.test(base)) continue;
+    const modules = parts.lastIndexOf('node_modules');
+    if (modules < 0) {
+      out.push(`${base}:${lineNumber}`);
+      continue;
+    }
+    const first = parts[modules + 1];
+    const name = first !== undefined && first.startsWith('@') ? `${first}/${parts[modules + 2] ?? ''}` : first;
+    const pkg = matching(PACKAGE_NAME, name);
+    if (pkg !== undefined) out.push(`${pkg}/${base}:${lineNumber}`);
+  }
+  return out;
+}
+
+function consoleHint(args: unknown[]): ConsoleHint {
+  const first = args[0];
+  let type = first === null ? 'null' : typeof first;
+  if (type === 'object' && Array.isArray(first)) type = 'array';
+  let at: string[] = [];
+  try {
+    at = safeCallerFrames(new Error().stack);
+  } catch {
+    // A hostile Error.prepareStackTrace must not break logging.
+  }
+  return { first: type, args: args.length, at };
+}
+
 /**
  * Last-resort process guard for runtime warnings/errors. It preserves the
  * caller's first argument only when it is a fixed label (letters, spaces and
  * `[]:_-.`; no digits, `@`, `/`, `=` or quotes, which excludes interpolated
- * data), plus non-sensitive error summaries. Callers should still prefer
+ * data), plus non-sensitive error summaries. A call with no such label prints
+ * a fixed-shape hint instead: the type of the first argument, the argument
+ * count and the caller's file and line (a dependency's package and file),
+ * never any argument text. Callers should still prefer
  * structured logs with safeErrorSummary at the source.
  */
 export function installSafeConsoleTelemetry(): void {
@@ -286,7 +379,9 @@ export function installSafeConsoleTelemetry(): void {
           return [];
         }
       });
-      original(`Application ${level}`, ...(label !== undefined ? [label] : []), ...summaries);
+      // A line with no fixed label still says what kind of call it was and
+      // where it came from, never what it carried.
+      original(`Application ${level}`, ...(label !== undefined ? [label] : [consoleHint(args)]), ...summaries);
     };
   }
 }

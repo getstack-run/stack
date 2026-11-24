@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { modelConstraint } from './support/constraint-helpers.js';
 
 // Anthropic API — https://docs.anthropic.com/en/api. Base:
 // api.anthropic.com/v1/…. Primary blast-radius is cost (wrong model) and
@@ -8,15 +8,6 @@ import { defineIntent } from './types.js';
 // applicable, body.model to an allowlist.
 
 const modelList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
-type ModelList = z.infer<typeof modelList>;
-const toList = (v: ModelList): string[] => (Array.isArray(v) ? v : [v]);
-
-function modelConstraint(model: ModelList): Constraint {
-  const list = toList(model);
-  return list.length === 1
-    ? { path: 'body.model', op: 'eq', value: list[0]! }
-    : { path: 'body.model', op: 'in', value: list };
-}
 
 export const anthropicIntents = [
   defineIntent({

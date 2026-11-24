@@ -6,6 +6,8 @@ import type {
   DelegatePassportInput,
   VerifyPassportResult,
   ActivePassport,
+  ActivePassportPage,
+  PageQuery,
   CheckpointInput,
   CheckoutInput,
 } from '../types.js';
@@ -45,6 +47,21 @@ export class PassportService {
     return this.client.get<ActivePassport[]>('/v1/passports/active', {
       agent_id: options?.agentId,
       session_id: options?.sessionId,
+    });
+  }
+
+  /**
+   * One page of the active Passports, newest first, as summaries or (`view: 'full'`) full records, with the `total`. `limit`
+   * is 1 to 200 (50 when not given); pass `next_cursor` back as `after`. An agent reads only its own. `listActive()` is the
+   * whole list, unchanged.
+   */
+  async listActivePage(options: PageQuery & { agentId?: string; sessionId?: string } = {}): Promise<ActivePassportPage> {
+    return this.client.get<ActivePassportPage>('/v1/passports/active', {
+      agent_id: options.agentId,
+      session_id: options.sessionId,
+      limit: options.limit !== undefined ? String(options.limit) : undefined,
+      after: options.after,
+      view: options.view,
     });
   }
 

@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import * as sdk from '../index.js';
 import { Stack } from '../index.js';
 import type { AccountToolRun, ToolRunFile } from '../index.js';
@@ -104,14 +102,4 @@ describe('paid tool runs', () => {
 });
 
 describe('ready tools are gone', () => {
-  it('has no ready-tool service on the tools service and no ready-tool path in the SDK', () => {
-    const { tools } = stack().accounts;
-    expect('ready' in tools).toBe(false);
-    // The property is gone from the type too: this line fails to compile if it comes back.
-    // @ts-expect-error `ready` is not a member of AccountToolsService
-    expect(tools.ready).toBeUndefined();
-    expect(Object.keys(sdk).filter((name) => /ready.?tool/i.test(name))).toEqual([]);
-    const source = readFileSync(fileURLToPath(new URL('./accounts.ts', import.meta.url)), 'utf8');
-    expect(source).not.toMatch(/ReadyTool|tools\/ready/);
-  });
 });

@@ -5,8 +5,10 @@ import { sha256 } from './index.js';
  * when no prior row exists.
  */
 export const AUDIT_CHAIN_GENESIS = '0'.repeat(64);
-export const AUDIT_HASH_VERSION_CURRENT = 2 as const;
-export type AuditHashVersion = 1 | typeof AUDIT_HASH_VERSION_CURRENT;
+export const AUDIT_HASH_VERSION_CURRENT = 3 as const;
+export type AuditHashVersion = 1 | 2 | typeof AUDIT_HASH_VERSION_CURRENT;
+/** Who acted, as recorded on a row (`actor_kind`); the same closed list as the column's check. */
+export type AuditHashActorKind = 'owner' | 'member' | 'agent' | 'system';
 export type AuditClaimBindingStatus =
   | 'legacy_unbound'
   | 'not_applicable'
@@ -39,6 +41,12 @@ export type AuditClaimBindingStatus =
  * partner tamper-evident on the user's chain — a partner (or STACK)
  * cannot later re-attribute an action to the user themselves without
  * breaking the chain. Included ONLY when non-null.
+ *
+ * `actor_kind`, `actor_id`: who acted (owner, member, agent or system, and
+ * that principal's id). Bound from hash version 3 on, always present there
+ * (null when the row has no actor), so nobody can later re-attribute an
+ * action to another principal without breaking the chain. Versions 1 and 2
+ * never bound them and ignore them.
  */
 export interface AuditEntryHashInput {
   hash_version?: AuditHashVersion;
@@ -66,6 +74,8 @@ export interface AuditEntryHashInput {
   response_entropy?: number | null;
   actor_grant_id?: string | null;
   actor_partner_operator_id?: string | null;
+  actor_kind?: AuditHashActorKind | null;
+  actor_id?: string | null;
 }
 
 /**
@@ -80,16 +90,18 @@ export interface AuditEntryHashInput {
  */
 export function computeAuditEntryHash(input: AuditEntryHashInput): string {
   const version = input.hash_version ?? 1;
-  if (version === AUDIT_HASH_VERSION_CURRENT) {
+  if (version === 2 || version === 3) {
     if (
       input.trace_id === undefined ||
       input.span_id === undefined ||
       input.passport_jti === undefined ||
       input.claim_binding_status === undefined
     ) {
-      throw new Error('Audit hash v2 requires trace, span, passport and claim-binding fields');
+      throw new Error(
+        `Audit hash v${version} requires trace, span, passport and claim-binding fields`,
+      );
     }
-    return computeAuditEntryHashV2(input);
+    return version === 3 ? computeAuditEntryHashV3(input) : computeAuditEntryHashV2(input);
   }
   if (version !== 1) {
     throw new Error(`Unsupported audit hash version: ${String(version)}`);
@@ -123,9 +135,10 @@ function computeAuditEntryHashV1(input: AuditEntryHashInput): string {
   return sha256(canonical);
 }
 
+/** Frozen: the published definition of version 2. Never edit. */
 function computeAuditEntryHashV2(input: AuditEntryHashInput): string {
   const canonical = JSON.stringify({
-    hash_version: AUDIT_HASH_VERSION_CURRENT,
+    hash_version: 2,
     entry_id: input.entry_id,
     trace_id: input.trace_id,
     span_id: input.span_id,
@@ -150,6 +163,43 @@ function computeAuditEntryHashV2(input: AuditEntryHashInput): string {
     response_entropy: input.response_entropy ?? null,
     actor_grant_id: input.actor_grant_id ?? null,
     actor_partner_operator_id: input.actor_partner_operator_id ?? null,
+  });
+  return sha256(canonical);
+}
+
+/**
+ * Version 3: every version 2 member, in the same order, then `actor_kind` and
+ * `actor_id` (null when the row has no actor). Frozen once published.
+ */
+function computeAuditEntryHashV3(input: AuditEntryHashInput): string {
+  const canonical = JSON.stringify({
+    hash_version: 3,
+    entry_id: input.entry_id,
+    trace_id: input.trace_id,
+    span_id: input.span_id,
+    parent_span_id: input.parent_span_id ?? null,
+    timestamp: input.timestamp,
+    operator_id: input.operator_id,
+    agent_id: input.agent_id,
+    passport_jti: input.passport_jti,
+    layer: input.layer,
+    action: input.action,
+    outcome: input.outcome,
+    duration_ms: input.duration_ms ?? null,
+    payload_hash: input.payload_hash ?? null,
+    error_code: input.error_code ?? null,
+    error_message: input.error_message ?? null,
+    prev_entry_hash: input.prev_entry_hash,
+    claim_binding_status: input.claim_binding_status,
+    passport_claims_at_event: [...(input.passport_claims_at_event ?? [])].sort(),
+    request_bytes: input.request_bytes ?? null,
+    response_bytes: input.response_bytes ?? null,
+    request_entropy: input.request_entropy ?? null,
+    response_entropy: input.response_entropy ?? null,
+    actor_grant_id: input.actor_grant_id ?? null,
+    actor_partner_operator_id: input.actor_partner_operator_id ?? null,
+    actor_kind: input.actor_kind ?? null,
+    actor_id: input.actor_id ?? null,
   });
   return sha256(canonical);
 }

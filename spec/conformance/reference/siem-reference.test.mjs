@@ -49,6 +49,19 @@ describe.concurrent('the reference exporter', { timeout: 240_000 }, () => {
     expect(report.results.filter((r) => r.status === 'fail')).toEqual([]);
   });
 
+  // X12 once failed on a busy CI machine with "0 records arrived over HTTPS, not 1": it made its record before the syslog
+  // rigs ran, stamped two seconds ahead, and by the time the HTTPS rig had made its first pass that time was behind it, so
+  // the exporter took the record for history. A harness that needs 1.1 s to start an exporter stands for that machine: the
+  // suite makes the record once the rig is up, so it still arrives.
+  it('judges X12 by a record made once its collector is up, however slowly the exporter starts', async () => {
+    const slow = async (config) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      return createReferenceExporter(config, { now: later });
+    };
+    const report = await runSiemExporterSuite({ transports: ['udp', 'https'], exporter: slow });
+    expect(report.results.find((r) => r.id === 'X12')).toMatchObject({ status: 'pass' });
+  });
+
   // [quirk, the checks that must fail]
   const defects = [
     ['wrong-pri', ['X10']],

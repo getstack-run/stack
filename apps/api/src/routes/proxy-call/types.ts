@@ -23,8 +23,8 @@ export interface ParsedProxyRequest {
 }
 
 type VerifiedPassportDetail = Awaited<ReturnType<Services['passport']['verifyDetailed']>>;
-export type PassportClaims = VerifiedPassportDetail['claims'];
-export type PassportRecord = VerifiedPassportDetail['record'];
+type PassportClaims = VerifiedPassportDetail['claims'];
+type PassportRecord = VerifiedPassportDetail['record'];
 
 /** Step 2: the one full Passport verification and the identifiers read from it. */
 export interface VerifiedProxyPassport {
@@ -39,12 +39,12 @@ export interface VerifiedProxyPassport {
   missionRef: ReturnType<typeof requireMissionRef>;
 }
 
-export type NormalizedHttpRequest = ReturnType<typeof normalizeRequest>;
-export type NormalizedProxyRequest = NormalizedHttpRequest & {
+type NormalizedHttpRequest = ReturnType<typeof normalizeRequest>;
+type NormalizedProxyRequest = NormalizedHttpRequest & {
   resource_type: string;
   resource_ref: string;
 };
-export type ResolvedConnection = Awaited<
+type ResolvedConnection = Awaited<
   ReturnType<Services['serviceConnection']['resolveProxyConnection']>
 >;
 
@@ -57,7 +57,7 @@ export interface ResolvedProxyTarget {
 
 export type EarlyInputScan = ReturnType<Services['detector']['beginInputScan']>;
 
-export type AccountingReceipt = NonNullable<
+type AccountingReceipt = NonNullable<
   Awaited<ReturnType<Services['proxyOperation']['recordEvaluation']>>
 >;
 

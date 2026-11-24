@@ -33,6 +33,9 @@ export interface VerifiedCredentialSource {
   }): Promise<string>;
 }
 
+/** The columns of a connection a check reads. */
+export type VerifiableConnection = Parameters<VerifiedCredentialSource['current']>[0];
+
 interface ConnectionVerifierDependencies {
   request?: typeof fetch;
   assertPublicUrl?: typeof assertPublicUrl;
@@ -145,14 +148,22 @@ export class ConnectionVerifierService {
     if (!conn || conn.operator_id !== operatorId || conn.status !== 'active') {
       return { status: 'unknown', message: 'Connection not found or inactive', checked_at: new Date().toISOString() };
     }
+    const result = await this.check(conn);
+    await this.serviceRepo.updateConnectionVerification(connectionId, result.status);
+    return result;
+  }
 
+  /**
+   * Check a connection against its provider with the credential it holds now, and record nothing. `verify` is this
+   * plus the recorded status; the scheduled health pass uses it so it can tell the owner before the status moves.
+   */
+  async check(conn: VerifiableConnection): Promise<ConnectionVerificationResult> {
     const now = new Date().toISOString();
     let decrypted: string;
     try {
       decrypted = await this.credentials.current(conn);
     } catch (error) {
       if (!(error instanceof OAuthLifecycleError)) throw error;
-      await this.serviceRepo.updateConnectionVerification(connectionId, 'unhealthy');
       return {
         status: 'unhealthy',
         message: error.reason
@@ -163,7 +174,21 @@ export class ConnectionVerifierService {
         checked_at: now,
       };
     }
+    return { ...(await this.checkCredential(conn, decrypted)), checked_at: now };
+  }
 
+  /**
+   * Check a credential that is not stored yet against the provider of this connection, with the same request a
+   * check of the connection makes. Records nothing: a key that fails is refused before it replaces the old one.
+   */
+  async checkCandidate(conn: Pick<VerifiableConnection, 'provider' | 'scopes'>, credential: string): Promise<ConnectionVerificationResult> {
+    return { ...(await this.checkCredential(conn, credential)), checked_at: new Date().toISOString() };
+  }
+
+  private async checkCredential(
+    conn: Pick<VerifiableConnection, 'provider' | 'scopes'>,
+    decrypted: string,
+  ): Promise<Omit<ConnectionVerificationResult, 'checked_at'>> {
     // Try template-based verification first
     const templateKey = conn.provider.replace(/^custom_/, '');
     const template = CREDENTIAL_TEMPLATES[templateKey];
@@ -173,21 +198,16 @@ export class ConnectionVerifierService {
       template?.verification_url &&
       templateApplies(template, { fields: stored ?? {}, structured: stored !== null })
     ) {
-      const result = await this.verifyWithTemplate(template, decrypted);
-      await this.serviceRepo.updateConnectionVerification(connectionId, result.status);
-      return { ...result, checked_at: now };
+      return this.verifyWithTemplate(template, decrypted);
     }
 
     // Try OAuth "me" endpoint verification
     const oauthEndpoint = OAUTH_VERIFY_ENDPOINTS[conn.provider];
     if (oauthEndpoint) {
-      const result = await this.verifyOAuth(oauthEndpoint, decrypted, conn.scopes ?? []);
-      await this.serviceRepo.updateConnectionVerification(connectionId, result.status);
-      return { ...result, checked_at: now };
+      return this.verifyOAuth(oauthEndpoint, decrypted, conn.scopes ?? []);
     }
 
-    await this.serviceRepo.updateConnectionVerification(connectionId, 'unknown');
-    return { status: 'unknown', message: 'No verification method available for this provider', checked_at: now };
+    return { status: 'unknown', message: 'No verification method available for this provider' };
   }
 
   private async verifyWithTemplate(
@@ -299,10 +319,10 @@ export class ConnectionVerifierService {
         return { status: 'healthy' };
       }
       if (res.status === 401) {
-        return { status: 'unhealthy', message: 'Authentication failed (401)' };
+        return { status: 'unhealthy', message: "The provider rejected this connection's key (401). Replace it with a new key." };
       }
       if (res.status === 403) {
-        return { status: 'unhealthy', message: 'Access denied or insufficient permission (403)' };
+        return { status: 'unhealthy', message: 'The provider denied access (403): the key lacks permission. Replace it with a key that has the access this service needs.' };
       }
       return { status: 'unhealthy', message: `API returned ${res.status}` };
     } catch (err) {

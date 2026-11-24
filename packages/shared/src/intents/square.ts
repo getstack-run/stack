@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Square API — https://developer.squareup.com/reference/square. Base:
 // connect.squareup.com/v2/{resource}. Most mutations are scoped to a
@@ -10,7 +11,6 @@ import { defineIntent } from './types.js';
 const locationFmt = z.string().min(4).max(64);
 const locationList = z.union([locationFmt, z.array(locationFmt).min(1)]);
 type LocationList = z.infer<typeof locationList>;
-const toList = (v: LocationList): string[] => (Array.isArray(v) ? v : [v]);
 
 function locationConstraint(location: LocationList, path = 'body.location_id'): Constraint {
   const list = toList(location);

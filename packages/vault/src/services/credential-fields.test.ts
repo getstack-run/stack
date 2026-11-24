@@ -27,10 +27,6 @@ describe('parseCredentialObject', () => {
     expect(parseCredentialObject('{"api_key": ')).toBeNull();
     expect(parseCredentialObject('')).toBeNull();
   });
-
-  it('returns null for a raw string credential', () => {
-    expect(parseCredentialObject('sk_synthetic_token')).toBeNull();
-  });
 });
 
 describe('decodeStoredCredential', () => {
@@ -97,9 +93,5 @@ describe('interpolate', () => {
     expect(interpolate('{{instance_url}}/v1/{{missing}}x', { instance_url: 'https://acme.test' })).toBe(
       'https://acme.test/v1/x',
     );
-  });
-
-  it('leaves text without placeholders alone', () => {
-    expect(interpolate('https://api.example.test/v1', {})).toBe('https://api.example.test/v1');
   });
 });

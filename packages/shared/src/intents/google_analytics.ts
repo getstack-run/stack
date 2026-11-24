@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Google Analytics 4 — Data API (analyticsdata.googleapis.com) +
 // Admin API (analyticsadmin.googleapis.com). Intents gate on method +
@@ -12,7 +13,6 @@ const propertyList = z.union([
   z.array(z.string().min(1).max(64)).min(1),
 ]);
 type PropertyList = z.infer<typeof propertyList>;
-const toList = (v: PropertyList): string[] => (Array.isArray(v) ? v : [v]);
 
 function propertyPath(property: PropertyList, suffix: string): Constraint {
   const list = toList(property);

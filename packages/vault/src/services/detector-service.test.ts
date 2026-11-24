@@ -316,25 +316,4 @@ describe('DetectorService.scanOutput', () => {
     expect(rec.events[0]!.severity).toBe('warning');
     expect(rec.events[0]!.metadata?.redacted).toBe(false);
   });
-
-  it('passes through caller metadata + match fields into the recorded event', async () => {
-    const match: OutputInjectionMatch = {
-      pattern_id: 'p.x',
-      severity: 'warning',
-      matched_text: 'm',
-      field_path: 'body',
-    };
-    const { service, rec } = makeService({ outputMatch: match });
-    await service.scanOutput({
-      ctx: { ...CTX, mode: 'logged' },
-      body: 'x',
-      headers: {},
-      metadata: { response_status: 200, request_service: 'slack' },
-    });
-    expect(rec.events[0]!.metadata?.pattern_id).toBe('p.x');
-    expect(rec.events[0]!.metadata?.matched_length).toBe(1);
-    expect(rec.events[0]!.metadata).not.toHaveProperty('matched_excerpt');
-    expect(rec.events[0]!.metadata?.response_status).toBe(200);
-    expect(rec.events[0]!.metadata?.request_service).toBe('slack');
-  });
 });

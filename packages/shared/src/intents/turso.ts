@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Turso platform API — https://api.turso.tech/v1. Resources are scoped
 // under /organizations/{org}/…. Databases are named like url-safe slugs.
@@ -10,7 +11,6 @@ import { defineIntent } from './types.js';
 const dbName = z.string().min(1).max(128).regex(/^[A-Za-z0-9._-]+$/, 'database must be url-safe');
 const dbList = z.union([dbName, z.array(dbName).min(1)]);
 type DbList = z.infer<typeof dbList>;
-const toList = (v: DbList): string[] => (Array.isArray(v) ? v : [v]);
 
 function dbPath(db: DbList, suffixRegex: string): Constraint {
   const list = toList(db);

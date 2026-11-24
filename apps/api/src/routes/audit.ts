@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { ForbiddenError, StackError } from '@stack/shared';
+import { ForbiddenError } from '@stack/shared';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { denyAgentContexts } from '../middleware/require-platform.js';
@@ -59,14 +59,8 @@ export function registerAuditRoutes(app: FastifyInstance, services: Services) {
   const controls = requireControls(services);
 
   app.get('/v1/audit', { preHandler: [auth, controls] }, async (request) => {
-    const parsed = ListQuery.safeParse(request.query);
-    if (!parsed.success) {
-      throw new StackError(
-        parsed.error.errors.map((e) => e.message).join(', '),
-        'INVALID_REQUEST',
-        400,
-      );
-    }
+    // A refused query is worded by the central handler, naming the field and what to send, as every other list does.
+    const parsed = { data: ListQuery.parse(request.query) };
     const rows = await services.audit.listRecent({
       operatorId: request.operatorId,
       limit: parsed.data.limit,
@@ -94,15 +88,7 @@ export function registerAuditRoutes(app: FastifyInstance, services: Services) {
       config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
     },
     async (request, reply) => {
-    const parsed = ExportQuery.safeParse(request.query);
-    if (!parsed.success) {
-      throw new StackError(
-        parsed.error.errors.map((e) => e.message).join(', '),
-        'INVALID_REQUEST',
-        400,
-      );
-    }
-    const { from, to, format, limit, offset } = parsed.data;
+    const { from, to, format, limit, offset } = ExportQuery.parse(request.query);
 
     const rows = await services.audit.listForExport({
       operatorId: request.operatorId,
@@ -159,15 +145,7 @@ export function registerAuditRoutes(app: FastifyInstance, services: Services) {
   });
 
   app.get('/v1/audit/verify-chain', { preHandler: [auth, denyAgentContexts, controls] }, async (request) => {
-    const parsed = VerifyQuery.safeParse(request.query);
-    if (!parsed.success) {
-      throw new StackError(
-        parsed.error.errors.map((e) => e.message).join(', '),
-        'INVALID_REQUEST',
-        400,
-      );
-    }
-    const { from, to, limit } = parsed.data;
+    const { from, to, limit } = VerifyQuery.parse(request.query);
 
     const result = await services.audit.verifyChain(request.operatorId, {
       from: from ? new Date(from) : undefined,

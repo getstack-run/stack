@@ -9,6 +9,11 @@ import { createHash, createHmac } from 'node:crypto';
 // and fails on a TIMEOUT rather than a real regression. Give the re-import room.
 vi.setConfig({ testTimeout: 30000 });
 
+// These tests are about the pepper, not the regular-expression engine. The utils barrel loads `linear-regex`, which refuses to
+// start with NODE_ENV=production unless the native re2 binding loaded, and Bun cannot load that binding. A plain RegExp stands
+// in for it so the pepper regimes below run the same way under both runners.
+vi.mock('./linear-regex.js', () => ({ LinearRegex: RegExp }));
+
 // . hashApiKey / verifyApiKeyHash read API_KEY_PEPPER + NODE_ENV at
 // MODULE LOAD, so every regime test resets modules and re-imports under a
 // freshly-set env. Helper does exactly that.

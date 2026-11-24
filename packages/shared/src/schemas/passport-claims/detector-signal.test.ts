@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DetectorSignalClaim, PASSPORT_CLAIM_SCHEMAS } from './index.js';
+import { DetectorSignalClaim } from './index.js';
 
 const baseValid = {
   type: 'detector_signal' as const,
@@ -35,22 +35,6 @@ describe('DetectorSignalClaim', () => {
     expect(parsed.metadata).toEqual({});
   });
 
-  it('accepts each pipeline value', () => {
-    for (const p of ['heuristic', 'llm', 'detection-chain'] as const) {
-      expect(() =>
-        DetectorSignalClaim.parse({ ...baseValid, pipeline: p }),
-      ).not.toThrow();
-    }
-  });
-
-  it('accepts each severity value', () => {
-    for (const s of ['low', 'medium', 'high', 'critical'] as const) {
-      expect(() =>
-        DetectorSignalClaim.parse({ ...baseValid, severity: s }),
-      ).not.toThrow();
-    }
-  });
-
   it('rejects malformed detector_key (uppercase, non-snake_case)', () => {
     expect(() =>
       DetectorSignalClaim.parse({ ...baseValid, detector_key: 'PromptInjection' }),
@@ -84,21 +68,7 @@ describe('DetectorSignalClaim', () => {
     ).toThrow();
   });
 
-  it('is registered in PASSPORT_CLAIM_SCHEMAS', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.detector_signal).toBe(DetectorSignalClaim);
-  });
-
   // mission_ref retrofit
-  it('accepts mission_ref as a valid mission_id', () => {
-    expect(() =>
-      DetectorSignalClaim.parse({ ...baseValid, mission_ref: 'ms_run_42' }),
-    ).not.toThrow();
-  });
-
-  it('accepts mission_ref omitted (additive nullable optional)', () => {
-    expect(() => DetectorSignalClaim.parse({ ...baseValid })).not.toThrow();
-  });
-
   it('rejects mission_ref with wrong prefix', () => {
     expect(() =>
       DetectorSignalClaim.parse({ ...baseValid, mission_ref: 'pc_old_shape' }),

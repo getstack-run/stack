@@ -7,7 +7,7 @@ import { createAuthMiddleware } from '../middleware/auth.js';
 import { requireRole } from '../middleware/require-role.js';
 import type { ConsoleBridge } from '../lib/browser-session.js';
 
-export const PROVIDER_OAUTH_CODE_VERIFIER_HEADER = 'x-stack-oauth-code-verifier';
+const PROVIDER_OAUTH_CODE_VERIFIER_HEADER = 'x-stack-oauth-code-verifier';
 
 const AuthorizeBody = z.object({
   provider: z.string().min(1).max(100).regex(/^[a-z0-9_]+$/).optional(),

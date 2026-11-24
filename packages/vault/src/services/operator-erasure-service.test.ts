@@ -108,6 +108,27 @@ describeWithDb('OperatorErasureService durable saga', () => {
     expect(await db.query.operators.findFirst({ where: eq(operators.id, id) })).toBeUndefined();
   });
 
+  it('announces once the account is inaccessible, after the commit, and an announcement that fails does not stop the erasure', async () => {
+    const id = `op_erasure_announce_${suffix}`;
+    cleanupIds.add(id);
+    await db.insert(operators).values({ id, email: `${id}@test.invalid`, api_key_hash: hashApiKey(`sk_live_${id}`) });
+    const seen: Array<{ operatorId: string; statusThen: string | undefined }> = [];
+    const erasure = new OperatorErasureService({
+      db,
+      operatorRepo: new OperatorRepository(db),
+      archive: { async eraseOperatorArchive() { return undefined as never; } },
+      announceInaccessible: async (operatorId) => {
+        // Read in a separate connection: it sees the account as it is committed, so the announcement is after the commit.
+        const row = await db.query.operators.findFirst({ where: eq(operators.id, operatorId) });
+        seen.push({ operatorId, statusThen: row?.status });
+        throw new Error('the channel is unreachable');
+      },
+    });
+    const result = await erasure.requestErasure(id);
+    expect(seen).toEqual([{ operatorId: id, statusThen: 'deleted' }]);
+    expect(result.status).toBe('completed');
+  });
+
   it('rejects a stale worker claim without touching the archive', async () => {
     const id = `op_erasure_stale_${suffix}`;
     cleanupIds.add(id);

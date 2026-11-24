@@ -6,7 +6,7 @@ import type {
 } from '@stack/vault';
 
 /** Map audit actions to notification severity levels. */
-export function getEventSeverity(action: string): 'info' | 'warning' | 'critical' {
+function getEventSeverity(action: string): 'info' | 'warning' | 'critical' {
   const CRITICAL = new Set([
     'passport.revoke_agent',
     'passport.revoke_all',

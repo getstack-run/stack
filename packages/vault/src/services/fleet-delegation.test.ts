@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ForbiddenError } from '@stack/shared';
+import { ForbiddenError, NotFoundError } from '@stack/shared';
 import { FleetService } from './fleet-service.js';
 import { FleetAdmissionService } from './fleet-admission-service.js';
 import type { PassportJWTPayload } from './passport-service.js';
@@ -13,6 +13,8 @@ function fleetService(options: { member: boolean; root: boolean; owned: boolean 
   const repo = {
     rootForAgent: vi.fn(async () => (options.root ? { id: 'root' } : null)),
     membership: vi.fn(async () => (options.member ? { id: 'fmb_one' } : null)),
+    // The one statement the check reads the three facts with.
+    externalStanding: vi.fn(async () => ({ owned: options.owned, isRoot: options.root, isMember: options.member })),
     db: { select: () => ({ from: () => ({ where: async (): Promise<Row[]> => (options.owned ? [{ id: 'agt_child' }] : []) }) }) },
   };
   return new FleetService({ repo, mission: {}, passport: {}, redis: {}, entitlements: {} } as never);
@@ -32,8 +34,8 @@ describe('delegating to a fleet member', () => {
   });
 
   it('never reaches an agent of another account', async () => {
-    await expect(fleetService({ member: true, root: false, owned: false }).assertUnboundIssue('op_one', 'agt_child', { delegated: true })).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(fleetService({ member: false, root: false, owned: false }).assertUnboundIssue('op_one', 'agt_child', { delegated: true })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(fleetService({ member: true, root: false, owned: false }).assertUnboundIssue('op_one', 'agt_child', { delegated: true })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(fleetService({ member: false, root: false, owned: false }).assertUnboundIssue('op_one', 'agt_child', { delegated: true })).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("never gives a fleet's internal root a delegated Passport", async () => {

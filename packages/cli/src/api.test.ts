@@ -112,6 +112,24 @@ describe('api() 403 handling', () => {
     }
   });
 
+  it("says an agent's Passport cannot do an owner-only action, and gives no sign-in or scope advice", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ error: { code: 'FORBIDDEN', message: 'this action requires a non-agent principal' } }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+    const { api } = await import('./api.js');
+    await expect(api('POST', '/v1/missions', { body: {} })).rejects.toThrow('__exit__:1');
+    const out = stderrChunks.join('');
+    expect(out).toContain("an agent's Passport cannot do this; the account owner must");
+    expect(out).not.toContain('read-only');
+    expect(out).not.toContain('auth login');
+  });
+
   it('does NOT print the read-only hint on a non-403 error', async () => {
     vi.stubGlobal(
       'fetch',

@@ -96,6 +96,24 @@ class AsyncAgentService:
         data = await self._client.get("/v1/agents")
         return [_to_agent(a) for a in data]
 
+    async def list_page(
+        self, *, limit: int | None = None, after: str | None = None, view: str | None = None
+    ) -> dict[str, Any]:
+        """One page of the account's agents, sorted by name: ``{"agents": [...], "next_cursor": ...}``.
+
+        ``view`` is ``"summary"`` (the default: ``id``, ``name``, ``status``, ``accountability_mode``,
+        ``passport_blocked`` and a short ``description``) or ``"full"`` (every record, as dicts). ``limit`` is 1 to
+        200 (50 when not given); pass ``next_cursor`` back as ``after``. ``list()`` is the whole list, unchanged.
+        """
+        params: dict[str, Any] = {}
+        if limit is not None:
+            params["limit"] = limit
+        if after is not None:
+            params["after"] = after
+        if view is not None:
+            params["view"] = view
+        return cast("dict[str, Any]", await self._client.get("/v1/agents", params=params))
+
     async def overview(self, *, limit: int | None = None, cursor: str | None = None) -> dict[str, Any]:
         """One page of every agent of the account with what the Console's Agents table shows. See the sync
         :meth:`AgentService.overview`."""
@@ -108,7 +126,7 @@ class AsyncAgentService:
 
     async def update(self, agent_id: str, **kwargs: Any) -> Agent:
         """PATCH mutable agent fields, passed through as-is — including
-        the LLM gateway toggles; see the sync
+        ``name`` and ``description`` and the LLM gateway toggles; see the sync
                :meth:`AgentService.update`."""
         return _to_agent(await self._client.patch(f"/v1/agents/{agent_id}", json=kwargs))
 

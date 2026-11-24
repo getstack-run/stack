@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Monid API — https://monid.ai/docs/api/overview. Base: api.monid.ai/v1/….
 // Auth via Authorization Bearer header (a `monid_live_` key bound to one
@@ -14,7 +15,6 @@ import { defineIntent } from './types.js';
 const slug = z.string().min(1).max(128);
 const slugList = z.union([slug, z.array(slug).min(1)]);
 type SlugList = z.infer<typeof slugList>;
-const toList = (v: SlugList): string[] => (Array.isArray(v) ? v : [v]);
 
 function bodyIn(path: string, values: SlugList): Constraint {
   const list = toList(values);

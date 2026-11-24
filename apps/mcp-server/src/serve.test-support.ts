@@ -22,7 +22,12 @@ export function initializeBody() {
 
 /** The engine's own server unless an extension is given: STACK's hosted tests pass their own. */
 export async function startServerWith(extension: McpServeExtension | null, options: Parameters<typeof createStackMcpHttpServer>[0]) {
-  const server = createStackMcpHttpServer(options, extension);
+  // The suites that are not about tool groups list every tool the rules list; the ones about groups ask for them (`toolGroups: true`).
+  // A server reads REDIS_URL when it is given no `redisUrl`, and with a Redis behind it the process hears revocations and
+  // tool-piece notices, which changes what it caches (a bearer for three seconds, an account's pieces for five minutes instead
+  // of five seconds). A test that is not about Redis runs without one whatever the environment holds (an empty string is
+  // none); a test that is passes its own `redisUrl` or its own connection.
+  const server = createStackMcpHttpServer({ toolGroups: false, redisUrl: '', ...options }, extension);
   activeServers.push(server);
   await server.listen(0, '127.0.0.1');
   const address = server.httpServer.address() as AddressInfo;
@@ -148,11 +153,12 @@ export function authContextResponse(
 export const DIRECTORY_RESOURCE = 'https://mcp.test/directory';
 export const DIRECTORY_METADATA = 'https://mcp.test/.well-known/oauth-protected-resource/directory';
 
-export function boundAuthContextResponse(oauthResource?: string) {
+export function boundAuthContextResponse(oauthResource?: string, oauthClientId?: string) {
   return new Response(JSON.stringify({
     principal: { type: 'operator', id: 'op_test' },
     is_platform_staff: false,
     ...(oauthResource ? { oauth_resource: oauthResource } : {}),
+    ...(oauthClientId ? { oauth_client_id: oauthClientId } : {}),
   }), { status: 200 });
 }
 

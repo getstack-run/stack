@@ -14,8 +14,12 @@ export interface StoredCredentials {
   scope: string;
 }
 
+// One import, shared by every caller: calls that arrive together all get the same module, as the lock's contenders do.
+let osModule: Promise<typeof import('node:os')> | undefined;
+
 export async function credentialsFilePath(): Promise<string> {
-  const { homedir } = await import('node:os');
+  osModule ??= import('node:os');
+  const { homedir } = await osModule;
   const { join } = await import('node:path');
   return join(homedir(), '.stack', 'credentials.json');
 }
@@ -76,7 +80,10 @@ export async function withCredentialsLock<T>(work: () => Promise<T>): Promise<T>
       held = true;
       break;
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') break;
+      // EEXIST: another holder has it. On Windows a create that meets a lock being created or deleted at that moment fails with
+      // EPERM or EBUSY instead; that is the same contention, so it waits as well rather than going on without the lock.
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EBUSY') break;
       try {
         if (Date.now() - (await stat(lockPath)).mtimeMs > LOCK_STALE_MS) {
           await unlink(lockPath).catch(() => undefined);

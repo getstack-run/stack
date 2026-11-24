@@ -1,7 +1,7 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "globalDependencies": ["**/.env.*local"],
-  "globalPassThroughEnv": ["DATABASE_URL", "REDIS_URL", "STACK_TEST_REDIS_URL"],
+  "globalPassThroughEnv": ["DATABASE_URL", "REDIS_URL", "STACK_TEST_REDIS_URL", "VITEST_MAX_WORKERS"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

@@ -28,7 +28,7 @@ describe('the engine\'s tool exposure', () => {
   });
 
   it('refuses a module that sets the exposure of a tool it does not annotate', () => {
-    const wrong = { ...ENGINE_TOOL_MODULES[0]!, id: 'wrong-test', order: 9998, exposure: { audience: 'owner' as const, tools: { stack_nothing: { audience: 'both' as const } } } };
+    const wrong = { ...ENGINE_TOOL_MODULES[0]!, id: 'wrong-test', order: 9998, exposure: { audience: 'owner' as const, loadGroup: 'test', tools: { stack_nothing: { audience: 'both' as const } } } };
     expect(() => exposureOf([wrong])).toThrow(/does not annotate/);
   });
 
@@ -83,7 +83,8 @@ describe('the engine\'s tool exposure', () => {
     const client = await connect(createStackMcpServer('http://api.test', 'sk_test_unused', { toolSet: new ToolSetController('agent', []) }));
     const refused = await client.callTool({ name: 'stack_list_members', arguments: {} });
     expect(refused.isError).toBe(true);
-    expect(JSON.stringify(refused.content)).toMatch(/disabled/);
+    expect(JSON.stringify(refused.content)).toContain('stack_list_members is an owner tool');
+    expect(JSON.stringify(refused.content)).not.toMatch(/disabled/);
     await client.close();
   });
 
@@ -100,15 +101,20 @@ describe('the engine\'s tool exposure', () => {
     await client.close();
   });
 
-  it('never narrows or marks the directory profile, whatever tool set it is given', async () => {
+  it('narrows the directory profile like the standard one, and never marks it for load on demand', async () => {
     const plain = await connect(createStackMcpServer('http://api.test', 'sk_test_unused', { profile: 'directory' }));
     const narrowed = await connect(createStackMcpServer('http://api.test', 'sk_test_unused', { profile: 'directory', toolSet: new ToolSetController('agent', []) }));
-    const a = (await plain.listTools()).tools;
-    const b = (await narrowed.listTools()).tools;
-    expect(b).toEqual(a);
-    expect(b.some((tool) => tool._meta)).toBe(false);
+    const standard = await connect(createStackMcpServer('http://api.test', 'sk_test_unused', { toolSet: new ToolSetController('agent', []) }));
+    const all = (await plain.listTools()).tools;
+    const some = (await narrowed.listTools()).tools;
+    // The engine's fleet tools are the agent's of a piece that is off: gone from the narrowed list, and the same ones the standard profile drops.
+    expect(names(some).length).toBeLessThan(names(all).length);
+    expect(names(some)).toEqual(names((await standard.listTools()).tools).filter((name) => names(all).includes(name)));
+    for (const [a, b] of some.map((tool) => [tool, all.find((other) => other.name === tool.name)] as const)) expect(a).toEqual(b);
+    expect(some.some((tool) => tool._meta)).toBe(false);
     await plain.close();
     await narrowed.close();
+    await standard.close();
   });
 
   it('sends one list-changed notice when the pieces change a list, and none when they do not', async () => {

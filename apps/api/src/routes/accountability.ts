@@ -371,7 +371,7 @@ export function registerAccountabilityRoutes(app: FastifyInstance, services: Ser
   // A passport report reads the record: a controls feature (402 CONTROLS_REQUIRED without controls).
   app.get<{ Params: { jti: string } }>(
     '/v1/passports/:jti/report',
-    { preHandler: [auth, requireControls(services)] },
+    { preHandler: [auth, denyAgentContexts, requireControls(services)] },
     async (request) => {
       return services.accountability.getReport(request.params.jti, request.operatorId);
     },
@@ -379,7 +379,7 @@ export function registerAccountabilityRoutes(app: FastifyInstance, services: Ser
 
   // ─── Review Queue ───────────────────────────────────────────────────
 
-  app.get('/v1/passports/reviews', { preHandler: auth }, async (request) => {
+  app.get('/v1/passports/reviews', { preHandler: [auth, denyAgentContexts] }, async (request) => {
     const { status, page, limit } = ReviewQueueQuery.parse(request.query);
     return services.accountability.getReviewQueue(request.operatorId, { status, page, limit });
   });

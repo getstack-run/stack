@@ -13,16 +13,6 @@ export const TEAM_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>> = {
   stack_clear_member_sso_binding: hint.destructive('Forget single sign-on identity'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const TEAM_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  // OAuth scope withheld from directory tokens (OAUTH_DIRECTORY_SCOPES). Each
-  // scope also authorizes writes that no human approval gates, so the tools
-  // that need it stay on /mcp rather than widening the directory ceiling.
-  stack_invite_member: 'Needs team:write, withheld from directory tokens: it adds, changes and removes team members without approval.',
-  stack_update_member: 'Needs team:write, withheld from directory tokens: it adds, changes and removes team members without approval.',
-  stack_revoke_member: 'Needs team:write, withheld from directory tokens: it adds, changes and removes team members without approval.',
-  stack_clear_member_sso_binding: 'Needs team:write, withheld from directory tokens: it changes who a member of the team is bound to at the identity provider.',
-};
 
 /** Team member invitation and management. */
 export function registerTeamTools(server: ToolRegistrar, ctx: ToolContext): void {

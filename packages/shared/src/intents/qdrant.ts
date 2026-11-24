@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Qdrant — https://api.qdrant.tech. Self-hosted or Cloud; host varies
 // per deployment. Intents gate on method + pathname and, where relevant,
@@ -11,7 +12,6 @@ const collectionList = z.union([
   z.array(z.string().min(1).max(128)).min(1),
 ]);
 type CollectionList = z.infer<typeof collectionList>;
-const toList = (v: CollectionList): string[] => (Array.isArray(v) ? v : [v]);
 
 function collectionRegex(collection: CollectionList, suffix: string): Constraint {
   const list = toList(collection);

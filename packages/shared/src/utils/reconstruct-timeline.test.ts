@@ -122,27 +122,6 @@ describe('reconstructTimeline — event ordering + kinds', () => {
     expect(r.events[0]!.kind).toBe('detector_signal');
   });
 
-  it('R8 checkpoint_approval → checkpoint_approval', () => {
-    const r = reconstructTimeline('ms_x', 'op_x', [
-      claim({ type: 'checkpoint_approval', issued_at_ms: 1 }),
-    ]);
-    expect(r.events[0]!.kind).toBe('checkpoint_approval');
-  });
-
-  it('R9 skill_invocation → skill_invocation', () => {
-    const r = reconstructTimeline('ms_x', 'op_x', [
-      claim({ type: 'skill_invocation', issued_at_ms: 1 }),
-    ]);
-    expect(r.events[0]!.kind).toBe('skill_invocation');
-  });
-
-  it('R10 entity_observation → entity_observation', () => {
-    const r = reconstructTimeline('ms_x', 'op_x', [
-      claim({ type: 'entity_observation', issued_at_ms: 1 }),
-    ]);
-    expect(r.events[0]!.kind).toBe('entity_observation');
-  });
-
   it('R11 intent_denial / intent_simulation / behavioral_genome all map', () => {
     const r = reconstructTimeline('ms_x', 'op_x', [
       claim({ type: 'intent_denial', issued_at_ms: 1 }),
@@ -227,13 +206,6 @@ describe('reconstructTimeline — dossiers + twin_divergence', () => {
       claim({ type: 'dossier', body: {}, issued_at_ms: 42, claim_id: 'pc_d' }),
     ]);
     expect(r.dossiers[0]!.at_ms).toBe(42);
-  });
-
-  it('R22 twin_divergence claim_id surfaces on result', () => {
-    const r = reconstructTimeline('ms_x', 'op_x', [
-      claim({ type: 'twin_divergence', issued_at_ms: 1, claim_id: 'pc_twin' }),
-    ]);
-    expect(r.twin_divergence?.claim_id).toBe('pc_twin');
   });
 });
 

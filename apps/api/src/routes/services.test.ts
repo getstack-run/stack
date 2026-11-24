@@ -79,7 +79,8 @@ async function makeApp(options?: {
     getServiceConfigurations: vi.fn(async () => []),
     disableService: vi.fn(async () => ({})),
     getGrantsByConnection: vi.fn(async () => []),
-    disconnect: vi.fn(async () => ({ ...connection, status: 'revoked' })),
+    disconnect: vi.fn(async () => ({ ...connection, status: 'revoked', agents_losing_access: [{ agent_id: 'agt_site', agent_name: 'Site agent' }] })),
+    replaceCredential: vi.fn(async () => ({ ...connection, credential_version: 2 })),
     grantAccessWidens: vi.fn(async () => options?.dataFlowWidens ?? false),
     grantAgentAccess: vi.fn(async () => ({})),
     revokeAgentAccess: vi.fn(async () => undefined),
@@ -102,6 +103,7 @@ async function makeApp(options?: {
       stackAppScopes: vi.fn((provider: string, scopes: string[]) => (provider.startsWith('google_') ? scopes.slice(0, 1) : null)),
     },
     connectionVerifier: {
+      checkCandidate: vi.fn(async () => ({ status: 'healthy', checked_at: '2026-08-16T10:00:00.000Z' })),
       verify: vi.fn(async () => ({
         status: 'unhealthy',
         message: 'Access denied or insufficient permission (403)',
@@ -585,21 +587,44 @@ describe('service connection route safety', () => {
     }));
   });
 
-  it('requires approval only when credential destinations expand', async () => {
-    const { app, serviceConnection, governanceApprovals } = await makeApp({ hostsWiden: true });
-    const response = await app.inject({
-      method: 'POST',
-      url: `/v1/services/${connection.id}/allowed-hosts`,
-      payload: { allowed_hosts: ['api.additional.invalid'] },
+  it('tells who loses access when a connection is disconnected, ends their passports and writes the audit row in the disconnect transaction', async () => {
+    const { app, serviceConnection, audit } = await makeApp();
+    const response = await app.inject({ method: 'DELETE', url: `/v1/services/${connection.id}/disconnect` });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().agents_losing_access).toEqual([{ agent_id: 'agt_site', agent_name: 'Site agent' }]);
+    const inTransaction = (serviceConnection.disconnect.mock.calls[0] as unknown as unknown[])[3] as (tx: unknown) => Promise<void>;
+    expect(audit.write).not.toHaveBeenCalled();
+    const tx = { tx: true };
+    await inTransaction(tx);
+    expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'service.disconnect' }), tx);
+  });
+
+  describe('replacing the key of a connection', () => {
+    const url = `/v1/services/${connection.id}/replace-credential`;
+
+    it('stores the checked key with the audit row in the same transaction and answers the connection without a secret', async () => {
+      const { app, serviceConnection, audit } = await makeApp();
+      const response = await app.inject({ method: 'POST', url, payload: { credential: { api_key: 'sk-new-secret' } } });
+      expect(response.statusCode).toBe(200);
+      expectSafeConnection(response.json());
+      expect(JSON.stringify(response.json())).not.toContain('sk-new-secret');
+      const call = serviceConnection.replaceCredential.mock.calls[0]! as unknown as [string, string, unknown, { inTransaction: (tx: unknown) => Promise<void> }];
+      expect([call[0], call[1], call[2]]).toEqual(['op_owner', connection.id, { api_key: 'sk-new-secret' }]);
+      const tx = { tx: true };
+      await call[3].inTransaction(tx);
+      expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'service.connection.replace_credential' }), tx);
+      expect(JSON.stringify(audit.write.mock.calls)).not.toContain('sk-new-secret');
     });
-    expect(response.statusCode).toBe(403);
-    expect(serviceConnection.setAllowedHosts).not.toHaveBeenCalled();
-    expect(governanceApprovals.requireApproval).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'service_allowed_hosts_expand',
-      payload: {
-        connection_id: connection.id,
-        allowed_hosts: ['api.additional.invalid'],
-      },
-    }));
+
+    it('is the owner\'s or an admin\'s, and takes nothing but the credential', async () => {
+      const { app, serviceConnection } = await makeApp();
+      const member = await app.inject({ method: 'POST', url, headers: { 'x-test-member-id': 'mem_a', 'x-test-member-role': 'standard' }, payload: { credential: { api_key: 'k' } } });
+      expect(member.statusCode).toBe(403);
+      const extra = await app.inject({ method: 'POST', url, payload: { credential: { api_key: 'k' }, member_id: 'mem_x' } });
+      expect(extra.statusCode).toBe(400);
+      const empty = await app.inject({ method: 'POST', url, payload: { credential: {} } });
+      expect(empty.statusCode).toBe(400);
+      expect(serviceConnection.replaceCredential).not.toHaveBeenCalled();
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { eqOrIn, toList } from './support/constraint-helpers.js';
 
 // Jira Cloud REST API v3 — https://developer.atlassian.com/cloud/jira/platform/rest/v3/.
 // Calls go through the instance URL, then /rest/api/3/…. Intents gate on
@@ -10,15 +10,6 @@ const keyList = z.union([
   z.string().min(1).max(64),
   z.array(z.string().min(1).max(64)).min(1),
 ]);
-type KeyList = z.infer<typeof keyList>;
-const toList = (v: KeyList): string[] => (Array.isArray(v) ? v : [v]);
-
-function eqOrIn(path: string, keys: KeyList): Constraint {
-  const list = toList(keys);
-  return list.length === 1
-    ? { path, op: 'eq', value: list[0]! }
-    : { path, op: 'in', value: list };
-}
 
 export const jiraIntents = [
   defineIntent({

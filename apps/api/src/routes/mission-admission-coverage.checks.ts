@@ -171,7 +171,7 @@ function sourceFiles(dir: string): string[] {
  * Lenient `resolveMissionRef` calls under `roots` (from the repository root) that are not in `attributionOnly`, and the
  * allowlisted files that no longer make one.
  */
-export function lenientMissionRefProblems(
+function lenientMissionRefProblems(
   roots: readonly string[],
   attributionOnly: Record<string, string>,
 ): { lenient: string[]; stale: string[] } {

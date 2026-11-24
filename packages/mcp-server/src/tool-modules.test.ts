@@ -35,7 +35,7 @@ describe('the engine\'s tool modules', () => {
   });
 
   it('refuse a tool that no module annotates', () => {
-    const bare = { ...ENGINE_TOOL_MODULES[0]!, id: 'bare-test', order: 9999, annotations: {}, exposure: { audience: 'owner' as const } };
+    const bare = { ...ENGINE_TOOL_MODULES[0]!, id: 'bare-test', order: 9999, annotations: {}, exposure: { audience: 'owner' as const, loadGroup: 'test' } };
     expect(() => createStackMcpServer('http://api.test', 'sk_test_unused', { modules: [bare] })).toThrow(/has no annotation entry/);
   });
 });

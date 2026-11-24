@@ -7,8 +7,8 @@ from typing import Any, cast
 
 from .._authority_request import authority_request_headers
 from ..client import AsyncHttpClient
-from ..skills import _to_invocation, _to_request, _to_skill
-from ..types import Skill, SkillInvocation, SkillRequest
+from ..skills import _to_board_item, _to_invocation, _to_request, _to_skill
+from ..types import Skill, SkillInvocation, SkillRequest, SkillRequestBoardItem
 
 
 class AsyncSkillService:
@@ -165,7 +165,7 @@ class AsyncSkillService:
         status: str | None = None,
         limit: int | None = None,
         offset: int | None = None,
-    ) -> list[SkillRequest]:
+    ) -> list[SkillRequestBoardItem]:
         params: dict[str, str] = {}
         if status:
             params["status"] = status
@@ -174,7 +174,7 @@ class AsyncSkillService:
         if offset is not None:
             params["offset"] = str(offset)
         data = await self._client.get("/v1/skill-requests", params=params)
-        return [_to_request(r) for r in data]
+        return [_to_board_item(r) for r in data]
 
     async def get_request(self, request_id: str) -> SkillRequest:
         return _to_request(await self._client.get(f"/v1/skill-requests/{request_id}"))

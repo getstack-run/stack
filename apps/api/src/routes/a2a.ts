@@ -141,7 +141,7 @@ export const A2A_CARD_DESCRIPTION =
   'A2A endpoint for agent-to-agent messaging routed through STACK\'s schema-validated, encrypted drop-off layer.';
 
 /** The card's description: the engine's sentence, behind the deployment's own line when it has one. */
-export function a2aCardDescription(tagline?: string): string {
+function a2aCardDescription(tagline?: string): string {
   return tagline ? `${tagline} ${A2A_CARD_DESCRIPTION}` : A2A_CARD_DESCRIPTION;
 }
 
@@ -835,5 +835,4 @@ async function handleTasksCancel(
 }
 
 // Re-export so future server.ts can wire silently.
-export const A2A_PROTOCOL_VERSION_EXPORTED = A2A_PROTOCOL_VERSION;
 import { safeErrorSummary } from '@stack/shared';

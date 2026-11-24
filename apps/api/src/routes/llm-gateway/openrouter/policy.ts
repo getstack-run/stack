@@ -11,9 +11,9 @@ import type { Services } from '../../../config/services.js';
 import type { OpenRouterCall } from './request.js';
 
 /** The class of an endpoint in the table; a path the table does not list is `unlisted`. */
-export type CallKind = 'inference' | 'discovery' | 'job' | 'account' | 'unlisted';
+type CallKind = 'inference' | 'discovery' | 'job' | 'account' | 'unlisted';
 
-export function kindOf(call: OpenRouterCall): CallKind {
+function kindOf(call: OpenRouterCall): CallKind {
   return call.match?.endpoint.kind ?? 'unlisted';
 }
 

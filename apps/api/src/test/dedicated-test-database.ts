@@ -1,6 +1,7 @@
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const STACK_CI_DATABASE = /^\/stack_ci(?:_[a-zA-Z0-9_-]+)?$/;
-// The throwaway container on 55433 hosts one database per parallel run: `stack`, or
+// The throwaway container on 55433, and the throwaway server the full test run starts on this machine on 55434 (`--local-postgres`),
+// host one database per parallel run: `stack`, or
 // `stack_` and 1 to 32 lowercase letters, digits or underscores.
 const STACK_THROWAWAY_DATABASE = /^\/stack(?:_[a-z0-9_]{1,32})?$/;
 
@@ -27,6 +28,6 @@ export function isDedicatedStackTestDatabase(
   return (
     (parsed.port === '5433' && STACK_CI_DATABASE.test(parsed.pathname)) ||
     (parsed.port === '5497' && parsed.pathname === '/stack_security_resume') ||
-    (parsed.port === '55433' && STACK_THROWAWAY_DATABASE.test(parsed.pathname))
+    (['55433', '55434'].includes(parsed.port) && STACK_THROWAWAY_DATABASE.test(parsed.pathname))
   );
 }

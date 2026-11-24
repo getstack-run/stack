@@ -6,6 +6,13 @@ import { connectRedis, createRedis } from './infra.js';
 // These tests open real sockets, so each carries its own timeout instead of the 5 s unit default.
 const SOCKET_TEST_TIMEOUT_MS = 20_000;
 
+// ioredis emits the error event of a command that timed out a few milliseconds after it rejects that command, so the one
+// throttled "[redis] connection error" line of a client that gave up is written after the code that awaited it has returned.
+// A test that spies on console.warn waits for that line before it restores the spy; otherwise the line reaches the spy of
+// whichever test of the file runs next (Bun runs a file's tests in random order, vitest in file order).
+const lastConnectionErrorLine = (warn: { mock: { calls: unknown[][] } }) =>
+  vi.waitFor(() => expect(warn.mock.calls.flat().join(' ')).toContain('[redis] connection error'), { timeout: 2_000, interval: 5 });
+
 describe('createRedis during an outage', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -90,6 +97,7 @@ describe('connectRedis, the boot\'s wait before the subscribers open', () => {
       const outcome = await connectRedis(silent.url, { maxAttempts: 2, sleep: async (ms) => { sleeps.push(ms); } }).catch((err: unknown) => err);
       expect((outcome as Error).message).toContain('not reachable after 2 attempts');
       expect(sleeps).toEqual([1_000]);
+      await lastConnectionErrorLine(warn);
     } finally {
       warn.mockRestore();
       error.mockRestore();

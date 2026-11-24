@@ -113,30 +113,7 @@ export async function retrieveCredential(
     throw new ForbiddenError('You do not have access to this service connection');
   }
 
-  const decryptedRaw = await ctx.decryptCredential(
-    conn.operator_id,
-    conn.id,
-    conn.credential_encrypted,
-    conn.provider,
-  );
-  // Apply OAuth lifecycle (refresh-token rotation, client_credentials
-  // grant) before handing the credential to the proxy / caller. No-op
-  // for non-OAuth credentials.
-  const lifecycle = await applyTokenLifecycle(ctx, decryptedRaw, {
-    id: conn.id,
-    operator_id: conn.operator_id,
-    provider: conn.provider,
-    service_id: conn.service_id,
-    credential_version: conn.credential_version,
-    oauth_managed: conn.oauth_managed,
-    scopes: conn.scopes,
-  });
-
-  return {
-    provider: conn.provider,
-    connection_id: conn.id,
-    ...credentialPayload(decodeStoredCredential(lifecycle.credential)),
-  };
+  return releaseCredential(ctx, conn);
 }
 
 /**
@@ -270,6 +247,18 @@ export async function currentCredential(
   return lifecycle.credential;
 }
 
+/**
+ * What a caller is handed for a connection: its credential decrypted, with the OAuth lifecycle applied (refresh-token rotation,
+ * client_credentials grant; a no-op for a credential that is not OAuth), as a single `credential` or a set of `credentials`.
+ */
+async function releaseCredential(ctx: ServiceConnectionContext, conn: Parameters<typeof currentCredential>[1]) {
+  return {
+    provider: conn.provider,
+    connection_id: conn.id,
+    ...credentialPayload(decodeStoredCredential(await currentCredential(ctx, conn))),
+  };
+}
+
 /** Retrieve and decrypt a credential by connection ID. */
 export async function retrieveCredentialByConnectionId(
   ctx: ServiceConnectionContext,
@@ -286,25 +275,5 @@ export async function retrieveCredentialByConnectionId(
     throw new ForbiddenError('You do not have access to this service connection');
   }
 
-  const decryptedRaw = await ctx.decryptCredential(
-    conn.operator_id,
-    conn.id,
-    conn.credential_encrypted,
-    conn.provider,
-  );
-  const lifecycle = await applyTokenLifecycle(ctx, decryptedRaw, {
-    id: conn.id,
-    operator_id: conn.operator_id,
-    provider: conn.provider,
-    service_id: conn.service_id,
-    credential_version: conn.credential_version,
-    oauth_managed: conn.oauth_managed,
-    scopes: conn.scopes,
-  });
-
-  return {
-    provider: conn.provider,
-    connection_id: conn.id,
-    ...credentialPayload(decodeStoredCredential(lifecycle.credential)),
-  };
+  return releaseCredential(ctx, conn);
 }

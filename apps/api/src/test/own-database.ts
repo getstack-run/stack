@@ -19,7 +19,9 @@ import { isDedicatedStackTestDatabase } from './dedicated-test-database.js';
  * dedicated test database (`isDedicatedStackTestDatabase`); the new name passes the same check, so everything
  * that refuses a database that is not a test one accepts it. The schema is the migration chain of the tree the
  * test runs in (`packages/shared/drizzle`: the full chain in the private repository, the engine chain in the
- * public one), applied with the real migrator.
+ * public one), applied with the real migrator. Under the full test run the migrated template that every worker's database is
+ * cloned from is named in `STACK_TEST_DB_TEMPLATE`: the new database is a file copy of it (milliseconds), not a second run of the
+ * migrator (seconds) over the same chain.
  */
 
 const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../../packages/shared/drizzle', import.meta.url));
@@ -62,13 +64,17 @@ export async function createOwnDatabase(sharedUrl: string | undefined, label: st
   };
   const drop = () => withAdmin((admin) => admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).then(() => undefined));
 
-  await withAdmin((admin) => admin.unsafe(`CREATE DATABASE "${name}"`));
+  const template = process.env['STACK_TEST_DB_TEMPLATE'];
+  if (template !== undefined && !/^stack_[a-z0-9_]{1,80}$/.test(template)) throw new Error('STACK_TEST_DB_TEMPLATE is not a name the test-database guard accepts');
+  await withAdmin((admin) => admin.unsafe(template ? `CREATE DATABASE "${name}" TEMPLATE "${template}"` : `CREATE DATABASE "${name}"`));
   try {
-    const sql = postgres(url, { max: 1, onnotice: () => {} });
-    try {
-      await migrate(drizzle(sql), { migrationsFolder: MIGRATIONS_FOLDER });
-    } finally {
-      await sql.end({ timeout: 5 });
+    if (!template) {
+      const sql = postgres(url, { max: 1, onnotice: () => {} });
+      try {
+        await migrate(drizzle(sql), { migrationsFolder: MIGRATIONS_FOLDER });
+      } finally {
+        await sql.end({ timeout: 5 });
+      }
     }
   } catch (error) {
     await drop();

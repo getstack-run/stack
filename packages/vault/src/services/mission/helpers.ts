@@ -128,12 +128,6 @@ export function assertScopeIsSubset(
   // constraint pair.
 }
 
-export function clamp(n: number, lo: number, hi: number): number {
-  if (n < lo) return lo;
-  if (n > hi) return hi;
-  return n;
-}
-
 export function isOperatorCleanReason(reason: MissionRevokeReason): boolean {
   return reason === 'operator_initiated_clean';
 }

@@ -48,15 +48,8 @@ export interface L3Classifier {
   ): Promise<L3ClassificationResult | null>;
 }
 
-/** No third layer: the pattern layers decide alone. */
-export const NO_L3_CLASSIFIER: L3Classifier = {
-  async classify() {
-    return null;
-  },
-};
-
 /** Whose scan this is, for a classifier that bills or reuses verdicts per operator. */
-export interface L3ScanContext {
+interface L3ScanContext {
   operatorId?: string;
   agentId?: string | null;
   passportJti?: string | null;
@@ -166,13 +159,13 @@ export function l3VerdictCacheKey(scope: string, identity: string, sampledConten
 }
 
 /** Serialise a verdict for the cache. Degraded results are never cached. */
-export function encodeCachedVerdict(result: L3ClassificationResult): string | null {
+function encodeCachedVerdict(result: L3ClassificationResult): string | null {
   if (result.degraded || result.cached) return null;
   return JSON.stringify({ v: result.verdict, c: result.confidence });
 }
 
 /** Parse a cached verdict, refusing anything that is not exactly the shape we write. */
-export function decodeCachedVerdict(raw: string | null, model: string, startedAt: number): L3ClassificationResult | null {
+function decodeCachedVerdict(raw: string | null, model: string, startedAt: number): L3ClassificationResult | null {
   if (!raw) return null;
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { return null; }

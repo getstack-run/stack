@@ -2,6 +2,7 @@
 // function, an adapter) and returns a report; `formatReport` prints one.
 
 export { formatReport, runChecks } from './harness.mjs';
+export { setRateLimitWait } from './identity-support.mjs';
 export { runDecisionServerSuite, buildDecisionRequest, readAnswer, ACTION_TARGETS } from './decision-server.mjs';
 export { runEventsReceiverSuite, makeBatch, makeEvents } from './events-receiver.mjs';
 export { runPassportVerifierSuite, commandVerifier, keyFromSeed, signJwt } from './passport-verifier.mjs';
@@ -24,7 +25,7 @@ export { runX402Suite, paymentFor, readRequirements } from './x402-site.mjs';
 export { runWebBotAuthSuite } from './web-bot-auth.mjs';
 export { runA2aSuite } from './a2a.mjs';
 export { runAgentIdentitySuite, judgeStatement, signStatement, statementClaims, testKey, TEST_ISSUER_KEY, TEST_RETIRED_KEY } from './agent-identity.mjs';
-export { runMcpListingSuite, isListed } from './mcp-listing.mjs';
+export { runMcpListingSuite, isListed, DIRECTORY_MONEY_TOOLS, DEFAULT_LOADER } from './mcp-listing.mjs';
 export {
   runServiceMcpSuite,
   SERVICE_MCP_ACCEPT,

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Brex API — https://developer.brex.com/. Base: platform.brexapis.com.
 // Money-moving endpoints (cards, transfers) should be scoped to known
@@ -10,7 +11,6 @@ import { defineIntent } from './types.js';
 const idFmt = z.string().min(4).max(128);
 const idList = z.union([idFmt, z.array(idFmt).min(1)]);
 type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 
 function pathIdConstraint(ids: IdList, prefix: string): Constraint {
   const list = toList(ids);

@@ -32,7 +32,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { Services } from '../config/services.js';
 import { isDedicatedStackTestDatabase } from '../test/dedicated-test-database.js';
 
-export const proxyFixtureDatabaseUrl = process.env['DATABASE_URL'];
+const proxyFixtureDatabaseUrl = process.env['DATABASE_URL'];
 
 export function isDedicatedProxyFixtureDatabase(url = proxyFixtureDatabaseUrl): url is string {
   return isDedicatedStackTestDatabase(url);

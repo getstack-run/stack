@@ -7,12 +7,18 @@ import {
   VerifyPassportInput,
   RevokeAllInput,
   ForbiddenError,
+  InvalidRequestError,
+  ListCursorError,
+  PASSPORT_LIST_MAX_LIMIT,
+  asksForPassportPage,
+  pagePassportList,
   type AuthorityReference,
 } from '@stack/shared';
 import { PassportRevokeFlagsError, type PassportRevokeOutcome } from '@stack/vault';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { auditCtx } from '../middleware/audit.js';
+import { scopeToCallerAgent } from '../middleware/agent-scope.js';
 import { meterAction, meterPassportUpkeep } from '../middleware/meter.js';
 import { requireRole } from '../middleware/require-role.js';
 
@@ -23,10 +29,15 @@ const RevokePassportBody = z.object({
   reason: z.string().nullish(),
 });
 const RevokeReasonBody = z.object({ reason: z.string().nullish() });
+// `limit`, `after` and `view` ask for a page of summaries (or full records) with a cursor, for a reader that cannot afford every
+// Passport (the MCP tool); with none of them the route answers the whole list as ever.
 const ActivePassportsQuery = z.object({
   agent_id: z.string().optional(),
   session_id: z.string().optional(),
-});
+  limit: z.coerce.number().int().min(1).max(PASSPORT_LIST_MAX_LIMIT).optional(),
+  after: z.string().min(1).max(512).optional(),
+  view: z.enum(['summary', 'full']).optional(),
+}).strict(); // an unknown name (`cursor` for `after`) is refused, not ignored, so a client cannot loop on page one
 
 /**
  * Authority-bearing Passport issuance keeps agent contexts on the safe side
@@ -201,7 +212,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
 
     // Parent revoke entry.
     await services.audit.write({
-      ctx: auditCtx(request, { passport_jti: jti }),
+      ctx: auditCtx(request, { ...(result?.agent_id ? { agent_id: result.agent_id } : {}), passport_jti: jti }),
       layer: 'vault',
       action: 'passport.revoke',
       outcome: 'success',
@@ -214,7 +225,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
     if (result?.cascaded) {
       for (const childJti of result.cascaded) {
         await services.audit.write({
-          ctx: auditCtx(request, { passport_jti: childJti }),
+          ctx: auditCtx(request, { ...(result.cascaded_agent_ids?.[childJti] ? { agent_id: result.cascaded_agent_ids[childJti] } : {}), passport_jti: childJti }),
           layer: 'vault',
           action: 'passport.revoke_cascade',
           outcome: 'success',
@@ -230,7 +241,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
     if (result?.revoked_claims) {
       for (const cl of result.revoked_claims) {
         await services.audit.write({
-          ctx: auditCtx(request, { passport_jti: jti }),
+          ctx: auditCtx(request, { ...(result.agent_id ? { agent_id: result.agent_id } : {}), passport_jti: jti }),
           layer: 'vault',
           action: 'claim.revoke',
           outcome: 'success',
@@ -291,7 +302,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
     const signed = await services.passport.refresh(request.operatorId, input.token, input.ttl_seconds);
 
     await services.audit.write({
-      ctx: auditCtx(request, { passport_jti: signed.jti }),
+      ctx: auditCtx(request, { agent_id: previous.stk.agent_id, passport_jti: signed.jti }),
       layer: 'vault',
       action: 'passport.refresh',
       outcome: 'success',
@@ -308,16 +319,26 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
   // ─── Active Passports & Bulk Revocation ──────────────────────────
 
   app.get('/v1/passports/active', { preHandler: auth }, async (request) => {
-    const { agent_id, session_id } = ActivePassportsQuery.parse(request.query);
+    const parsed = ActivePassportsQuery.parse(request.query);
+    // An agent lists its own Passports only: another agent's are not its to read.
+    const agent_id = scopeToCallerAgent(request, parsed.agent_id);
+    const { session_id } = parsed;
     const active = await services.passport.listActive(request.operatorId, { agent_id, session_id });
     const authorityRefs = await services.authority.listPassportAuthorityRefsForPassports(
       request.operatorId,
       active.map((passport) => passport.jti),
     );
-    return active.map((passport) => projectActivePassport(
+    const projected = active.map((passport) => projectActivePassport(
       passport,
       authorityRefs.get(passport.jti) ?? [],
     ));
+    if (!asksForPassportPage(parsed)) return projected;
+    try {
+      return pagePassportList(projected, parsed);
+    } catch (error) {
+      if (error instanceof ListCursorError) throw new InvalidRequestError(error.message);
+      throw error;
+    }
   });
 
 

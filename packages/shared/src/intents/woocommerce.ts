@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // WooCommerce REST API v3 — https://woocommerce.github.io/woocommerce-rest-api-docs/.
 // Base: {site}/wp-json/wc/v3/{resource}. The WordPress site is the tenant,
@@ -10,7 +11,6 @@ import { defineIntent } from './types.js';
 const hostFmt = z.string().min(3).max(128);
 const hostList = z.union([hostFmt, z.array(hostFmt).min(1)]);
 type HostList = z.infer<typeof hostList>;
-const toList = (v: HostList): string[] => (Array.isArray(v) ? v : [v]);
 
 function hostConstraint(host: HostList): Constraint {
   const list = toList(host);

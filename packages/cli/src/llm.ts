@@ -15,7 +15,8 @@
 // wrappers exist primarily for ad-hoc testing — operators in
 // production use the SDK from inside their agent code.
 
-import { stdout, stderr, exit } from 'node:process';
+import { stdout, stderr } from 'node:process';
+import { exit } from './exit.js';
 import { api, takeFlag, requireToken, API_URL, CONTROL_REF_HEADER, currentControlRef } from './api.js';
 import { invokeHint } from './auth.js';
 import { printJson, printTable, printRecord, fmt, fmtTs } from './format.js';

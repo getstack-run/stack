@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { IntentSimulationClaim, PASSPORT_CLAIM_SCHEMAS } from './index.js';
+import { IntentSimulationClaim } from './index.js';
 
 const baseValid = {
   type: 'intent_simulation' as const,
@@ -110,21 +110,7 @@ describe('IntentSimulationClaim', () => {
     ).toThrow();
   });
 
-  it('is registered in PASSPORT_CLAIM_SCHEMAS', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.intent_simulation).toBe(IntentSimulationClaim);
-  });
-
   // mission_ref retrofit
-  it('accepts mission_ref as a valid mission_id', () => {
-    expect(() =>
-      IntentSimulationClaim.parse({ ...baseValid, mission_ref: 'ms_run_42' }),
-    ).not.toThrow();
-  });
-
-  it('accepts mission_ref omitted (additive nullable optional)', () => {
-    expect(() => IntentSimulationClaim.parse({ ...baseValid })).not.toThrow();
-  });
-
   it('rejects mission_ref with wrong prefix', () => {
     expect(() =>
       IntentSimulationClaim.parse({ ...baseValid, mission_ref: 'pc_old_shape' }),

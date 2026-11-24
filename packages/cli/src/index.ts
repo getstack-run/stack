@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 
+import { endRunsGracefully, isCliExit } from './exit.js';
+import { subcommandsText, unknownCommandText, unknownOptionText } from './cli-input.js';
 import { argv, env, stdout, stderr } from 'node:process';
 import { cmdLogin, cmdLogout, cmdStatus, getAccessToken, invokeHint } from './auth.js';
 import { renderHelp } from './help.js';
+import { metaOutput } from './meta.js';
 import { takeControlRefFlag } from './api.js';
 import { cmdAgent } from './agent.js';
 import { cmdPassport } from './passports.js';
@@ -381,9 +384,27 @@ function printHelp(): void {
 }
 
 async function main(): Promise<void> {
+  endRunsGracefully();
   // The one global flag that changes what a command sends: the retry of an action the owner approved.
   takeControlRefFlag(argv);
   const command = argv[2];
+
+  // --version and --help answer before any command runs: no sign-in, no input check.
+  const meta = metaOutput(argv.slice(2), C, API_URL);
+  if (meta !== null) {
+    stdout.write(meta);
+    return;
+  }
+
+  if (command !== undefined) {
+    // What the line itself gets wrong is said before anything runs: no sign-in, no network, not the whole help.
+    const refusal = unknownCommandText(command) ?? unknownOptionText(argv.slice(2)) ?? (argv.length === 3 ? subcommandsText(command) : null);
+    if (refusal !== null) {
+      stderr.write(refusal);
+      process.exitCode = 2;
+      return;
+    }
+  }
 
   if (command === 'setup') {
     await cmdSetup(argv.slice(3));
@@ -666,10 +687,13 @@ async function main(): Promise<void> {
   }
 
   printHelp();
-  process.exit(command ? 1 : 0);
 }
 
+// The process ends by itself once main returns (a code a command set is in `process.exitCode`): `process.exit` while a
+// connection is still closing crashes Node 24 on Windows after the error was printed.
 main().catch((err) => {
-  stderr.write(`${C.red}error:${C.reset} ${(err as Error).message}\n`);
-  process.exit(1);
+  if (isCliExit(err)) return;
+  stderr.write(`${C.red}error:${C.reset} ${(err as Error).message}
+`);
+  process.exitCode = 1;
 });

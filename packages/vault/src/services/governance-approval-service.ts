@@ -282,23 +282,8 @@ export class GovernanceApprovalService {
     }
   }
 
-  /**
-   * Consume an approval for execution. Every check fails closed; the
-   * CAS consume means a replayed id dies even in a race.
-   */
-  async consume(input: {
-    approvalId: string;
-    operatorId: string;
-    action: GovernanceAction;
-    resourceId: string;
-    payload: unknown;
-    /** Who is retrying: the member, or null for an operator key. Absent: the requester is not checked. */
-    memberId?: string | null;
-  }): Promise<void> {
-    const row = await this.deps.repo.findByIdForOperator(input.approvalId, input.operatorId);
-    if (!row) throw new NotFoundError('governance approval', input.approvalId);
-    assertSameRequester(row, input.memberId);
-
+  /** Refuses an approval that is not in the approved state, with the reason: pending (or expired before it was decided), rejected, expired, or something else. */
+  private async assertApprovedStatus(row: GovernanceApprovalRow): Promise<void> {
     if (row.status === 'pending') {
       if (row.expires_at.getTime() < Date.now()) {
         await this.deps.repo.expire(row.id).catch(() => undefined);
@@ -316,6 +301,26 @@ export class GovernanceApprovalService {
     if (row.status !== 'approved') {
       throw new ForbiddenError(`governance approval is ${row.status} — request a new one`);
     }
+  }
+
+  /**
+   * Consume an approval for execution. Every check fails closed; the
+   * CAS consume means a replayed id dies even in a race.
+   */
+  async consume(input: {
+    approvalId: string;
+    operatorId: string;
+    action: GovernanceAction;
+    resourceId: string;
+    payload: unknown;
+    /** Who is retrying: the member, or null for an operator key. Absent: the requester is not checked. */
+    memberId?: string | null;
+  }): Promise<void> {
+    const row = await this.deps.repo.findByIdForOperator(input.approvalId, input.operatorId);
+    if (!row) throw new NotFoundError('governance approval', input.approvalId);
+    assertSameRequester(row, input.memberId);
+
+    await this.assertApprovedStatus(row);
     if (row.action !== input.action || row.resource_id !== input.resourceId) {
       throw new ForbiddenError('governance approval does not match this action');
     }
@@ -379,23 +384,7 @@ export class GovernanceApprovalService {
       if (constantTimeDigestEqual(row.consumed_idempotency_key_hash, idempotencyKeyHash)) return;
       throw new ForbiddenError('governance approval already used for another authority operation');
     }
-    if (row.status === 'pending') {
-      if (row.expires_at.getTime() < Date.now()) {
-        await this.deps.repo.expire(row.id).catch(() => undefined);
-        throw new GovernanceApprovalStateError(row.id, 'expired', 'governance approval expired before it was decided');
-      }
-      throw new GovernanceApprovalStateError(
-        row.id,
-        'pending',
-        'governance approval is still pending — a human must approve it in the dashboard first',
-      );
-    }
-    if (row.status === 'rejected' || row.status === 'expired') {
-      throw new GovernanceApprovalStateError(row.id, row.status, `governance approval is ${row.status}: request a new one`);
-    }
-    if (row.status !== 'approved') {
-      throw new ForbiddenError(`governance approval is ${row.status} — request a new one`);
-    }
+    await this.assertApprovedStatus(row);
     const now = new Date();
     if (row.expires_at.getTime() < now.getTime()) {
       throw new GovernanceApprovalStateError(row.id, 'expired', 'governance approval expired');

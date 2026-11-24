@@ -1,12 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { denyAgentContexts } from '../middleware/require-platform.js';
-import { ConnectServiceInput, ConnectCustomServiceInput, ConnectionName, ForbiddenError, GrantAgentAccessInput, CREDENTIAL_TEMPLATES, PER_TENANT_HOST_PROVIDERS, oneLine, quotedText, serviceMcpEndpoint, type OperatorTier } from '@stack/shared';
+import { ConnectServiceInput, ConnectCustomServiceInput, ConnectionName, ForbiddenError, GrantAgentAccessInput, CREDENTIAL_TEMPLATES, PER_TENANT_HOST_PROVIDERS, InvalidRequestError, ListCursorError, SERVICE_LIST_MAX_LIMIT, asksForServicePage, pageServiceList, oneLine, quotedText, serviceMcpEndpoint, type OperatorTier } from '@stack/shared';
 import { z } from 'zod';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { auditCtx } from '../middleware/audit.js';
+import { assertCallerAgentOwns } from '../middleware/agent-scope.js';
 import { requireRole } from '../middleware/require-role.js';
 import { enforceGovernanceStepUp } from '../middleware/governance-stepup.js';
+import { replaceConnectionKey } from '../lib/replace-connection-key.js';
 import { grantControlPolicyNotice } from '../lib/control-policy/grant-notice.js';
 import { applyGrantListing, grantApproval, grantServiceName, planGrantListing } from '../lib/control-policy/grant-listing.js';
 
@@ -49,6 +51,12 @@ const MemberIdBody = z.object({ member_id: z.unknown().optional() });
 
 // The new name goes through the same schema as a name given at connect time; the service re-checks it.
 const RenameConnectionBody = z.object({ connection_name: ConnectionName }).strict();
+
+// The new credential: field names and values as a connect takes them (a key service has one field, `api_key`).
+const ReplaceCredentialBody = z.object({
+  credential: z.record(z.string().min(1).max(100), z.string().min(1).max(8_192))
+    .refine((value) => Object.keys(value).length > 0 && Object.keys(value).length <= 20, 'credential must have 1-20 fields'),
+}).strict();
 
 const ProxyToggleBody = z.object({ proxy_enabled: z.boolean() });
 
@@ -125,14 +133,30 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
     };
   });
 
-  app.get('/v1/services', { preHandler: auth }, async () => {
+  // With no query this answers the whole catalogue as ever (the Console and the SDKs read it). `limit`, `after`, `view` or `q`
+  // ask for a page of summaries (or full rows) with a cursor and a total, for a reader that cannot afford 149 whole rows.
+  const ServiceListQueryInput = z.object({
+    limit: z.coerce.number().int().min(1).max(SERVICE_LIST_MAX_LIMIT).optional(),
+    after: z.string().min(1).max(512).optional(),
+    view: z.enum(['summary', 'full']).optional(),
+    q: z.string().min(1).max(100).optional(),
+  });
+  app.get('/v1/services', { preHandler: auth }, async (request) => {
+    const query = ServiceListQueryInput.parse(request.query);
     const catalogue = await services.serviceConnection.listAvailableServices();
     // What STACK's own app will request for the service (null where it has no list): the Connect page shows it
     // beside the scopes the service offers, so a person is told what the consent screen will ask for.
-    return catalogue.map((row) => ({
+    const rows = catalogue.map((row) => ({
       ...row,
       stack_app_scopes: services.providerOAuth.stackAppScopes(row.provider, row.scopes_available),
     }));
+    if (!asksForServicePage(query)) return rows;
+    try {
+      return pageServiceList(rows, query);
+    } catch (error) {
+      if (error instanceof ListCursorError) throw new InvalidRequestError(error.message);
+      throw error;
+    }
   });
 
   app.get('/v1/services/connected', { preHandler: auth }, async (request) => {
@@ -140,6 +164,14 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
       request.operatorId,
       request.allowedConnections,
     );
+    // An agent sees only the connections it holds a grant on, never the rest of the owner's (decision 1).
+    if (request.agentId) {
+      const held = new Set(
+        (await services.serviceConnection.getAgentPermissions(request.agentId, request.operatorId, request.allowedConnections))
+          .map((grant) => grant.service_connection_id),
+      );
+      return connections.filter((connection) => held.has((connection as { id: string }).id)).map(serializeConnection);
+    }
     return connections.map(serializeConnection);
   });
 
@@ -250,7 +282,7 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
     return reply.status(200).send(config);
   });
 
-  app.get('/v1/services/configurations', { preHandler: auth }, async (request) => {
+  app.get('/v1/services/configurations', { preHandler: [auth, denyAgentContexts] }, async (request) => {
     return services.serviceConnection.getServiceConfigurations(
       request.operatorId,
       request.allowedConnections,
@@ -274,34 +306,40 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
       requireRole(request, 'standard');
       const start = Date.now();
 
-      // Find which agents have grants to this connection BEFORE disconnecting
-      const affectedGrants = await services.serviceConnection.getGrantsByConnection(
-        request.params.id,
-        request.operatorId,
-        request.allowedConnections,
-      );
-      const affectedAgentIds = [...new Set(affectedGrants.map((g) => g.agent_id))];
-
+      // The grants on the connection end with it, in the same transaction as the audit row; the answer names the
+      // agents that lose access so the caller can tell the owner.
       const result = await services.serviceConnection.disconnect(
         request.params.id,
         request.operatorId,
         request.allowedConnections,
+        async (tx) => {
+          await services.audit.write({
+            ctx: auditCtx(request),
+            layer: 'vault',
+            action: 'service.disconnect',
+            outcome: 'success',
+            duration_ms: Date.now() - start,
+          }, tx);
+        },
       );
 
       // Cascade: revoke active passports for all agents that had grants to this connection
-      for (const agentId of affectedAgentIds) {
-        await services.passport.revokeAllForAgent(agentId, `Service connection ${request.params.id} disconnected`);
+      for (const agent of result.agents_losing_access) {
+        await services.passport.revokeAllForAgent(agent.agent_id, `Service connection ${request.params.id} disconnected`);
       }
 
-      await services.audit.write({
-        ctx: auditCtx(request),
-        layer: 'vault',
-        action: 'service.disconnect',
-        outcome: 'success',
-        duration_ms: Date.now() - start,
-      });
-
       return serializeConnection(result);
+    },
+  );
+
+  // Who would lose access if this connection were disconnected: the agents that hold a grant on it. The Console reads it
+  // before it asks the owner to confirm a disconnect.
+  app.get<{ Params: { id: string } }>(
+    '/v1/services/:id/agents',
+    { preHandler: [auth, denyAgentContexts] },
+    async (request) => {
+      const agents = await services.serviceConnection.agentsHoldingGrants(request.params.id, request.operatorId, request.allowedConnections);
+      return { agents };
     },
   );
 
@@ -391,6 +429,7 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
     '/v1/agents/:agentId/permissions',
     { preHandler: auth },
     async (request) => {
+      assertCallerAgentOwns(request, request.params.agentId);
       return services.serviceConnection.getAgentPermissions(
         request.params.agentId,
         request.operatorId,
@@ -418,6 +457,40 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
         action: 'service.verify',
         outcome: result.status === 'healthy' ? 'success' : 'failure',
         duration_ms: Date.now() - start,
+      });
+
+      return serializeConnection(result);
+    },
+  );
+
+  // ─── Replace the key ───────────────────────────────────────────────
+  //
+  // Puts a new key on an existing connection: the id, the name and every grant stay. The key is the credential of the
+  // owner's own provider account, entered where a key is entered (this body, over TLS; the CLI reads it from stdin; the
+  // connect page): never a tool argument. Same authority as connecting, which asks no approval, narrowed to the owner
+  // or an admin as a rename is. An agent could point its own grants at another provider account, so agent contexts are
+  // refused. The key is checked at the provider before it replaces the old one, and the audit row is written in the
+  // transaction that stores it; neither the key nor any hint of it is in the row or the answer.
+  app.post<{ Params: { id: string } }>(
+    '/v1/services/:id/replace-credential',
+    { preHandler: [auth, denyAgentContexts] },
+    async (request) => {
+      requireRole(request, 'admin');
+      services.serviceConnection.assertConnectionAccess(request.allowedConnections, request.params.id);
+      const { credential } = ReplaceCredentialBody.parse(request.body);
+      const start = Date.now();
+
+      const result = await replaceConnectionKey(services, request.operatorId, request.params.id, credential, {
+        allowedConnections: request.allowedConnections,
+        inTransaction: async (tx) => {
+          await services.audit.write({
+            ctx: auditCtx(request),
+            layer: 'vault',
+            action: 'service.connection.replace_credential',
+            outcome: 'success',
+            duration_ms: Date.now() - start,
+          }, tx);
+        },
       });
 
       return serializeConnection(result);

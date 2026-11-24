@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Wasabi — S3-compatible. Hosts: s3.wasabisys.com or regional
 // s3.{region}.wasabisys.com. Both virtual-hosted and path-style URL
@@ -10,7 +11,6 @@ import { defineIntent } from './types.js';
 const bucketName = z.string().min(3).max(63).regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, 'invalid bucket name');
 const bucketList = z.union([bucketName, z.array(bucketName).min(1)]);
 type BucketList = z.infer<typeof bucketList>;
-const toList = (v: BucketList): string[] => (Array.isArray(v) ? v : [v]);
 
 function wasabiHost(bucket: BucketList): Constraint {
   const list = toList(bucket);

@@ -28,9 +28,7 @@ describe.runIf(isDedicatedProxyFixtureDatabase())('transaction-safe proxy concur
   beforeAll(async () => { fixture = await createProxyPostgresFixture(); });
   afterAll(async () => { await fixture?.close(); });
 
-  it.each(scenarios)(
-    'elects one generic dispatch owner for 50 concurrent $mode-mode $passportKind Passport calls',
-    async ({ mode, authorityBearing, passportKind }) => {
+  for (const { mode, authorityBearing, passportKind } of scenarios) it(`elects one generic dispatch owner for 50 concurrent ${mode}-mode ${passportKind} Passport calls`, async () => {
       const operationKey = `operation_${mode}_${passportKind}_${'x'.repeat(24)}`;
       const scenario = await createProxyConcurrencyScenario(
         fixture,

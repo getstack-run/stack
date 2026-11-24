@@ -9,7 +9,7 @@
 import { z } from 'zod';
 
 /** The header the API reads the ref from (CONTROL_REF_HEADER in @stack/shared; HTTP header names are case-insensitive). */
-export const CONTROL_REF_REQUEST_HEADER = 'X-Control-Ref';
+const CONTROL_REF_REQUEST_HEADER = 'X-Control-Ref';
 
 /** The one clause appended to the description of every tool that can be held for the owner. */
 export const CONTROL_RETRY_NOTE = ' When refused CONTROL_DENIED with reason review_required, ask again with the same input and control_ref set to the ref once the owner approved.';

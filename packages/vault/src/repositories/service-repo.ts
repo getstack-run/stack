@@ -7,6 +7,7 @@ import {
   securityEvents,
   serviceConfigurations,
   agentServiceGrants,
+  proxyOperations,
   teamMembers,
   defaultHostsForProvider,
   ConflictError,
@@ -418,6 +419,54 @@ export class ServiceRepository {
       ))
       .returning();
     return row;
+  }
+
+  /**
+   * Close a connection and end every live grant on it in one transaction. A grant on a closed connection can never
+   * work again (a Passport skips a grant whose connection is not active), so it is ended with the connection and
+   * the agents that held one are returned. `inTransaction` runs in the same transaction after both writes (the audit
+   * row), so a failure of either undoes the disconnect.
+   */
+  async revokeConnectionEndingGrants(
+    id: string,
+    inTransaction?: (tx: ServiceRepositoryTransaction, endedAgentIds: string[]) => Promise<void>,
+  ) {
+    return this.db.transaction(async (tx) => {
+      const [connection] = await tx
+        .update(serviceConnections)
+        .set({ status: 'revoked' })
+        .where(eq(serviceConnections.id, id))
+        .returning();
+      const ended = await tx
+        .update(agentServiceGrants)
+        .set({ revoked_at: new Date() })
+        .where(and(eq(agentServiceGrants.service_connection_id, id), isNull(agentServiceGrants.revoked_at)))
+        .returning({ agent_id: agentServiceGrants.agent_id });
+      const agentIds = [...new Set(ended.map((grant) => grant.agent_id))];
+      await inTransaction?.(tx, agentIds);
+      return { connection, agentIds };
+    });
+  }
+
+  /**
+   * Active key-based connections whose health is due: not checked in the last `recheckAfterMs`, and either held by a
+   * live grant or used (a proxied write recorded) since `usedSince`. Oldest check first. OAuth-managed connections
+   * are left out: they report their own state when they renew.
+   */
+  async findConnectionsDueForHealthCheck(now: Date, options: { recheckAfterMs: number; usedSince: Date; limit: number }) {
+    const dueBefore = new Date(now.getTime() - options.recheckAfterMs);
+    return this.db
+      .select()
+      .from(serviceConnections)
+      .where(and(
+        eq(serviceConnections.status, 'active'),
+        eq(serviceConnections.oauth_managed, false),
+        or(isNull(serviceConnections.verified_at), sql`${serviceConnections.verified_at} <= ${dueBefore.toISOString()}::timestamptz`),
+        sql`(exists (select 1 from ${agentServiceGrants} where ${agentServiceGrants.service_connection_id} = ${serviceConnections.id} and ${agentServiceGrants.revoked_at} is null)
+          or exists (select 1 from ${proxyOperations} where ${proxyOperations.service_connection_id} = ${serviceConnections.id} and ${proxyOperations.operator_id} = ${serviceConnections.operator_id} and ${proxyOperations.created_at} >= ${options.usedSince.toISOString()}::timestamptz))`,
+      ))
+      .orderBy(sql`${serviceConnections.verified_at} asc nulls first`, asc(serviceConnections.id))
+      .limit(options.limit);
   }
 
   async updateConnectionVerification(id: string, status: string) {

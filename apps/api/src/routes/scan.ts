@@ -6,6 +6,7 @@ import {
 } from '@stack/shared';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
+import { denyAgentContexts } from '../middleware/require-platform.js';
 import { auditCtx } from '../middleware/audit.js';
 import { meterAction } from '../middleware/meter.js';
 import { actionPoolSnapshot } from '../lib/action-pool.js';
@@ -250,7 +251,7 @@ export function registerScanRoutes(app: FastifyInstance, services: Services) {
 
   // Per-operator usage stats — symmetric with /v1/proxy/usage. Lets
   // dashboards show the scan quota gauge.
-  app.get('/v1/scan/usage', { preHandler: auth }, async (request) => {
+  app.get('/v1/scan/usage', { preHandler: [auth, denyAgentContexts] }, async (request) => {
     const now = new Date();
     // Same correction as /v1/proxy/usage: this read the retired `scan` key and
     // has reported zero since the meters collapsed. `used` is the shared

@@ -1,7 +1,7 @@
 # STACK OAuth Server Profile
 
 **Specification:** STACK OAuth Server Profile
-**Version:** 2.0.0
+**Version:** 2.1.0
 **Status:** Stable
 **Licence:** Apache-2.0
 
@@ -117,7 +117,7 @@ A scope is one of the values below. A request lists scopes separated by spaces, 
 | Scope | Granted for the directory resource | In the default MCP request |
 |---|---|---|
 | `account:read` | yes | yes |
-| `account:write` | - | yes |
+| `account:write` | yes | yes |
 | `team:read` | yes | yes |
 | `team:write` | - | - |
 | `oauth-apps:read` | - | - |
@@ -130,20 +130,20 @@ A scope is one of the values below. A request lists scopes separated by spaces, 
 | `agents:write` | yes | yes |
 | `accounts:read` | yes | yes |
 | `accounts:write` | yes | yes |
-| `accounts:act` | - | yes |
-| `accounts:manage` | - | yes |
+| `accounts:act` | yes | yes |
+| `accounts:manage` | yes | yes |
 | `services:read` | yes | yes |
 | `services:write` | yes | yes |
-| `services:connect` | - | yes |
+| `services:connect` | yes | yes |
 | `inbound-webhooks:read` | yes | yes |
 | `inbound-webhooks:write` | yes | yes |
 | `credentials:read` | - | - |
 | `credentials:write` | - | - |
 | `proxy:read` | yes | yes |
-| `proxy:write` | - | yes |
+| `proxy:write` | yes | yes |
 | `audit:read` | yes | yes |
 | `billing:read` | yes | yes |
-| `billing:write` | - | yes |
+| `billing:write` | yes | yes |
 | `payouts:read` | - | - |
 | `payouts:write` | - | - |
 | `identity:read` | yes | yes |
@@ -151,10 +151,10 @@ A scope is one of the values below. A request lists scopes separated by spaces, 
 | `authority:read` | yes | yes |
 | `authority:write` | - | - |
 | `governance:read` | yes | yes |
-| `governance:write` | - | yes |
+| `governance:write` | yes | yes |
 | `governance:decide` | yes | yes |
 | `intents:read` | yes | yes |
-| `intents:write` | - | yes |
+| `intents:write` | yes | yes |
 | `missions:read` | yes | yes |
 | `missions:write` | yes | yes |
 | `reviews:read` | yes | yes |
@@ -165,14 +165,14 @@ A scope is one of the values below. A request lists scopes separated by spaces, 
 | `dropoffs:write` | yes | yes |
 | `skills:read` | yes | yes |
 | `skills:write` | yes | yes |
-| `skills:invoke` | - | yes |
+| `skills:invoke` | yes | yes |
 | `skills:publish` | - | - |
 | `notifications:read` | yes | yes |
 | `notifications:write` | yes | yes |
 | `security-events:read` | yes | yes |
-| `security-events:write` | - | yes |
+| `security-events:write` | yes | yes |
 | `llm:read` | yes | yes |
-| `llm:invoke` | - | yes |
+| `llm:invoke` | yes | yes |
 | `scan:read` | yes | yes |
 | `scan:write` | yes | yes |
 | `detectors:read` | yes | yes |
@@ -185,7 +185,7 @@ A scope is one of the values below. A request lists scopes separated by spaces, 
 
 <!-- /spec:generated -->
 
-For the directory resource the server grants only the scopes marked in the second column (RFC 6749 section 3.3 lets it grant less than was asked); a request with none of them is `400 invalid_scope`. When a team member approves, the `admin` scope is granted only if that member is an administrator. A scope is a ceiling: which route a token may call is the API's own map from routes to scopes, and a route nobody mapped is refused to every token that came from OAuth. A scope never raises what the person behind the token may do.
+For the directory resource the server grants every scope marked in the second column, whichever of them the request names: a directory is one connector with one set of permissions, and a directory client may replay a list it saved when it first connected. RFC 6749 section 3.3 lets the server grant other than was asked; the consent page shows the set granted and the token response names it in `scope`. A request with none of them is `400 invalid_scope`, and a refresh never widens a grant. When a team member approves, the `admin` scope is granted only if that member is an administrator. A scope is a ceiling: which route a token may call is the API's own map from routes to scopes, and a route nobody mapped is refused to every token that came from OAuth. A scope never raises what the person behind the token may do.
 
 
 ## 6. Authorization request

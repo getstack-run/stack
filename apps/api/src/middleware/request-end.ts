@@ -8,6 +8,11 @@ const runners = new WeakMap<FastifyRequest, EndRunner[]>();
 /** Requests whose handler owns their end (a hijacked reply): the response and the socket do not end them. */
 const held = new WeakSet<FastifyRequest>();
 
+type EndHandler = (request: FastifyRequest, statusCode: number) => void | Promise<void>;
+
+/** The handlers registered on one app, in registration order: one set of hooks serves them all. */
+const handlersOf = new WeakMap<FastifyInstance, EndHandler[]>();
+
 /**
  * Runs `end` once when a request is over, however it ended.
  *
@@ -43,20 +48,37 @@ const held = new WeakSet<FastifyRequest>();
  * `end` is fire-and-forget by convention: the client already has its response,
  * or has gone. A failure inside it must be handled inside it; one that is not
  * is logged here and never becomes an unhandled rejection.
+ *
+ * Every registration on an app shares ONE set of hooks, one listener on the
+ * socket and one record of the request's state: a request used to carry four
+ * hooks and a listener for each registration (six of them), run on every
+ * request whatever the route. The ends run in registration order, one after
+ * the other, each on its own: one that throws is logged and the rest still run.
  */
-export function onRequestEnd(
-  app: FastifyInstance,
-  end: (request: FastifyRequest, statusCode: number) => void | Promise<void>,
-): void {
+export function onRequestEnd(app: FastifyInstance, end: EndHandler): void {
+  const known = handlersOf.get(app);
+  if (known) {
+    known.push(end);
+    return;
+  }
+  const handlers: EndHandler[] = [end];
+  handlersOf.set(app, handlers);
+
   const sent = new WeakMap<FastifyRequest, number>();
   const aborted = new WeakSet<FastifyRequest>();
   const ended = new WeakSet<FastifyRequest>();
 
-  const run: EndRunner = (request, statusCode, force = false) => {
+  const run: EndRunner = async (request, statusCode, force = false) => {
     if (ended.has(request)) return;
     if (held.has(request) && !force) return;
     ended.add(request);
-    return end(request, statusCode);
+    for (const handler of handlers) {
+      try {
+        await handler(request, statusCode);
+      } catch (err) {
+        console.error('[request-end] end failed', safeErrorSummary(err));
+      }
+    }
   };
   const runDetached = (request: FastifyRequest, statusCode: number) => {
     void Promise.resolve()

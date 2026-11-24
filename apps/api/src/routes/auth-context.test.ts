@@ -42,8 +42,8 @@ function oauthLikeToken(aud: string): string {
   return `${header}.${payload}.signature`;
 }
 
-async function makeOAuthApp(verified: { aud: string; payload: Record<string, unknown> }) {
-  const operator = { ...STAFF_OPERATOR, is_platform_staff: false };
+async function makeOAuthApp(verified: { aud: string; payload: Record<string, unknown> }, staff = false) {
+  const operator = { ...STAFF_OPERATOR, is_platform_staff: staff };
   const services = {
     audit: { write: vi.fn(async () => {}) },
     member: {},
@@ -186,6 +186,18 @@ describe('GET /v1/auth/context', () => {
       is_platform_staff: false,
       oauth_resource: 'https://mcp.getstack.run/directory',
     });
+  });
+
+  it('reports a platform-staff operator as staff to an OAuth token only when it carries the admin scope', async () => {
+    const ask = async (scope: string) => {
+      const app = await makeOAuthApp({ aud: 'stack:mcp', payload: { scope } }, true);
+      const response = await app.inject({ method: 'GET', url: '/v1/auth/context', headers: { authorization: `Bearer ${oauthLikeToken('stack:mcp')}` } });
+      expect(response.statusCode).toBe(200);
+      return (response.json() as { is_platform_staff: boolean }).is_platform_staff;
+    };
+    // The default sign-in has no admin scope, so staff routes refuse it: the MCP server must not list staff tools to it.
+    expect(await ask('account:read agents:read')).toBe(false);
+    expect(await ask('account:read admin')).toBe(true);
   });
 
   it('omits oauth_resource for an MCP token without the claim and for API tokens', async () => {

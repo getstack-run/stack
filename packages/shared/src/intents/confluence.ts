@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { eqOrIn, toList } from './support/constraint-helpers.js';
 
 // Atlassian Confluence Cloud REST API v2 —
 // https://developer.atlassian.com/cloud/confluence/rest/v2/. Requests are
@@ -9,15 +9,6 @@ import { defineIntent } from './types.js';
 // that the proxy sees after path normalization.
 
 const idList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
-type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
-
-function eqOrIn(path: string, ids: IdList): Constraint {
-  const list = toList(ids);
-  return list.length === 1
-    ? { path, op: 'eq', value: list[0]! }
-    : { path, op: 'in', value: list };
-}
 
 const v2 = (suffix: string) => `/wiki/api/v2/${suffix}`;
 const v2Re = (suffix: string) => `/wiki/api/v2/${suffix}`;

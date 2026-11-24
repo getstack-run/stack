@@ -6,6 +6,7 @@ import type {
   SkillInvocation,
   InvokeSkillInput,
   SkillRequest,
+  SkillRequestBoardItem,
   PostSkillRequestInput,
 } from '../types.js';
 import { authorityRequestHeaders } from '../authority-request.js';
@@ -133,8 +134,8 @@ export class SkillService {
     return this.client.post<SkillRequest>('/v1/skill-requests', input);
   }
 
-  async listRequests(query?: { status?: string; limit?: string; offset?: string }): Promise<SkillRequest[]> {
-    return this.client.get<SkillRequest[]>('/v1/skill-requests', query);
+  async listRequests(query?: { status?: string; limit?: string; offset?: string }): Promise<SkillRequestBoardItem[]> {
+    return this.client.get<SkillRequestBoardItem[]>('/v1/skill-requests', query);
   }
 
   async getRequest(id: string): Promise<SkillRequest> {

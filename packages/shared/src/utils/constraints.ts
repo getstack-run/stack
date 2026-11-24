@@ -12,7 +12,7 @@
 // is ReDoS-vulnerable and operator-authored patterns are untrusted input.
 // See shared/schemas/passport.ts for the Constraint zod schema.
 
-import RE2 from 're2';
+import { LinearRegex } from './linear-regex.js';
 import type { AnyOfConstraint, Constraint, PlainConstraint } from '../schemas/passport.js';
 import type { ProxyRequestInput } from '../schemas/proxy.js';
 import { deriveRequestEmail } from './derived-email.js';
@@ -200,15 +200,15 @@ export function isResolvablePath(path: string): boolean {
 // Compiled RE2 cache. Passports tend to reuse the same patterns across
 // many requests; compiling once per pattern amortizes cost.
 const MAX_REGEX_CACHE = 1024;
-const regexCache = new Map<string, RE2>();
-function compileRegex(pattern: string): RE2 {
+const regexCache = new Map<string, LinearRegex>();
+function compileRegex(pattern: string): LinearRegex {
   const cached = regexCache.get(pattern);
   if (cached) return cached;
   if (regexCache.size >= MAX_REGEX_CACHE) {
     const first = regexCache.keys().next().value;
     if (first !== undefined) regexCache.delete(first);
   }
-  const compiled = new RE2(pattern);
+  const compiled = new LinearRegex(pattern);
   regexCache.set(pattern, compiled);
   return compiled;
 }

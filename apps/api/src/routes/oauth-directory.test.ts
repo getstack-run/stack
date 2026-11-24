@@ -192,7 +192,7 @@ describe('GET /oauth/authorize with a Client ID Metadata Document', () => {
 });
 
 describe('directory resource scope ceiling', () => {
-  it('drops scopes the directory resource does not allow', async () => {
+  it('grants the whole directory set when a directory client asks for part of it (a list it saved long ago)', async () => {
     const { services, consent } = fakeServices();
     const app = await makeApp(services, resolverServing(metadataDocument()));
     const response = await app.inject({
@@ -200,7 +200,11 @@ describe('directory resource scope ceiling', () => {
       url: authorizeUrl({ scope: 'agents:read proxy:write skills:invoke credentials:read missions:write' }),
     });
     expect(response.statusCode).toBe(302);
-    expect(consent).toHaveBeenCalledWith('pending', expect.objectContaining({ scope: 'agents:read missions:write' }));
+    // The consent shows, and the grant carries, the directory's current set, never a scope outside it.
+    expect(consent).toHaveBeenCalledWith('pending', expect.objectContaining({ scope: OAUTH_DIRECTORY_DEFAULT_SCOPES.join(' ') }));
+    const granted = (consent.mock.calls[0]![1] as { scope: string }).scope.split(' ');
+    expect(granted).toContain('accounts:act');
+    expect(granted).not.toContain('credentials:read');
   });
 
   it('grants the directory default scope set when a directory request names no scope', async () => {
@@ -219,14 +223,15 @@ describe('directory resource scope ceiling', () => {
   it('refuses a request whose every scope is outside the ceiling', async () => {
     const { services } = fakeServices();
     const app = await makeApp(services, resolverServing(metadataDocument()));
-    const response = await app.inject({ method: 'GET', url: authorizeUrl({ scope: 'proxy:write admin' }) });
+    const response = await app.inject({ method: 'GET', url: authorizeUrl({ scope: 'credentials:write admin' }) });
     expect(response.statusCode).toBe(400);
     expect(response.json().error).toBe('invalid_scope');
   });
 
   it('leaves the standard MCP and API resources unclamped', () => {
     expect(scopeForResource(OAUTH_RESOURCE_MCP, 'proxy:write skills:invoke')).toBe('proxy:write skills:invoke');
-    expect(scopeForResource(OAUTH_RESOURCE_MCP_DIRECTORY, 'proxy:write skills:invoke')).toBeNull();
+    expect(scopeForResource(OAUTH_RESOURCE_MCP_DIRECTORY, 'proxy:write skills:invoke')).toBe('proxy:write skills:invoke');
+    expect(scopeForResource(OAUTH_RESOURCE_MCP_DIRECTORY, 'credentials:write admin')).toBeNull();
     expect(audienceForResource(OAUTH_RESOURCE_MCP_DIRECTORY)).toBe(OAUTH_ACCESS_TOKEN_AUDIENCE_MCP);
     expect(audienceForResource('https://mcp.getstack.run/directory/')).toBeNull();
   });
@@ -341,6 +346,11 @@ describeWithDb('token binding to the requested resource (database)', () => {
   }
 
   it('signs the directory resource into a metadata-document client token', async () => {
+    // The client row is made by the first token request of this client, and another test of this block makes one too:
+    // start from no row, so the test does not depend on running first.
+    await db.delete(oauthRefreshTokens).where(eq(oauthRefreshTokens.operator_id, operatorId));
+    await db.delete(oauthAuthorizationCodes).where(eq(oauthAuthorizationCodes.operator_id, operatorId));
+    await db.delete(oauthClients).where(eq(oauthClients.id, clientId));
     const stored = await db.query.oauthClients.findFirst({ where: eq(oauthClients.id, clientId) });
     expect(stored).toBeUndefined();
     const { access_token, scope } = await tokenFor(OAUTH_RESOURCE_MCP_DIRECTORY, 'agents:read proxy:write');
@@ -348,7 +358,7 @@ describeWithDb('token binding to the requested resource (database)', () => {
     expect(claims.aud).toBe(OAUTH_ACCESS_TOKEN_AUDIENCE_MCP);
     expect(claims['resource']).toBe(OAUTH_RESOURCE_MCP_DIRECTORY);
     expect(claims['client_id']).toBe(clientId);
-    expect(scope).toBe('agents:read');
+    expect(scope).toBe('agents:read proxy:write');
     const row = await db.query.oauthClients.findFirst({ where: eq(oauthClients.id, clientId) });
     expect(row).toMatchObject({ client_type: 'public', metadata_url: clientId, token_endpoint_auth_method: 'none' });
   });

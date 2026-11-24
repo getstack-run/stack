@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Discord API v10 — https://discord.com/developers/docs/reference. Base:
 // discord.com/api/v10/…. Bot auth via `Authorization: Bot <token>`.
@@ -15,7 +16,6 @@ const idFmt = z
 const idList = z.union([idFmt, z.array(idFmt).min(1)]);
 type IdList = z.infer<typeof idList>;
 
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 
 function idAlt(ids: IdList): string {
   const list = toList(ids);

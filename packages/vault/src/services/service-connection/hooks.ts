@@ -33,7 +33,7 @@ export type OAuthAppRetiredCheck = (binding: OAuthAppBinding) => boolean;
  * it would go on holding what the app is not allowed to request. Answered
  * without a lookup, from the binding and the scopes the connection records.
  */
-export type OAuthAppScopesCheck = (
+type OAuthAppScopesCheck = (
   binding: OAuthAppBinding,
   connectionProvider: string,
   scopes: readonly string[],
@@ -46,7 +46,7 @@ export type OAuthAppScopesCheck = (
  * itself whether the grant is one to end; it never fails the caller, and the
  * credential is never logged.
  */
-export type GrantDroppedHandler = (
+type GrantDroppedHandler = (
   connection: { id: string; provider: string; scopes: readonly string[] },
   credential: CredentialFields,
   /** Asked only when the handler is about to end the grant: whether the operator holds another live connection through the same app, whose token ending the grant could also end. */

@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { SetServiceRequirementInput } from '@stack/shared';
+import { SetServiceRequirementInput, StackError } from '@stack/shared';
 import type { Services } from '../../config/services.js';
 import { auditCtx } from '../../middleware/audit.js';
 import { requireRole } from '../../middleware/require-role.js';
@@ -23,7 +23,20 @@ export async function getServiceRequirements(
 ): Promise<RequirementList> {
   // Scoped to request.operatorId — a tenant only sees its OWN policy,
   // never another tenant's (closes the cross-tenant read leak).
-  return services.identity.getServiceRequirements(request.operatorId, request.params.id);
+  const requirements = await services.identity.getServiceRequirements(request.operatorId, request.params.id);
+  if (requirements.length > 0) return requirements;
+  // An empty list is an answer only for a service the account holds a connection to. For any other id (a typo, a service
+  // that is not connected) it would read as "no requirements" when nothing was looked up, so it is refused in words,
+  // as the write is (the same answer for an id that does not exist and one the account is not connected to).
+  const connected = await services.serviceConnection.findActiveByServiceId(request.operatorId, request.params.id);
+  if (!connected) {
+    throw new StackError(
+      `This account has no active connection to the service "${request.params.id}", so there are no requirements to read for it. Give the service_id of a service from stack_list_connected_services.`,
+      'SERVICE_NOT_CONNECTED',
+      404,
+    );
+  }
+  return requirements;
 }
 
 export async function setServiceRequirement(

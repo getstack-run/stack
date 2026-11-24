@@ -3,7 +3,6 @@ import { StackError } from '@getstackrun/sdk';
 import { api } from './api.js';
 import { printJson } from './format.js';
 import { cmdDrive } from './drive.js';
-import { BUFFERED_MAX_BYTES, MAX_FILE_BYTES } from './drive-upload.js';
 
 vi.mock('./api.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -32,7 +31,6 @@ vi.mock('@getstackrun/sdk', async (importOriginal) => ({
 }));
 
 const FILE = 'drv_0123456789abcdef0123';
-const PASSPORT = { headers: { 'X-Passport-Token': 'passport-from-stdin' } };
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -100,48 +98,6 @@ describe('drive CLI wire contract', () => {
     await expect(cmdDrive(['list', '--passport', 'secret'])).rejects.toThrow(/must not be placed in argv/);
     await expect(cmdDrive(['read', FILE, '--token=secret'])).rejects.toThrow(/must not be placed in argv/);
     expect(api).not.toHaveBeenCalled();
-  });
-
-  it('lists, reads and gets, as the operator unless told to be the agent', async () => {
-    await cmdDrive(['list', '--limit', '10', '--cursor', 'abc']);
-    expect(api).toHaveBeenLastCalledWith('GET', '/v1/drive/files', { query: { limit: '10', cursor: 'abc' } });
-    await cmdDrive(['get', FILE]);
-    expect(api).toHaveBeenLastCalledWith('GET', `/v1/drive/files/${FILE}`, {});
-    await cmdDrive(['read', FILE, '--passport-stdin']);
-    expect(api).toHaveBeenLastCalledWith('GET', `/v1/drive/files/${FILE}/content`, PASSPORT);
-    expect(printJson).toHaveBeenCalledTimes(3);
-  });
-
-  it('changes visibility and expiry, and removes an expiry', async () => {
-    await cmdDrive(['update', FILE, '--private', '--expires', '60']);
-    expect(api).toHaveBeenLastCalledWith('PATCH', `/v1/drive/files/${FILE}`, { body: { visibility: 'agent', expires_in_seconds: 60 } });
-    await cmdDrive(['update', FILE, '--no-expiry']);
-    expect(api).toHaveBeenLastCalledWith('PATCH', `/v1/drive/files/${FILE}`, { body: { expires_in_seconds: null } });
-  });
-
-  it('copies a file into one of the caller\'s own, to keep it', async () => {
-    await cmdDrive(['copy', FILE]);
-    expect(api).toHaveBeenLastCalledWith('POST', `/v1/drive/files/${FILE}/copy`, { body: {} });
-    await cmdDrive(['copy', FILE, '--name', 'kept.pdf', '--account', '--expires', '86400']);
-    expect(api).toHaveBeenLastCalledWith('POST', `/v1/drive/files/${FILE}/copy`, { body: { name: 'kept.pdf', visibility: 'account', expires_in_seconds: 86400 } });
-    await cmdDrive(['copy', FILE, '--private', '--passport-stdin']);
-    expect(api).toHaveBeenLastCalledWith('POST', `/v1/drive/files/${FILE}/copy`, { body: { visibility: 'agent' }, ...PASSPORT });
-  });
-
-  it('deletes a file and shares it with a link, then lists and ends links', async () => {
-    await cmdDrive(['delete', FILE]);
-    expect(api).toHaveBeenLastCalledWith('DELETE', `/v1/drive/files/${FILE}`, { expectEmpty: true });
-    await cmdDrive(['share', FILE, '--ttl', '600', '--max-downloads', '2']);
-    expect(api).toHaveBeenLastCalledWith('POST', `/v1/drive/files/${FILE}/links`, { body: { ttl_seconds: 600, max_downloads: 2 } });
-    await cmdDrive(['links', FILE]);
-    expect(api).toHaveBeenLastCalledWith('GET', `/v1/drive/files/${FILE}/links`, {});
-    await cmdDrive(['unshare', FILE, 'dsl_abc']);
-    expect(api).toHaveBeenLastCalledWith('DELETE', `/v1/drive/files/${FILE}/links/dsl_abc`, { expectEmpty: true });
-  });
-
-  it('knows the sizes', async () => {
-    expect(BUFFERED_MAX_BYTES).toBe(10 * 1024 * 1024);
-    expect(MAX_FILE_BYTES).toBe(1024 * 1024 * 1024);
   });
 
   it('refuses an unknown subcommand and a missing id', async () => {

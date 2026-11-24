@@ -7,12 +7,54 @@ import type { RouteScanner } from '../test/route-scan.js';
  */
 
 /** A route file's source without its comments, so a description of a forbidden pattern does not trip a check for it. */
+/**
+ * It reads strings, template literals and regular expression literals as such, so a `/*` or `//` inside one (a route path
+ * such as `'/v1/llm/openrouter/*'`, a URL) is kept: read as a comment, it would hide every route up to the next `*\/` from
+ * the checks. A comment becomes spaces with its line breaks kept.
+ */
 export function withoutComments(src: string): string {
-  return src
-    .split('\n')
-    .map((line) => line.replace(/\/\/.*$/, ''))
-    .join('\n')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+  let out = '';
+  let i = 0;
+  // The last character that was code and not a space: a `/` after one of these starts a regular expression.
+  let previous = '';
+  const regexAfter = new Set(['', '(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';', '+', '-', '*', '%', '<', '>', '~', '^']);
+  while (i < src.length) {
+    const char = src[i] as string;
+    const next = src[i + 1];
+    if (char === '/' && next === '/') {
+      while (i < src.length && src[i] !== '\n') { out += ' '; i += 1; }
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      const end = src.indexOf('*/', i + 2);
+      const stop = end === -1 ? src.length : end + 2;
+      out += src.slice(i, stop).replace(/[^\n]/g, ' ');
+      i = stop;
+      continue;
+    }
+    if (char === '\'' || char === '"' || char === '`' || (char === '/' && regexAfter.has(previous))) {
+      const close = char;
+      let inClass = false;
+      out += char;
+      i += 1;
+      while (i < src.length) {
+        const c = src[i] as string;
+        out += c;
+        i += 1;
+        if (c === '\\') { if (i < src.length) { out += src[i]; i += 1; } continue; }
+        if (close === '/' && c === '[') inClass = true;
+        else if (close === '/' && c === ']') inClass = false;
+        else if (c === close && !inClass) break;
+        else if (c === '\n' && close !== '`') break;
+      }
+      previous = close === '/' ? 'a' : close;
+      continue;
+    }
+    out += char;
+    if (!/\s/.test(char)) previous = char;
+    i += 1;
+  }
+  return out;
 }
 
 /**
@@ -70,6 +112,44 @@ export function unclassifiedMutatingRoutes(scanner: RouteScanner, classification
       const allowlisted = classification.operationalMutating.has(path) || path.startsWith('/v1/llm/');
       if (!denied && !allowlisted) violations.push(`${file} ${String(m[1]).toUpperCase()} ${path}`);
     }
+  }
+  return violations;
+}
+
+/** What the read-route check is told: files whose scope or auth model excludes watched agents, and the reads an agent may make on purpose, each with why. */
+export interface AgentReadClassification {
+  scopeOrPublicFiles: ReadonlySet<string>;
+  /** Paths an agent may read that neither deny agents nor scope themselves by the caller's agent: path -> why that is safe. */
+  agentReadable: Readonly<Record<string, string>>;
+}
+
+/**
+ * Read routes (GET) that let an agent read the account at large. A watched agent may read itself, its teammates' names and
+ * ids, and what is scoped to it; it may not read the owner's profile, the audit log, other agents' Passports or Missions, or
+ * the account's money and settings. So a GET must do one of: deny agent contexts, scope its answer by the caller's own
+ * agent (the handler reads `request.agentId`), sit in a file whose scope or auth keeps agents out, or be listed in
+ * `agentReadable` with the reason it is safe. A new route lands here until it is one of those deliberately.
+ */
+export function unclassifiedAgentReadableGets(scanner: RouteScanner, classification: AgentReadClassification): string[] {
+  const violations: string[] = [];
+  for (const file of scanner.files().filter((name) => !classification.scopeOrPublicFiles.has(name))) {
+    const src = withoutComments(scanner.read(file));
+    const starts = [...src.matchAll(/\bapp\.(get|post|put|patch|delete)\b/g)].map((m) => ({ at: m.index ?? 0, verb: m[1] as string }));
+    starts.forEach((start, i) => {
+      if (start.verb !== 'get') return;
+      const block = src.slice(start.at, starts[i + 1]?.at ?? src.length);
+      const handlerAt = block.indexOf('async');
+      const head = block.slice(0, handlerAt === -1 ? 400 : handlerAt + 5);
+      const path = head.match(/['"`](\/[^'"`]*)['"`]/)?.[1] ?? '(unparsed)';
+      // `admit`, `admitReader`, `callingAgent`, `accountFor`, `scopedReadQuery` and `assertCallerAgentOwns`, and the helpers of the calls and voice routes, are the helpers that read the caller's
+      // own agent from the verified request and refuse or narrow to it.
+      const guarded =
+        /denyAgentContexts|requireOperatorAdmin|requirePlatform/.test(head) ||
+        (/preHandler:\s*admin\b/.test(head) && /const admin = \[[^\]]*denyAgentContexts/.test(src)) ||
+        /\brequest\.agentId\b|\bscopeToCallerAgent\b|\badmit(?:CallUser|Reader)?\(|\bcallingAgent\(|\bownVoiceAccount\(|\baccountFor\(|\bscopedReadQuery\(|\bassertCallerAgentOwns\(/.test(block);
+      const allowlisted = path in classification.agentReadable || path.startsWith('/v1/llm/');
+      if (!guarded && !allowlisted) violations.push(`${file} GET ${path}`);
+    });
   }
   return violations;
 }

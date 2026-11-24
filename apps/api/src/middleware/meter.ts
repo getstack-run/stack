@@ -55,11 +55,6 @@ export function recordCheck(services: Meters, operatorId: string, count: number)
   return services.actionMeter.recordCheck(operatorId, count);
 }
 
-/** Decisions the customer's own control server made, charged once per batch the decision engine decided. */
-export function recordDecision(services: Meters, operatorId: string, count: number): Promise<RecordCheckResult> {
-  return services.actionMeter.recordDecision(operatorId, count);
-}
-
 /** Issuing and refreshing an account agent's passport is upkeep, never an action. */
 export function meterPassportUpkeep(services: Meters, request: FastifyRequest, agentId: string): Promise<void> {
   return services.actionMeter.passportUpkeep(request, agentId);

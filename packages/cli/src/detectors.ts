@@ -19,7 +19,8 @@
 // of PUT), and a fictitious flat body shape (severity / threshold).
 // All four CLI subcommands would have 404'd or 400'd today.
 
-import { stdout, stderr, exit } from 'node:process';
+import { stdout, stderr } from 'node:process';
+import { exit } from './exit.js';
 import { readFile } from 'node:fs/promises';
 import { api, takeFlag } from './api.js';
 import { invokeHint } from './auth.js';

@@ -1,23 +1,14 @@
 import { z } from 'zod';
-import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { eqOrIn, toList } from './support/constraint-helpers.js';
 
 // Instagram Graph API — https://developers.facebook.com/docs/instagram-api.
 // Requests go to graph.facebook.com/v21.0/…. Intents gate on pathname,
 // method, and body/query allowlists scoped to the IG Business user ID.
 
 const idList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
-type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 const esc = (s: string) => s.replace(/[.+*?^${}()|[\]\\]/g, '\\$&');
 const alt = (list: string[]) => (list.length === 1 ? esc(list[0]!) : `(${list.map(esc).join('|')})`);
-
-function eqOrIn(path: string, ids: IdList): Constraint {
-  const list = toList(ids);
-  return list.length === 1
-    ? { path, op: 'eq', value: list[0]! }
-    : { path, op: 'in', value: list };
-}
 
 export const instagramIntents = [
   defineIntent({

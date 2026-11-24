@@ -40,7 +40,7 @@ export interface ReplayServiceDeps {
   };
 }
 
-export interface ReplayMissionLookup {
+interface ReplayMissionLookup {
   findById(missionId: string): Promise<{
     mission_id: string;
     operator_id: string;

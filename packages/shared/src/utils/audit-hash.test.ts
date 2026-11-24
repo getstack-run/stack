@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import {
   computeAuditEntryHash,
@@ -66,7 +67,7 @@ describe('computeAuditEntryHash', () => {
   describe('v2 complete stored-field binding', () => {
     const v2 = {
       ...base,
-      hash_version: AUDIT_HASH_VERSION_CURRENT,
+      hash_version: 2 as const,
       trace_id: 'tr_synthetic',
       span_id: 'sp_synthetic',
       parent_span_id: 'sp_parent',
@@ -130,6 +131,134 @@ describe('computeAuditEntryHash', () => {
       const anchored = computeAuditEntryHash({ ...v2, prev_entry_hash: legacyHead });
       expect(legacyHead).toBe(computeAuditEntryHash(base));
       expect(anchored).not.toBe(computeAuditEntryHash({ ...v2, prev_entry_hash: AUDIT_CHAIN_GENESIS }));
+    });
+  });
+
+  describe('published version 2 vector (frozen)', () => {
+    it('still hashes the specification example to the published value', () => {
+      expect(
+        computeAuditEntryHash({
+          hash_version: 2,
+          entry_id: 'aud_example1',
+          trace_id: 'tr_example1',
+          span_id: 'sp_example1',
+          parent_span_id: null,
+          timestamp: 1792487100000,
+          operator_id: 'op_example',
+          agent_id: 'agt_example',
+          passport_jti: 'ppt_example',
+          layer: 'vault',
+          action: 'passport.issue',
+          outcome: 'success',
+          duration_ms: 12,
+          payload_hash: null,
+          error_code: null,
+          error_message: null,
+          prev_entry_hash: AUDIT_CHAIN_GENESIS,
+          claim_binding_status: 'bound',
+          passport_claims_at_event: ['ff8830c039e250b817fb49c9519538833f26be1ce937f30e82b7d332d8a0b860'],
+        }),
+      ).toBe('5eb86cc984a6f26a21fb079f9f2013ade24f46f10eed45a515666c24cf253338');
+    });
+  });
+
+  describe('v3 binds who acted', () => {
+    const v3 = {
+      ...base,
+      hash_version: 3 as const,
+      trace_id: 'tr_synthetic',
+      span_id: 'sp_synthetic',
+      parent_span_id: null,
+      passport_jti: 'none',
+      claim_binding_status: 'not_applicable' as const,
+      actor_kind: 'member' as const,
+      actor_id: 'mem_1',
+    };
+
+    it('is the current version', () => {
+      expect(AUDIT_HASH_VERSION_CURRENT).toBe(3);
+    });
+
+    it('changes when the actor kind or the actor id changes, or is removed', () => {
+      const original = computeAuditEntryHash(v3);
+      expect(computeAuditEntryHash({ ...v3, actor_kind: 'owner' })).not.toBe(original);
+      expect(computeAuditEntryHash({ ...v3, actor_id: 'mem_2' })).not.toBe(original);
+      expect(computeAuditEntryHash({ ...v3, actor_kind: null })).not.toBe(original);
+      expect(computeAuditEntryHash({ ...v3, actor_id: null })).not.toBe(original);
+      expect(computeAuditEntryHash({ ...v3, actor_kind: undefined })).toBe(
+        computeAuditEntryHash({ ...v3, actor_kind: null }),
+      );
+    });
+
+    it('hashes exactly the version 2 members, then actor_kind and actor_id, in a fixed order', () => {
+      const text = JSON.stringify({
+        hash_version: 3,
+        entry_id: v3.entry_id,
+        trace_id: v3.trace_id,
+        span_id: v3.span_id,
+        parent_span_id: null,
+        timestamp: v3.timestamp,
+        operator_id: v3.operator_id,
+        agent_id: v3.agent_id,
+        passport_jti: v3.passport_jti,
+        layer: v3.layer,
+        action: v3.action,
+        outcome: v3.outcome,
+        duration_ms: null,
+        payload_hash: null,
+        error_code: null,
+        error_message: null,
+        prev_entry_hash: v3.prev_entry_hash,
+        claim_binding_status: v3.claim_binding_status,
+        passport_claims_at_event: [],
+        request_bytes: null,
+        response_bytes: null,
+        request_entropy: null,
+        response_entropy: null,
+        actor_grant_id: null,
+        actor_partner_operator_id: null,
+        actor_kind: 'member',
+        actor_id: 'mem_1',
+      });
+      expect(computeAuditEntryHash(v3)).toBe(createHash('sha256').update(text).digest('hex'));
+    });
+
+    it('hashes the specification example to the published version 3 value', () => {
+      expect(
+        computeAuditEntryHash({
+          hash_version: 3,
+          entry_id: 'aud_example1',
+          trace_id: 'tr_example1',
+          span_id: 'sp_example1',
+          parent_span_id: null,
+          timestamp: 1792487100000,
+          operator_id: 'op_example',
+          agent_id: 'agt_example',
+          passport_jti: 'ppt_example',
+          layer: 'vault',
+          action: 'passport.issue',
+          outcome: 'success',
+          duration_ms: 12,
+          prev_entry_hash: AUDIT_CHAIN_GENESIS,
+          claim_binding_status: 'bound',
+          passport_claims_at_event: ['ff8830c039e250b817fb49c9519538833f26be1ce937f30e82b7d332d8a0b860'],
+          actor_kind: 'agent',
+          actor_id: 'agt_example',
+        }),
+      ).toBe('a6847d4925ab7df9952bb5f7b8f51f08d4e8bf39bcae94bbb3644f0fbebcdb32');
+    });
+
+    it('differs from the version 2 hash of the same row', () => {
+      expect(computeAuditEntryHash(v3)).not.toBe(computeAuditEntryHash({ ...v3, hash_version: 2 }));
+    });
+
+    it('requires the same identity and claim-binding fields as version 2', () => {
+      expect(() => computeAuditEntryHash({ ...v3, trace_id: undefined })).toThrow('Audit hash v3 requires');
+      expect(() => computeAuditEntryHash({ ...v3, claim_binding_status: undefined })).toThrow('Audit hash v3 requires');
+    });
+
+    it('refuses a version that does not exist', () => {
+      expect(() => computeAuditEntryHash({ ...v3, hash_version: 4 as never })).toThrow('Unsupported audit hash version');
     });
   });
 

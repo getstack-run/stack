@@ -5,6 +5,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  AgentNotActiveError,
   type OperatorTier,
   type Database,
   TierLimitExceededError,
@@ -12,6 +13,12 @@ import {
 import { AgentRepository } from '../repositories/agent-repo.js';
 import type { OperatorRepository } from '../repositories/operator-repo.js';
 import { contractPlanLimits, type PlanLimitsReader } from './entitlements/plan-limits.js';
+
+/** A Postgres unique violation, whether the driver error is the thrown one or its cause. */
+function isUniqueViolation(error: unknown): boolean {
+  const code = (e: unknown) => (typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined);
+  return code(error) === '23505' || code((error as { cause?: unknown } | null)?.cause) === '23505';
+}
 
 /**
  * hardening — late-bound delete-precondition check. Each
@@ -27,10 +34,19 @@ export type AgentDeletePreconditionCheck = (agentId: string, operatorId: string)
 export class AgentService {
   private deletePreconditionChecks: AgentDeletePreconditionCheck[] = [];
   private externalAgentGuard?: (operatorId: string, agentId: string) => Promise<void>;
+  private externalAgentHider?: (operatorId: string, agentIds: readonly string[]) => Promise<ReadonlySet<string>>;
 
   /** Policy-owned agents are internal implementation records, never public identities. */
   setExternalAgentGuard(guard: (operatorId: string, agentId: string) => Promise<void>) {
     this.externalAgentGuard = guard;
+  }
+
+  /**
+   * The same rule for a whole list in one read: which of these agents the guard would refuse. `list` uses it when set, instead of
+   * calling the guard (two queries) once for every agent of the operator.
+   */
+  setExternalAgentHider(hider: (operatorId: string, agentIds: readonly string[]) => Promise<ReadonlySet<string>>) {
+    this.externalAgentHider = hider;
   }
 
   // operatorRepo is optional — when present, update() gates
@@ -52,6 +68,7 @@ export class AgentService {
     const scoped = new AgentService(new AgentRepository(tx as unknown as Database), this.operatorRepo, this.planLimits);
     scoped.deletePreconditionChecks = this.deletePreconditionChecks;
     if (this.externalAgentGuard) scoped.externalAgentGuard = this.externalAgentGuard;
+    if (this.externalAgentHider) scoped.externalAgentHider = this.externalAgentHider;
     return scoped;
   }
 
@@ -165,6 +182,7 @@ export class AgentService {
     const agent = await this.repo.findById(agentId);
     if (!agent) throw new NotFoundError('Agent', agentId);
     if (agent.operator_id !== operatorId) throw new NotFoundError('Agent', agentId);
+    if (agent.status === 'revoked') throw new AgentNotActiveError(agentId, agent.status);
 
     const current = (agent.allowed_skills ?? []) as string[];
     if (current.includes(skillId)) return agent;
@@ -187,6 +205,10 @@ export class AgentService {
   async list(operatorId: string) {
     const agents = await this.repo.findByOperatorId(operatorId);
     if (!this.externalAgentGuard) return agents;
+    if (this.externalAgentHider) {
+      const hidden = await this.externalAgentHider(operatorId, agents.map((agent) => agent.id));
+      return agents.filter((agent) => !hidden.has(agent.id));
+    }
     const visible = await Promise.all(agents.map(async (agent) => {
       try {
         await this.externalAgentGuard!(operatorId, agent.id);
@@ -257,6 +279,8 @@ export class AgentService {
   }
 
   async update(id: string, operatorId: string, data: {
+    name?: string;
+    description?: string | null;
     status?: string;
     accountability_mode?: string;
     on_warning?: string;
@@ -277,6 +301,8 @@ export class AgentService {
     if (!agent) throw new NotFoundError('Agent', id);
     if (agent.operator_id !== operatorId) throw new NotFoundError('Agent', id);
     await this.externalAgentGuard?.(operatorId, id);
+    // A retired agent is a closed record: nothing about it changes, and it is not switched back on.
+    if (agent.status === 'revoked') throw new AgentNotActiveError(id, agent.status);
 
     // Gate per-agent identity_claim_ids on operator's inheritance mode.
     // In 'auto' mode every agent inherits the full operator claim set —
@@ -295,6 +321,14 @@ export class AgentService {
     }
 
     const updates: Record<string, unknown> = {};
+    if (data.name !== undefined && data.name !== agent.name) {
+      // A name is unique among the customer's agents that are not retired; the index is the last word, the read gives
+      // the plain answer.
+      const taken = await this.repo.findByOperatorAndName(operatorId, data.name);
+      if (taken && taken.id !== id) throw new ConflictError(`Agent "${data.name}" already exists`);
+      updates.name = data.name;
+    }
+    if (data.description !== undefined) updates.description = data.description;
     if (data.status) updates.status = data.status;
     if (data.accountability_mode) updates.accountability_mode = data.accountability_mode;
     if (data.on_warning) updates.on_warning = data.on_warning;
@@ -317,7 +351,15 @@ export class AgentService {
       updates.llm_inject_system_prompt = data.llm_inject_system_prompt;
     if (data.llm_redact_pii !== undefined) updates.llm_redact_pii = data.llm_redact_pii;
 
-    return this.repo.update(id, updates);
+    try {
+      return await this.repo.update(id, updates);
+    } catch (err) {
+      // Two renames to one name at once: the unique index answers the second.
+      if (updates.name !== undefined && isUniqueViolation(err)) {
+        throw new ConflictError(`Agent "${String(updates.name)}" already exists`);
+      }
+      throw err;
+    }
   }
 
   async delete(id: string, operatorId: string) {

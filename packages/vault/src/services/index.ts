@@ -10,6 +10,7 @@ export {
   type OperatorErasureTransaction,
   type BeginOperatorErasureOptions,
 } from './operator-erasure-service.js';
+export { announceAccessRevoked, accessRevokedReason, type AccessKind } from './access-revoked.js';
 export { AgentService } from './agent-service.js';
 export { FleetAdmissionService, decideFleetRequest, type FleetAdmission, type FleetPolicyAuthorization, type PrepareFleetAdmission } from './fleet-admission-service.js';
 export {

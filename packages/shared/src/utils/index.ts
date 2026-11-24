@@ -53,6 +53,7 @@ export {
   safeRouteTemplate,
   safeSentryRelease,
   sanitizeSentryEvent,
+  sentryEnvironment,
   type SafeErrorSummary,
 } from './safe-telemetry.js';
 export { deriveMcpForwardedClientKey, MCP_FORWARDED_CLIENT_KEY_PURPOSE, signForwardedClient } from './forwarded-client-key.js';
@@ -95,6 +96,7 @@ export {
   type AuditEntryHashInput,
   type AuditHashVersion,
   type AuditClaimBindingStatus,
+  type AuditHashActorKind,
 } from './audit-hash.js';
 
 export { computePassportClaimHash } from './passport-claim-hash.js';
@@ -140,7 +142,7 @@ export type { ExtractedEntity, EntityType, ExtractEntitiesOptions } from './enti
 
 // Credential-to-destination binding — a stored credential may only be
 // injected into a request whose host belongs to its connection.
-export { isHostAllowed, hostOfUrl, normalizeAllowedHosts, InvalidAllowedHostError } from './host-binding.js';
+export { isHostAllowed, hostOfUrl, normalizeAllowedHosts, assertPublicAllowedHosts, InvalidAllowedHostError } from './host-binding.js';
 export { deriveConnectionHosts } from './derive-connection-hosts.js';
 
 // Closed operations / closed bodies — a field present but undeclared is a denial.
@@ -465,3 +467,7 @@ export {
   type McpToolListing,
   type McpToolSession,
 } from './mcp-tool-exposure.js';
+export * from './validation-words.js';
+export * from './agent-list-view.js';
+export * from './list-page.js';
+export * from './lean-list-views.js';

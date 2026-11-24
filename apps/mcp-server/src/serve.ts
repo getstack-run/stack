@@ -1,14 +1,14 @@
 // Sentry init - must precede other imports.
 import * as Sentry from '@sentry/node';
 import './secret-files.js';
-import { assertEngineEntryAllowed, installSafeConsoleTelemetry, safeSentryRelease, sanitizeSentryEvent } from '@stack/shared';
+import { assertEngineEntryAllowed, installSafeConsoleTelemetry, safeSentryRelease, sanitizeSentryEvent, sentryEnvironment } from '@stack/shared';
 
 installSafeConsoleTelemetry();
 const sentryDsn = process.env['SENTRY_DSN'];
 if (sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
-    environment: process.env['NODE_ENV'] ?? 'development',
+    environment: sentryEnvironment(),
     tracesSampleRate: 0,
     sendDefaultPii: false,
     // `stack-mcp@<40-hex>` from the deploy workflow, or unset.
@@ -36,10 +36,10 @@ import type { McpServeExtension } from './extension.js';
 //   health.ts            /health and the OpenAI apps challenge
 //   config.ts, types.ts
 export { MCP_DIRECTORY_OAUTH_SCOPES, MCP_OAUTH_SCOPES } from './oauth-scopes.js';
-export { isAllowedOrigin } from './serve/origin.js';
+;
 export { createStackMcpHttpServer } from './serve/server.js';
-export type { StackMcpHttpServer, StackMcpHttpServerOptions } from './serve/types.js';
-export type { McpServeContext, McpServeExtension } from './extension.js';
+export type { StackMcpHttpServer,  } from './serve/types.js';
+export type {  McpServeExtension } from './extension.js';
 
 function isMainModule(): boolean {
   const entry = process.argv[1];

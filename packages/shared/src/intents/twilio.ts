@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Twilio REST API — https://www.twilio.com/docs/usage/api. Base:
 // api.twilio.com/2010-04-01/Accounts/{AccountSid}/…. Auth is Basic with
@@ -18,7 +19,6 @@ const phoneFmt = z
 const phoneList = z.union([phoneFmt, z.array(phoneFmt).min(1)]);
 type PhoneList = z.infer<typeof phoneList>;
 
-const toList = (v: PhoneList): string[] => (Array.isArray(v) ? v : [v]);
 
 function bodyPhoneConstraint(field: 'body.To' | 'body.From', p: PhoneList): Constraint {
   const list = toList(p);

@@ -37,7 +37,7 @@ export interface PromptInjectionMatch {
   encoding?: string;
 }
 
-export type DetectorLayer = 'L1' | 'L2' | 'L3';
+type DetectorLayer = 'L1' | 'L2' | 'L3';
 
 export interface ScanOptions {
   /** Which detector layers to run. Default: ['L1', 'L2']. The proxy

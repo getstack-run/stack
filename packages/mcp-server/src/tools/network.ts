@@ -42,24 +42,6 @@ export const NETWORK_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>> 
   stack_get_verified_status: hint.read('Get STACK-verified status'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const NETWORK_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  // The control socket moves where the account's agents' actions are decided
-  // and where their record is sent. Its scope (accounts:manage) is withheld
-  // from directory tokens.
-  stack_list_network_installs: 'Needs accounts:manage, withheld from directory tokens: it lists the self-hosted installs allowed to have passports countersigned in the account\'s name.',
-  stack_get_network_install: 'Needs accounts:manage, withheld from directory tokens: it shows one self-hosted install and its keys.',
-  stack_register_network_install: 'Needs accounts:manage, withheld from directory tokens: it adds a self-hosted install that can later be given a key.',
-  stack_revoke_network_install_key: 'Needs accounts:manage, withheld from directory tokens: it stops a key and publishes the revocation to other companies.',
-  stack_revoke_network_install: 'Needs accounts:manage, withheld from directory tokens: it stops an install and publishes the revocation to other companies.',
-  stack_publish_network_revocation: 'Needs accounts:manage, withheld from directory tokens: it publishes a revocation to other companies.',
-  stack_list_network_subscriptions: 'Needs accounts:manage, withheld from directory tokens: it shows where STACK posts cross-company revocations.',
-  stack_create_network_subscription: 'Needs accounts:manage, withheld from directory tokens: it makes STACK post to an address outside the account.',
-  stack_delete_network_subscription: 'Needs accounts:manage, withheld from directory tokens: it removes a revocation subscription.',
-  stack_resume_network_subscription: 'Needs accounts:manage, withheld from directory tokens: it makes STACK post to an address outside the account again.',
-  stack_verify_countersignature: 'A public check that needs no OAuth scope; kept off the directory with the rest of the network tools, which are for operators building agent infrastructure.',
-  stack_get_verified_status: 'A public check that needs no OAuth scope; kept off the directory with the rest of the network tools, which are for operators building agent infrastructure.',
-};
 
 /**
  * Installs, revocations and subscriptions: operator only. An agent context is

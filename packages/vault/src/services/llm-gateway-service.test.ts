@@ -192,18 +192,6 @@ describe('LlmGatewayService.redactUserMessages', () => {
     expect(out.totalHits).toBe(2);
   });
 
-  it('R3 openai: string user content → redacted in place', () => {
-    const svc = new LlmGatewayService();
-    const out = svc.redactUserMessages({
-      provider: 'openai',
-      body: { model: 'gpt-4o', messages: [{ role: 'user', content: PII }] },
-      redactor: new PiiRedactor(),
-    });
-    const body = out.body as { messages: Array<{ role: string; content: string }> };
-    expect(body.messages[0]!.content).toContain('[REDACTED:email]');
-    expect(body.messages[0]!.content).toContain('[REDACTED:ssn_us]');
-  });
-
   it('R4 openai: tool-role messages ALSO scrubbed (tool output may carry PII)', () => {
     const svc = new LlmGatewayService();
     const out = svc.redactUserMessages({

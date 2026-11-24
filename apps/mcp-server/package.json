@@ -10,7 +10,7 @@
     "start": "node dist/serve.js",
     "test": "node --import tsx --test src/serve.test.ts",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-native/bin/tsc --noEmit",
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {

@@ -51,7 +51,7 @@ export {
   type PassportJWTPayload,
   type PassportServiceDependencies,
 } from './passport/types.js';
-export { passportAuthorityAgentKeyThumbprint } from './passport/authority-refs.js';
+;
 export {
   identityClaimIdsForRefresh,
   identityClaimIsExpired,
@@ -161,7 +161,7 @@ export class PassportService {
    */
   async verifyDetailed(
     token: string,
-    options?: { service_id?: string; check_freshness?: boolean },
+    options?: VerifyOptions,
   ): Promise<{
     claims: PassportJWTPayload;
     record: NonNullable<Awaited<ReturnType<PassportRepository['findByJti']>>> | null;

@@ -34,16 +34,12 @@ export {
   AuthorityApprovalCeremonyRejectedError,
   PinnedAuthorityApprovalDecisionVerifier,
 } from './authority/approval-verifier.js';
-export type {
-  ResolvedAuthorityApprovalDecision,
-  AuthorityApprovalVerifierCandidate,
-} from './authority/approval-verifier.js';
+;
 export type {
   VerifiedAuthorityProof,
   AuthorityProofAdapter,
   CreateLegacyIdentityProofFacadeInput,
   AuthorityProofCollectionWorkflowRecord,
-  LegacyIdentityClaimReference,
   AuthorityProofCallbackAuthContext,
   AuthorityClaimIssuer,
   AuthorityServiceDeps,
@@ -65,22 +61,16 @@ export {
   STACK_PROXY_BRIDGE_PROTOCOL_VERSION,
 } from './authority/profile-validators.js';
 export type {
-  AuthorityProofStatus,
-  AuthorityBindingStatus,
   AuthorityDbTransaction,
-  AuthorityPrincipalRecord,
   AuthorityProofProfileVersionRecord,
   AuthorityReceiverRecord,
   AuthorityReceiverProfileRecord,
   AuthorityProofRecord,
   AuthorityBindingRecord,
-  AuthorityErasureTargetKind,
   AuthorityErasureTarget,
   AuthorityErasureTombstone,
   AuthorityBindingProofRecord,
   AuthorityReceiverKeyRecord,
-  AuthorityApprovalClaimContext,
-  AuthorityApprovalRequestRecord,
   AuthorityEvaluationInput,
   AuthorityRuntimeBoundary,
   AuthorityMutationActor,
@@ -88,9 +78,7 @@ export type {
   AuthorityUseInsert,
   AuthorityUseRecord,
   AuthorityReceiverAuthContext,
-  ReceiverTransactionReceiptView,
   AuthorityPresentationRecord,
-  AuthorityPresentationPatch,
   ReceiverTransactionReceiptRecord,
 } from './authority/records.js';
 export { StackDirectPostJwtV1Protocol } from './authority/stack-direct-post-protocol.js';

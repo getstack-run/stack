@@ -7,7 +7,7 @@ from typing import Any, cast
 
 from ._authority_request import authority_request_headers
 from .client import HttpClient
-from .types import Skill, SkillInvocation, SkillRequest
+from .types import Skill, SkillInvocation, SkillRequest, SkillRequestBoardItem
 
 
 def _to_skill(data: dict[str, Any]) -> Skill:
@@ -49,6 +49,19 @@ def _to_request(data: dict[str, Any]) -> SkillRequest:
     return SkillRequest(
         id=data["id"],
         operator_id=data["operator_id"],
+        description=data["description"],
+        desired_input_schema=data.get("desired_input_schema"),
+        desired_output_schema=data.get("desired_output_schema"),
+        max_price_cents=data.get("max_price_cents"),
+        tags=data.get("tags", []),
+        status=data.get("status", "open"),
+        created_at=data["created_at"],
+    )
+
+
+def _to_board_item(data: dict[str, Any]) -> SkillRequestBoardItem:
+    return SkillRequestBoardItem(
+        id=data["id"],
         description=data["description"],
         desired_input_schema=data.get("desired_input_schema"),
         desired_output_schema=data.get("desired_output_schema"),
@@ -231,7 +244,7 @@ class SkillService:
         status: str | None = None,
         limit: int | None = None,
         offset: int | None = None,
-    ) -> list[SkillRequest]:
+    ) -> list[SkillRequestBoardItem]:
         params: dict[str, str] = {}
         if status:
             params["status"] = status
@@ -240,7 +253,7 @@ class SkillService:
         if offset is not None:
             params["offset"] = str(offset)
         data = self._client.get("/v1/skill-requests", params=params)
-        return [_to_request(r) for r in data]
+        return [_to_board_item(r) for r in data]
 
     def get_request(self, request_id: str) -> SkillRequest:
         return _to_request(self._client.get(f"/v1/skill-requests/{request_id}"))

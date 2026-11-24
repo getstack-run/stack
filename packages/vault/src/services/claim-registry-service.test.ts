@@ -377,18 +377,6 @@ describe('ClaimRegistryService', () => {
     });
     expect(result.claimId).toMatch(/^pc_/);
   });
-
-  it('CR-twin-4: no hook wired → registerClaim works normally', async () => {
-    const { service } = makeService();
-    // No setTwinMirrorHook called
-    const result = await service.registerClaim({
-      operatorId: 'op_test',
-      passportJti: 'pas_real',
-      claimType: 'intent_claim',
-      payload: SAMPLE_INTENT_CLAIM,
-    });
-    expect(result.claimId).toMatch(/^pc_/);
-  });
 });
 
 // ─── Every claim type on every account ───

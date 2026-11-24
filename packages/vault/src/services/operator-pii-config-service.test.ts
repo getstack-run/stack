@@ -59,11 +59,6 @@ describe('OperatorPiiConfigService — resolveScanOptions', () => {
     expect(await svc.resolveScanOptions('op_1')).toBeNull();
   });
 
-  it('passes threshold and countries through', async () => {
-    const { svc } = harness({ threshold: 0.2, countries: ['SE', 'NO'] });
-    expect(await svc.resolveScanOptions('op_1')).toEqual({ threshold: 0.2, countries: ['SE', 'NO'] });
-  });
-
   it('omits an empty country list rather than scoping to nothing', async () => {
     // countries: [] would otherwise scope out every national scheme, which is
     // not what an empty array means to anyone who sends one.

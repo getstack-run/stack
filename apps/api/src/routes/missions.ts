@@ -26,7 +26,7 @@ import { z } from 'zod';
 import {
   ConflictError, ForbiddenError, InvalidRequestError, NotFoundError, FleetMissionStartInput, IssuePassportInputObject,
   MakingOrdersAllowance, MissionLimitBehaviorInput, MissionRecipientsInput, MissionReviewInput, SetMissionMakingAllowanceInput,
-  OAUTH_RESOURCE_MCP_DIRECTORY, buildRecipientPins, canonicalize, safeErrorSummary, sha256, type RecipientPin,
+  buildRecipientPins, canonicalize, safeErrorSummary, sha256, type RecipientPin,
 } from '@stack/shared';
 import type { MissionOpenInput } from '@stack/vault';
 import type { Services } from '../config/services.js';
@@ -273,11 +273,6 @@ export const OperatorMissionStartInput = z.object({
  * live.
  */
 export async function startOperatorMission(services: Services, request: FastifyRequest, raw: unknown) {
-  // The connector directory serves neither a Passport nor this one-call form (its tool profile leaves both out), so a
-  // directory token is refused here even though its scope ceiling holds the scopes of the two calls.
-  if (request.oauthResource === OAUTH_RESOURCE_MCP_DIRECTORY) {
-    throw new ForbiddenError('A connector-directory token cannot start a Mission and issue its Passport.');
-  }
   // Opening a Mission and issuing a Passport change what an agent may do: a read-only member may not.
   requireRole(request, 'standard');
   const input = OperatorMissionStartInput.parse(raw);
@@ -390,7 +385,7 @@ export function registerMissionsRoutes(app: FastifyInstance, services: Services)
       await request.meterCommit?.();
       // Same operation as POST /v1/missions/start (opens the mission and
       // issues its passport), so it records the same metered action.
-      await services.audit.write({ ctx: auditCtx(request, {}), layer: 'vault', action: 'mission.start', outcome: 'success', duration_ms: 0 });
+      await services.audit.write({ ctx: auditCtx(request, { agent_id: request.agentId }), layer: 'vault', action: 'mission.start', outcome: 'success', duration_ms: 0 });
       return reply.status(201).send({ mission_id: mission.mission_id, claim_id: mission.claim_id, expires_at: mission.expires_at.toISOString() });
     }
     if (request.agentId) await services.fleet.assertUnboundIssue(request.operatorId, request.agentId);
@@ -409,7 +404,7 @@ export function registerMissionsRoutes(app: FastifyInstance, services: Services)
     const result = await services.mission.open(missionOpenInput(request.operatorId, body, assignedAgentId, pins));
 
     await services.audit.write({
-      ctx: auditCtx(request, {}),
+      ctx: auditCtx(request, { agent_id: assignedAgentId }),
       layer: 'vault',
       action: 'mission.open',
       outcome: 'success',
@@ -449,7 +444,7 @@ export function registerMissionsRoutes(app: FastifyInstance, services: Services)
           ...(body.output !== undefined ? { output: body.output } : {}),
         });
         await services.audit.write({
-          ctx: auditCtx(request, {}),
+          ctx: auditCtx(request, { ...existing.assigned_agent_id ? { agent_id: existing.assigned_agent_id } : {} }),
           layer: 'vault',
           action: 'mission.complete',
           outcome: 'success',
@@ -495,7 +490,7 @@ export function registerMissionsRoutes(app: FastifyInstance, services: Services)
           ...(body.notes !== undefined ? { notes: body.notes } : {}),
         });
         await services.audit.write({
-          ctx: auditCtx(request, {}),
+          ctx: auditCtx(request, { ...existing.assigned_agent_id ? { agent_id: existing.assigned_agent_id } : {} }),
           layer: 'vault',
           action: body.reason === 'adversarial' ? 'mission.revoke_adversarial' : 'mission.revoke',
           outcome: 'success',

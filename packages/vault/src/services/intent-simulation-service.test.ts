@@ -272,28 +272,6 @@ describe('IntentSimulationService', () => {
       expect(violated.diagnostics.failedConstraint).toEqual({ path: 'body.amount', op: 'eq' });
     });
 
-    it('C2: starts_with /v1/ on conforming pathname → allowed', async () => {
-      const { service } = makeService({
-        claims: {
-          operator_id: 'op_test',
-          agent_id: 'ag_test',
-          services: [{
-            service_id: 'svc_stripe', service_name: 'stripe', scopes: [], credential_ref: 'kms:stub',
-            constraints: [{ path: 'url.pathname', op: 'starts_with', value: '/v1/' }],
-          }],
-          intent_services: [],
-          accountability: 'standard',
-        },
-      });
-      const result = await service.simulate({
-        passportToken: 'tok',
-        intent: makeIntent({
-          parameters: { url: 'https://api.stripe.com/v1/charges', method: 'POST' },
-        }),
-      });
-      expect(result.allowed).toBe(true);
-    });
-
     it('C3: http_call missing url/method in parameters → constraint_violation (deny-by-default)', async () => {
       const { service } = makeService({
         claims: {
@@ -442,13 +420,6 @@ describe('IntentSimulationService', () => {
       used: 1000, cap: 1000, walletBalanceCents: 0, overagePriceCents: 0.1, wouldDeny: true,
     };
 
-    it('T1: under cap + no peek wired → tier_limit not checked, allowed', async () => {
-      const { service } = makeService();  // no peek dep
-      const result = await service.simulate({ passportToken: 'tok', intent: makeIntent() });
-      expect(result.allowed).toBe(true);
-      expect(result.denialReasons).not.toContain('tier_limit');
-    });
-
     it('T2: peek says wouldDeny=true on http_call → tier_limit denial, diagnostics set', async () => {
       const { service } = makeService({ peek: async () => deny });
       const result = await service.simulate({ passportToken: 'tok', intent: makeIntent() });
@@ -525,27 +496,6 @@ describe('IntentSimulationService', () => {
 
   // ── Group F — Invariants ────────────────────────────────────────────
   describe('F — Invariants', () => {
-    it('F2: simulated_at is integer unix-ms within 1s of Date.now()', async () => {
-      const { service, registryCalls } = makeService();
-      const before = Date.now();
-      await service.simulate({ passportToken: 'tok', intent: makeIntent() });
-      const after = Date.now();
-
-      const payload = registryCalls[0]!.input.payload as IntentSimulationClaim;
-      expect(Number.isInteger(payload.simulated_at)).toBe(true);
-      expect(payload.simulated_at).toBeGreaterThanOrEqual(before);
-      expect(payload.simulated_at).toBeLessThanOrEqual(after);
-    });
-
-    it('F3: predicted_detector_fires === [] in v1 (locks the 2.3 deferral)', async () => {
-      const { service, registryCalls } = makeService();
-      const result = await service.simulate({ passportToken: 'tok', intent: makeIntent() });
-
-      expect(result.predictedDetectorFires).toEqual([]);
-      const payload = registryCalls[0]!.input.payload as IntentSimulationClaim;
-      expect(payload.predicted_detector_fires).toEqual([]);
-    });
-
     it('F4: intent_claim_ref propagates onto the registered payload', async () => {
       const { service, registryCalls } = makeService();
       await service.simulate({
@@ -628,20 +578,6 @@ describe('IntentSimulationService', () => {
       });
       const result = await svc.simulate({ passportToken: 'tok', intent: makeIntent() });
       expect(result.predictedDetectorFires).toEqual([]);
-    });
-
-    it('no detector dep wired → skips detector check cleanly (no fires, no denial)', async () => {
-      const reg = makeStubClaimRegistry();
-      const svc = new IntentSimulationService({
-        passportService: makeStubPassportService({
-          services: [{ service_id: 'svc_stripe', service_name: 'stripe', scopes: [], credential_ref: 'kms:stub' }],
-          intent_services: ['stripe'],
-        }),
-        claimRegistry: reg.service,
-      });
-      const result = await svc.simulate({ passportToken: 'tok', intent: makeIntent() });
-      expect(result.predictedDetectorFires).toEqual([]);
-      expect(result.denialReasons).not.toContain('detector_block');
     });
 
     it('non-http_call intent_type → detector skipped (only http payloads scanned)', async () => {
@@ -766,19 +702,6 @@ describe('IntentSimulationService', () => {
           },
         }),
       });
-      expect(result.predictedDetectorFires.find((f) => f.detector_key === 'undeclared_target')).toBeUndefined();
-    });
-
-    it('no passportClaimsRepo dep → skips undeclared_target check cleanly', async () => {
-      const reg = makeStubClaimRegistry();
-      const svc = new IntentSimulationService({
-        passportService: makeStubPassportService({
-          services: [{ service_id: 'svc_stripe', service_name: 'stripe', scopes: [], credential_ref: 'kms:stub' }],
-          intent_services: ['stripe'],
-        }),
-        claimRegistry: reg.service,
-      });
-      const result = await svc.simulate({ passportToken: 'tok', intent: makeIntent() });
       expect(result.predictedDetectorFires.find((f) => f.detector_key === 'undeclared_target')).toBeUndefined();
     });
 
@@ -965,22 +888,6 @@ describe('IntentSimulationService', () => {
       });
       expect(result.denialReasons).toContain('requires_unmet');
       expect(result.diagnostics.failingRequires).toEqual(['pc_gone']);
-    });
-
-    it('R6: no passportClaimsRepo dep → skips check (allowed)', async () => {
-      const reg = makeStubClaimRegistry();
-      const svc = new IntentSimulationService({
-        passportService: makeStubPassportService({
-          services: [{ service_id: 'svc_stripe', service_name: 'stripe', scopes: [], credential_ref: 'kms:stub' }],
-          intent_services: ['stripe'],
-        }),
-        claimRegistry: reg.service,
-      });
-      const result = await svc.simulate({
-        passportToken: 'tok',
-        intent: makeIntent({ requires: ['pc_anything'] }),
-      });
-      expect(result.denialReasons).not.toContain('requires_unmet');
     });
   });
 

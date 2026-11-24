@@ -23,7 +23,7 @@ const FORBIDDEN_WIRE_KEYS = new Set([
   'private_key',
 ]);
 
-export function assertSafeAuthorityResponse(value: unknown): void {
+function assertSafeAuthorityResponse(value: unknown): void {
   visit(value, new Set<object>());
 }
 

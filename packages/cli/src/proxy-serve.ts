@@ -125,10 +125,10 @@ async function callGateway(
 // rotating, the lease reads the Mission; if it was revoked the lease goes
 // dead and every later call errors until the operator restarts the shim.
 
-export const MISSION_ROTATE_GRACE_SECONDS = 120;
-export const PASSPORT_REFRESH_GRACE_SECONDS = 60;
-export const DEFAULT_MISSION_TTL_SECONDS = 3600;
-export const MIN_MISSION_TTL_SECONDS = 300;
+const MISSION_ROTATE_GRACE_SECONDS = 120;
+const PASSPORT_REFRESH_GRACE_SECONDS = 60;
+const DEFAULT_MISSION_TTL_SECONDS = 3600;
+const MIN_MISSION_TTL_SECONDS = 300;
 
 export interface MissionStartResult {
   mission_id: string;

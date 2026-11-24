@@ -13,7 +13,7 @@ const FETCH_CALL = /(^|[^.\w])fetch\(/;
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export type ImportedPin = { literal: string; exportedFrom: string; name: string };
+type ImportedPin = { literal: string; exportedFrom: string; name: string };
 export type PinTable = Record<string, string | ImportedPin>;
 
 function walk(dir: string, skipHosted: boolean, out: string[] = []): string[] {

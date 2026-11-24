@@ -289,6 +289,20 @@ class SkillRequest:
     created_at: str = ""
 
 
+@dataclass
+class SkillRequestBoardItem:
+    """An open request as the board shows it: nothing says who asked."""
+
+    id: str
+    description: str
+    desired_input_schema: dict[str, Any] | None = None
+    desired_output_schema: dict[str, Any] | None = None
+    max_price_cents: int | None = None
+    tags: list[str] = field(default_factory=list)
+    status: str = "open"
+    created_at: str = ""
+
+
 # ─── Identity ────────────────────────────────────────────────────────
 
 

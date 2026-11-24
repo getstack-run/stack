@@ -45,7 +45,7 @@ export function positional(args: string[], what: string): string {
   return value;
 }
 
-export const PASSPORT_ARGV_FLAGS = new Set(['--passport', '--passport-token', '--token']);
+const PASSPORT_ARGV_FLAGS = new Set(['--passport', '--passport-token', '--token']);
 
 export function refusePassportInArgv(args: string[]): void {
   if (args.some((arg) => PASSPORT_ARGV_FLAGS.has(arg.split('=')[0] ?? arg))) {
@@ -61,6 +61,11 @@ export async function readPassport(): Promise<string> {
 
 export function passportHeaders(token: string | undefined): { headers?: Record<string, string> } {
   return token === undefined ? {} : { headers: { 'X-Passport-Token': token } };
+}
+
+/** The headers of a call that runs as the account agent: its Passport is read from stdin when `--passport-stdin` is given. */
+export async function stdinPassportHeaders(args: string[]): Promise<{ headers?: Record<string, string> }> {
+  return takeSwitch(args, '--passport-stdin') ? passportHeaders(await readPassport()) : {};
 }
 
 /** A JSON object read from `--file`; anything else is refused. */

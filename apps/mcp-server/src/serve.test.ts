@@ -9,6 +9,7 @@ import type { SessionEntry } from './serve/types.js';
 import { createStackMcpHttpServer, MCP_DIRECTORY_OAUTH_SCOPES, MCP_OAUTH_SCOPES } from './serve.js';
 import { DEFAULT_MAX_SESSIONS_PER_BEARER, DEFAULT_MAX_SESSIONS_PER_PROCESS, PROCESS_BASE_HEAP_MB, PROCESS_HEAP_LIMIT_MB, REQUEST_HEADROOM_FRACTION, SESSION_HEAP_MB } from './serve/config.js';
 import { authContextResponse, closeServers, initialize, initializeBody, initializeSession, openChunkedPost, requestExistingSession, startServer, DIRECTORY_RESOURCE, DIRECTORY_METADATA, boundAuthContextResponse, resourceAwareFetch } from './serve.test-support.js';
+import { SESSION_NOT_FOUND_MESSAGE } from './serve/responses.js';
 
 it('applies security headers to discovery and unauthenticated errors', async () => {
   const { baseUrl } = await startServer({ oauthEnabled: true });
@@ -331,7 +332,7 @@ describe('STACK MCP HTTP authentication', () => {
     });
 
     assert.equal(response.status, 404);
-    assert.deepEqual(await response.json(), { error: 'Session not found' });
+    assert.deepEqual(await response.json(), { error: 'Session not found', message: SESSION_NOT_FOUND_MESSAGE });
     assert.equal(server.sessionCount(), 1, 'a mismatched bearer must not delete the old session');
 
     const reinitialized = await initialize(baseUrl, 'access-token-b');
@@ -833,7 +834,7 @@ describe('STACK MCP session eviction at the cap', () => {
 
     const gone = await requestExistingSession(baseUrl, 'access-token-a', first, { jsonrpc: '2.0', id: 50, method: 'ping', params: {} });
     assert.equal(gone.status, 404);
-    assert.deepEqual(await gone.json(), { error: 'Session not found' });
+    assert.deepEqual(await gone.json(), { error: 'Session not found', message: SESSION_NOT_FOUND_MESSAGE });
     for (const id of [second, third]) {
       const alive = await requestExistingSession(baseUrl, 'access-token-a', id, { jsonrpc: '2.0', id: 51, method: 'ping', params: {} });
       assert.equal(alive.status, 200);
@@ -861,7 +862,9 @@ describe('STACK MCP HTTP availability limits', () => {
       body: JSON.stringify({ payload: 'x'.repeat(128) }),
     });
     assert.equal(response.status, 413);
-    assert.deepEqual(await response.json(), { error: 'MCP request exceeds size limit' });
+    const refusal = (await response.json()) as { error: string };
+    assert.match(refusal.error, /^MCP request exceeds the size limit of 64 bytes\./);
+    assert.match(refusal.error, /stack_drive_upload_link/);
     assert.equal(authenticationCalls, 0);
   });
 
@@ -878,7 +881,7 @@ describe('STACK MCP HTTP availability limits', () => {
     pending.request.end('"}');
     const response = await pending.response;
     assert.equal(response.status, 413);
-    assert.deepEqual(JSON.parse(response.body), { error: 'MCP request exceeds size limit' });
+    assert.match((JSON.parse(response.body) as { error: string }).error, /^MCP request exceeds the size limit of 64 bytes\..*stack_drive_upload_link/);
   });
 
   it('times out a slow body, tears down its session, and keeps health responsive', async () => {
@@ -1419,7 +1422,12 @@ describe('directory endpoint', () => {
     assert.equal(body.resource, DIRECTORY_RESOURCE);
     assert.deepEqual(body.authorization_servers, ['https://api.test']);
     assert.deepEqual(body.scopes_supported, [...MCP_DIRECTORY_OAUTH_SCOPES]);
+    // The directory is issued the same default scopes as /mcp, so the tools it serves work there.
+    assert.deepEqual(body.scopes_supported, [...MCP_OAUTH_SCOPES]);
     for (const scope of ['proxy:write', 'skills:invoke', 'services:connect', 'intents:write']) {
+      assert.ok((body.scopes_supported as string[]).includes(scope), scope);
+    }
+    for (const scope of ['admin', 'credentials:read', 'credentials:write']) {
       assert.ok(!(body.scopes_supported as string[]).includes(scope), scope);
     }
     for (const scope of body.scopes_supported) {
@@ -1459,9 +1467,11 @@ describe('directory endpoint', () => {
     const names = await toolNamesAt(baseUrl, '/directory', 'directory-token', sessionId);
     assert.ok(names.includes('stack_list_agents'));
     assert.ok(names.includes('stack_revoke_passport'));
-    for (const excluded of ['stack_proxy_request', 'stack_invoke_skill', 'stack_connect_service', 'stack_issue_passport', 'stack_repo_state']) {
-      assert.ok(!names.includes(excluded), excluded);
+    // Everything the engine serves is listed, the tools that were left out before included; only the staff tools stay out.
+    for (const served of ['stack_proxy_request', 'stack_connect_service', 'stack_issue_passport']) {
+      assert.ok(names.includes(served), served);
     }
+    assert.ok(!names.includes('stack_repo_state'));
   });
 
   it('refuses a /mcp token on /directory with the directory challenge', async () => {
@@ -1508,7 +1518,7 @@ describe('directory endpoint', () => {
       'Mcp-Session-Id': sessionId,
     });
     assert.equal(crossed.status, 404);
-    assert.deepEqual(await crossed.json(), { error: 'Session not found' });
+    assert.deepEqual(await crossed.json(), { error: 'Session not found', message: SESSION_NOT_FOUND_MESSAGE });
     assert.equal(server.sessionCount(), 1, 'the crossed request must not delete the session');
   });
 

@@ -10,7 +10,7 @@ import { isRedisUnavailableError } from '@stack/shared';
  * inspects both code and message at each level.
  */
 
-export const TRANSIENT_DB_ERROR_CODES = new Set([
+const TRANSIENT_DB_ERROR_CODES = new Set([
   'CONNECT_TIMEOUT', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT',
   'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET',
   '57P01', // postgres admin_shutdown
@@ -20,7 +20,7 @@ export const TRANSIENT_DB_ERROR_CODES = new Set([
   '08001', // sqlclient_unable_to_establish_sqlconnection
 ]);
 
-export const TRANSIENT_MESSAGE_RE =
+const TRANSIENT_MESSAGE_RE =
   /pgbouncer|connection (?:closed|reset|terminated)|connect.*timeout|server closed the connection/i;
 
 export function isTransientDbError(err: unknown): boolean {

@@ -1,11 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   assertBuiltDependenciesFresh,
   findStaleBuilds,
-  hashBuildInputs,
   staleBuildMessage,
   STAMP_FILE,
   writeBuildStamp,
@@ -109,16 +108,6 @@ describe('refusing to test against a build that does not match its source', () =
     write('shared/src/types.d.ts', 'declare const x: 1;');
     write('shared/src/__tests__/x.ts', 'new');
     expect(findStaleBuilds(packagesDir, ['shared', 'absent'])).toEqual([]);
-  });
-
-  it('hashes the same inputs to the same value and writes the stamp into dist', () => {
-    write('shared/src/a.ts', 'export const a = 1;\n');
-    const first = hashBuildInputs(pkgDir('shared'));
-    expect(hashBuildInputs(pkgDir('shared')).hash).toBe(first.hash);
-    expect(Object.keys(first.files)).toEqual(['../../tsconfig.base.json', 'src/a.ts']);
-    const written = writeBuildStamp(pkgDir('shared'));
-    expect(written).toBe(first.hash);
-    expect(JSON.parse(readFileSync(join(pkgDir('shared'), 'dist', STAMP_FILE), 'utf8')).hash).toBe(first.hash);
   });
 
   it('throws before a run when stale, and can be skipped in CI or on request', () => {

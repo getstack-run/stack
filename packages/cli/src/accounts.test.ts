@@ -281,6 +281,17 @@ describe('account CLI wire contract', () => {
     expect(sources[1]).toContain("readSecretFromStdin('Passport token: ')");
   });
 
+  it('adds a piece with an idempotency key and refuses options that belong to another piece', async () => {
+    await cmdAccounts(['add-piece', ACCOUNT, '--piece', 'inbox', '--domain', 'mail.example.com', '--idempotency-key', 'add-inbox-0001']);
+    expect(api).toHaveBeenNthCalledWith(1, 'POST', `/v1/accounts/${ACCOUNT}/pieces`, {
+      body: { piece: 'inbox', inbox: { domain: 'mail.example.com' } }, headers: { 'Idempotency-Key': 'add-inbox-0001' },
+    });
+    await expect(cmdAccounts(['add-piece', ACCOUNT, '--piece', 'inbox', '--idempotency-key', 'short'])).rejects.toThrow(/idempotency-key/);
+    await expect(cmdAccounts(['add-piece', ACCOUNT, '--piece', 'phone', '--domain', 'x.example.com', '--idempotency-key', 'add-phone-0001'])).rejects.toThrow(/inbox piece/);
+    await expect(cmdAccounts(['add-piece', ACCOUNT, '--piece', 'passport', '--idempotency-key', 'add-phone-0001'])).rejects.toThrow(/--piece must be/);
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+
   it('resumes a piece at once, with no approval', async () => {
     await cmdAccounts(['resume', ACCOUNT, '--piece', 'phone']);
     expect(api).toHaveBeenNthCalledWith(1, 'POST', `/v1/accounts/${ACCOUNT}/pieces/resume`, { body: { piece: 'phone' } });
@@ -399,17 +410,6 @@ describe('the generic tool run from the CLI', () => {
 });
 
 describe('the ready tools are gone from the CLI', () => {
-  it('has no ready action, and no source that names a ready tool', async () => {
-    await expect(cmdAccounts(['tools', ACCOUNT, 'ready'])).rejects.toThrow(/discover, inspect, run or run-get/);
-    await expect(cmdAccounts(['tools', ACCOUNT, 'ready', 'run', '--tool', 'web_search'])).rejects.toThrow(/discover, inspect, run or run-get/);
-    expect(api).not.toHaveBeenCalled();
-    const { readdirSync, readFileSync } = await vi.importActual<typeof import('node:fs')>('node:fs');
-    const dir = new URL('.', import.meta.url);
-    const offenders = readdirSync(dir)
-      .filter((name) => name.endsWith('.ts') && name !== 'accounts.test.ts')
-      .filter((name) => /READY_TOOLS|tools\/ready|ready tool|image_generate|speech_generate|video_generate|web_scrape|social_read/.test(readFileSync(new URL(name, dir), 'utf8')));
-    expect(offenders).toEqual([]);
-  });
 });
 
 describe('signing keys and identity from the CLI', () => {
@@ -436,11 +436,6 @@ describe('signing keys and identity from the CLI', () => {
     expect(api).toHaveBeenNthCalledWith(4, 'PUT', `${base}/identity`, { body: { enabled: false } });
     expect(api).toHaveBeenNthCalledWith(5, 'PUT', `${base}/identity`, { body: { enabled: true } });
     await expect(cmdAccounts(['identity', ACCOUNT, 'sideways'])).rejects.toThrow(/get, show-name, hide-name, on or off/);
-  });
-
-  it('has no AI disclosure command: STACK adds no line to what an agent sends', async () => {
-    await expect(cmdAccounts(['disclosure', ACCOUNT])).rejects.toThrow(/Invalid input/);
-    expect(api).not.toHaveBeenCalled();
   });
 });
 

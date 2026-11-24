@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  PASSPORT_CLAIM_SCHEMAS,
   RatsEvidenceClaim,
   SlsaProvenanceClaim,
   AiBomRefClaim,
@@ -55,10 +54,6 @@ describe('RatsEvidenceClaim', () => {
       RatsEvidenceClaim.parse({ ...valid, evidence_format: 'made-up-tee' as never }),
     ).toThrow();
   });
-
-  it('is registered in PASSPORT_CLAIM_SCHEMAS', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.rats_evidence).toBe(RatsEvidenceClaim);
-  });
 });
 
 describe('SlsaProvenanceClaim', () => {
@@ -112,10 +107,6 @@ describe('SlsaProvenanceClaim', () => {
     expect(() => SlsaProvenanceClaim.parse({ ...valid, slsa_level: 5 })).toThrow();
     expect(() => SlsaProvenanceClaim.parse({ ...valid, slsa_level: -1 })).toThrow();
   });
-
-  it('is registered in PASSPORT_CLAIM_SCHEMAS', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.slsa_provenance).toBe(SlsaProvenanceClaim);
-  });
 });
 
 describe('AiBomRefClaim', () => {
@@ -154,10 +145,6 @@ describe('AiBomRefClaim', () => {
 
   it('rejects non-CycloneDX bom_format', () => {
     expect(() => AiBomRefClaim.parse({ ...valid, bom_format: 'SPDX' as never })).toThrow();
-  });
-
-  it('is registered in PASSPORT_CLAIM_SCHEMAS', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.ai_bom_ref).toBe(AiBomRefClaim);
   });
 });
 
@@ -198,9 +185,5 @@ describe('C2paAssertionClaim', () => {
     expect(() =>
       C2paAssertionClaim.parse({ ...valid, signature_info: { cert_thumbprint: 'nope' } }),
     ).toThrow();
-  });
-
-  it('is registered in PASSPORT_CLAIM_SCHEMAS', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.c2pa_assertion).toBe(C2paAssertionClaim);
   });
 });

@@ -9,8 +9,8 @@ import { SignJWT, exportJWK, exportPKCS8, generateKeyPair, importPKCS8 } from 'j
 
 /** Who an install's signed requests are addressed to. */
 export const NETWORK_AUDIENCE = 'stack:network';
-export const NETWORK_INSTALL_PROOF_TYP = 'stack-install+jwt';
-export const NETWORK_INSTALL_POP_TYP = 'stack-install-pop+jwt';
+const NETWORK_INSTALL_PROOF_TYP = 'stack-install+jwt';
+const NETWORK_INSTALL_POP_TYP = 'stack-install-pop+jwt';
 
 /** A proof lives this long by default, in seconds; the API accepts at most 120. */
 export const INSTALL_PROOF_LIFETIME_SECONDS = 60;

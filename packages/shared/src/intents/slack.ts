@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Slack Web API — https://api.slack.com/methods. All calls POST JSON to
 // slack.com/api/{method}. Intents gate on method path + (where relevant)
@@ -11,7 +12,6 @@ import { defineIntent } from './types.js';
 
 const channelList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 type ChannelList = z.infer<typeof channelList>;
-const toList = (v: ChannelList): string[] => (Array.isArray(v) ? v : [v]);
 
 const userList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 type UserList = z.infer<typeof userList>;

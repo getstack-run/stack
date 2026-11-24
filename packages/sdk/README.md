@@ -113,11 +113,11 @@ For revocation-aware verdicts, combine with a short cache against `POST /v1/pass
 
 | Property | Typical use |
 |---|---|
-| `stack.agents` | Register (a new agent starts `logged`), set up an agent with its first grants and hosts as one approval, list, update, delete, unblock agents; dismiss an agent's open warnings; read an agent's permissions |
-| `stack.passports` | Issue, verify, delegate, refresh, revoke passports; checkpoints, checkouts and review decisions |
+| `stack.agents` | Register (a new agent starts `logged`), set up an agent with its first grants and hosts as one approval, list (`list` is every agent; `listPage({ limit, after, view })` is a page of summaries), update, delete, unblock agents; dismiss an agent's open warnings; read an agent's permissions |
+| `stack.passports` | Issue, verify, delegate, refresh, revoke passports; list the active ones (`listActive`, or `listActivePage` for a page of summaries); checkpoints, checkouts and review decisions |
 | `stack.missions` | Start (open and issue a passport in one call), open, renew, complete, revoke Missions; activity and Operator reviews |
 | `stack.authority` | Authority principals, proofs, bindings, receivers and evidence reads |
-| `stack.services` | Connect OAuth / custom credentials, one-time connect links (`createConnectLink`, `getConnectLink`, `listConnectLinks`), grant agent access |
+| `stack.services` | Connect OAuth / custom credentials, one-time connect links (`createConnectLink`, `getConnectLink`, `listConnectLinks`), replace a connection's key (`replaceCredential`, or `createConnectLink({ connection_id })` so the person enters it; the connection keeps its id, name and grants), disconnect (the answer names `agents_losing_access`; `agentsHoldingGrants` reads them first), list the catalogue by page (`listAvailablePage`), grant agent access |
 | `stack.credentials` | Retrieve decrypted credentials (agent-side) |
 | `stack.proxy` | Make outbound HTTP calls; scope and constraints enforced server-side; read an operation's delivery state |
 | `stack.llm` | LLM gateway: Anthropic and OpenAI call shapes, any OpenRouter model and endpoint (`openrouter.request(method, path, options)` and `openrouter.requestBytes(...)` for an answer that is a file; `openrouter.chat.completions` stays), images on your own OpenAI key (`openai.images.generate`), plus usage queries. On an agent account's STACK key, `maxCostCents` is the most a call holds (a cost above it is taken from the account's credit at once) and the call is charged what OpenRouter reports it cost |
@@ -276,6 +276,18 @@ If the wallet cannot pay for the storage past the free amount, the drive is read
 
 `upload`, `createUploadLink`, `uploadToLink`, `list`, `get`, `read`, `update`, `delete`, `share`, `links` and `revokeLink` cover the whole surface. A share link allows the downloads you name (any number from one; 100 when you name none) and is refused with 409 `DRIVE_LINKS_PAUSED` while STACK has paused the account's links after a download spike. A drop-off hands files over too: `dropoffs.deposit(id, agentId, payload, { driveFiles: [file.id] })` opens them to the collector, and `dropoffs.collect` returns them as `drive_files`.
 
+## Changing an agent, adding a piece to an account
+
+```ts
+// Change an agent's description or settings: only the fields you send change.
+await stack.agents.update(agent.id, { description: 'Answers refund tickets' });
+
+// Add a piece (inbox, phone, wallet, browser, card, making or workspace) to an account that was opened without it.
+// Owner or admin only; never metered. `idempotencyKey` is 8 to 128 characters; a retry with the same key and input
+// returns the same account, and a piece the account already has is a 409.
+await stack.accounts.addPiece(accountId, { piece: 'browser' }, { idempotencyKey: 'add-browser-support-1' });
+```
+
 ## Email
 
 ```ts
@@ -297,7 +309,7 @@ await stack.accounts.replyEmail(accountId, messageId, { body: 'Thanks, done.', r
 await stack.accounts.forwardEmail(accountId, messageId, { to: 'dan@example.com', body: 'For your records.' }, { passportToken });
 ```
 
-The mail provider takes one To address, so the first `to` address is the message's To and any further ones are delivered as Cc. The answer (`AccountEmailSent`) lists `to`, `cc`, `bcc` and the `attachments` as sent. Attachments come to at most 25 MB in all, and inline files to at most 10 MB; a larger file is attached from the drive by `file_id` (`EMAIL_ATTACHMENTS_TOO_LARGE`, `EmailAttachmentsTooLargeError`). `replyEmail` answers in the received email's thread, quoting it unless `include_quote` is `false`, to the person who wrote it (every address its From names, when it names several), and with `reply_all` to everyone else it was sent to as well. With only `bcc` given, the To is the account's own address, and the account's own address may be a recipient like any other. `forwardEmail` sends a new email, in no thread, with the original's text unless `include_quote` is `false` and, unless `include_attachments` is `false`, the attachments that were kept. A message that is not a received email, was withheld, or names no sender throws `EmailMessageNotAnswerableError`. An address left out (an entry of the original that is not one plain address) is named in the answer's `dropped`. A subject is one line. An inline file may be of any type, as in the drive, an empty one included. A received email lists its attachments in `content.attachments`: each has a `file_id` (a drive file, private to the receiving agent and untrusted) or a `not_saved` reason; the email is kept either way. A received file is deleted with its message: `drive.copy` keeps it.
+The mail provider takes one To address, so the first `to` address is the message's To and any further ones are delivered as Cc. The answer (`AccountEmailSent`) lists `to`, `cc`, `bcc` and the `attachments` as sent. Attachments come to at most 25 MB in all, and inline files to at most 10 MB; a larger file is attached from the drive by `file_id` (`EMAIL_ATTACHMENTS_TOO_LARGE`, `EmailAttachmentsTooLargeError`). `replyEmail` answers in the received email's thread, quoting it unless `include_quote` is `false`, to the person who wrote it (every address its From names, when it names several), and with `reply_all` to everyone else it was sent to as well. An email needs at least one To address, and the account's own address cannot be a recipient: such an email is refused in words and nothing is sent. `forwardEmail` sends a new email, in no thread, with the original's text unless `include_quote` is `false` and, unless `include_attachments` is `false`, the attachments that were kept. A message that is not a received email, was withheld, or names no sender throws `EmailMessageNotAnswerableError`. An address left out (an entry of the original that is not one plain address) is named in the answer's `dropped`. A subject is one line. An inline file may be of any type, as in the drive, an empty one included. A received email lists its attachments in `content.attachments`: each has a `file_id` (a drive file, private to the receiving agent and untrusted) or a `not_saved` reason; the email is kept either way. A received file is deleted with its message: `drive.copy` keeps it.
 
 ### Search messages and message access
 

@@ -92,8 +92,8 @@ describe('revocation flag writes', () => {
 
   it('a single revoke whose flags fail carries what it revoked, so its audit rows can still be written', async () => {
     const { redis, publish } = fakeRedis(() => [new Error('Command timed out'), null]);
-    const child = { jti: 'ppt_child', expires_at: inAnHour() };
-    const record = { jti: 'ppt_root', operator_id: 'op_a', expires_at: inAnHour() };
+    const child = { jti: 'ppt_child', agent_id: 'agt_kid', expires_at: inAnHour() };
+    const record = { jti: 'ppt_root', operator_id: 'op_a', agent_id: 'agt_root', expires_at: inAnHour() };
     const ctx = {
       redis,
       db: { transaction: async (work: (tx: unknown) => unknown) => work({ execute: async () => undefined }) },
@@ -110,7 +110,10 @@ describe('revocation flag writes', () => {
     expect(outcome).toBeInstanceOf(PassportRevokeFlagsError);
     expect((outcome as PassportRevokeFlagsError).outcome).toEqual({
       operator_id: 'op_a',
+      // The agent each Passport belongs to, so the audit rows are filed under the agent each is about.
+      agent_id: 'agt_root',
       cascaded: ['ppt_child'],
+      cascaded_agent_ids: { ppt_child: 'agt_kid' },
       revoked_claims: [{ claim_id: 'pc_1', claim_hash: 'h1' }],
     });
     expect(publish).toHaveBeenCalledOnce();

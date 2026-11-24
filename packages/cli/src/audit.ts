@@ -1,6 +1,7 @@
 // audit subcommands (non-tail). Use `monitor --follow` for live tail.
 
-import { stdout, stderr, exit } from 'node:process';
+import { stdout, stderr } from 'node:process';
+import { exit } from './exit.js';
 import { api, takeFlag, resolveAgentId } from './api.js';
 import { invokeHint } from './auth.js';
 import { printJson, printTable, printRecord, fmt, fmtTs } from './format.js';

@@ -1,6 +1,6 @@
 {
   "name": "@getstackrun/sdk",
-  "version": "4.4.1",
+  "version": "4.6.0",
   "description": "Official JavaScript/TypeScript SDK for STACK - the runtime control plane for AI agents",
   "type": "module",
   "exports": {
@@ -23,7 +23,7 @@
     "dev": "tsc --watch",
     "test": "vitest run",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-native/bin/tsc --noEmit",
     "clean": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('.turbo',{recursive:true,force:true})\"",
     "prepublishOnly": "npm run clean && npm run build"
   },

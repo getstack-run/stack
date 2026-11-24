@@ -1,9 +1,4 @@
-import {
-  KMSClient,
-  EncryptCommand,
-  DecryptCommand,
-  GenerateDataKeyCommand,
-} from '@aws-sdk/client-kms';
+import type { KMSClient } from '@aws-sdk/client-kms';
 import type { EncryptionContext, KeyFailure, KeyProvider } from './key-provider.js';
 
 /**
@@ -59,13 +54,29 @@ function isAccessDenied(err: unknown): boolean {
  * default-region client is seeded eagerly so the common path (the platform key
  * in its home region) takes no map-miss penalty.
  */
+/** The one load of the SDK, shared by every provider of the process. */
+let sharedSdk: Promise<typeof import('@aws-sdk/client-kms')> | undefined;
+
 export class AwsKeyProvider implements KeyProvider {
   readonly kind = 'aws-kms' as const;
   readonly supportsCustomerKeys = true;
   private readonly clients = new Map<string, KMSClient>();
+  /**
+   * The SDK is loaded when a provider is made (production makes one at boot, before the key is unwrapped) and by no module that only
+   * imports this file: a process on the development key service never loads it.
+   */
+  private readonly sdk: Promise<typeof import('@aws-sdk/client-kms')>;
 
   constructor(private readonly config: { region: string }) {
-    this.clients.set(config.region, new KMSClient({ region: config.region }));
+    this.sdk = (sharedSdk ??= import('@aws-sdk/client-kms'));
+    // A failed load is thrown by the first call that needs the SDK, and by the seeding of the default client below.
+    this.sdk.catch(() => undefined);
+    void this.getClient(config.region).catch(() => undefined);
+  }
+
+  /** Resolves when the SDK is loaded and the default region's client is made (the boot waits for it before it unwraps a key). */
+  async ready(): Promise<void> {
+    await this.getClient(this.config.region);
   }
 
   /**
@@ -73,11 +84,13 @@ export class AwsKeyProvider implements KeyProvider {
    * legacy/platform-key path, where the key id is a bare UUID and the region
    * is the one this provider was configured with.
    */
-  private getClient(region: string | null | undefined): KMSClient {
+  private async getClient(region: string | null | undefined): Promise<KMSClient> {
     const r = region ?? this.config.region;
     let c = this.clients.get(r);
     if (!c) {
-      c = new KMSClient({ region: r });
+      const { KMSClient: Client } = await this.sdk;
+      // Another call may have made it while the SDK loaded.
+      c = this.clients.get(r) ?? new Client({ region: r });
       this.clients.set(r, c);
     }
     return c;
@@ -91,8 +104,8 @@ export class AwsKeyProvider implements KeyProvider {
     keyId: string;
     context?: EncryptionContext;
   }): Promise<{ plaintext: Buffer; wrapped: Buffer }> {
-    const res = await this.getClient(parseKmsRegion(input.keyId)).send(
-      new GenerateDataKeyCommand({
+    const res = await (await this.getClient(parseKmsRegion(input.keyId))).send(
+      new (await this.sdk).GenerateDataKeyCommand({
         KeyId: input.keyId,
         KeySpec: 'AES_256',
         ...(input.context ? { EncryptionContext: input.context } : {}),
@@ -115,8 +128,8 @@ export class AwsKeyProvider implements KeyProvider {
     // Envelopes with no keyRef were written by a single-region client, so the
     // default region is right for them.
     const region = input.keyRef ? parseKmsRegion(input.keyRef) : null;
-    const res = await this.getClient(region).send(
-      new DecryptCommand({
+    const res = await (await this.getClient(region)).send(
+      new (await this.sdk).DecryptCommand({
         CiphertextBlob: input.wrapped,
         ...(input.context ? { EncryptionContext: input.context } : {}),
       }),
@@ -130,8 +143,8 @@ export class AwsKeyProvider implements KeyProvider {
     plaintext: Buffer;
     context?: EncryptionContext;
   }): Promise<Buffer> {
-    const res = await this.getClient(parseKmsRegion(input.keyId)).send(
-      new EncryptCommand({
+    const res = await (await this.getClient(parseKmsRegion(input.keyId))).send(
+      new (await this.sdk).EncryptCommand({
         KeyId: input.keyId,
         Plaintext: input.plaintext,
         ...(input.context ? { EncryptionContext: input.context } : {}),
@@ -147,8 +160,8 @@ export class AwsKeyProvider implements KeyProvider {
     keyRef?: string;
   }): Promise<Buffer> {
     const region = input.keyRef ? parseKmsRegion(input.keyRef) : null;
-    const res = await this.getClient(region).send(
-      new DecryptCommand({
+    const res = await (await this.getClient(region)).send(
+      new (await this.sdk).DecryptCommand({
         CiphertextBlob: input.blob,
         ...(input.context ? { EncryptionContext: input.context } : {}),
       }),
@@ -169,16 +182,16 @@ export class AwsKeyProvider implements KeyProvider {
    * the ARN (placeholder strings used in tests fall back to the default).
    */
   async smokeTestCustomerKey(keyArn: string, operatorId: string): Promise<void> {
-    const client = this.getClient(parseKmsRegion(keyArn));
+    const client = await this.getClient(parseKmsRegion(keyArn));
     const context = { operator_id: operatorId, probe: 'cmek-smoke-test' };
     const gdk = await client.send(
-      new GenerateDataKeyCommand({ KeyId: keyArn, KeySpec: 'AES_256', EncryptionContext: context }),
+      new (await this.sdk).GenerateDataKeyCommand({ KeyId: keyArn, KeySpec: 'AES_256', EncryptionContext: context }),
     );
     if (!gdk.Plaintext || !gdk.CiphertextBlob) {
       throw new Error('GenerateDataKey returned empty');
     }
     const dk = await client.send(
-      new DecryptCommand({ CiphertextBlob: gdk.CiphertextBlob, EncryptionContext: context }),
+      new (await this.sdk).DecryptCommand({ CiphertextBlob: gdk.CiphertextBlob, EncryptionContext: context }),
     );
     if (!dk.Plaintext) throw new Error('Decrypt returned empty');
     // Compare key material to confirm the round-trip is intact.

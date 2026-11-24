@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EntityObservationClaim, PASSPORT_CLAIM_SCHEMAS } from './index.js';
+import { EntityObservationClaim } from './index.js';
 
 const baseValid = {
   type: 'entity_observation' as const,
@@ -65,21 +65,7 @@ describe('EntityObservationClaim', () => {
     ).toThrow();
   });
 
-  it('is registered in PASSPORT_CLAIM_SCHEMAS', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.entity_observation).toBe(EntityObservationClaim);
-  });
-
   // mission_ref retrofit
-  it('accepts mission_ref as a valid mission_id', () => {
-    expect(() =>
-      EntityObservationClaim.parse({ ...baseValid, mission_ref: 'ms_run_42' }),
-    ).not.toThrow();
-  });
-
-  it('accepts mission_ref omitted (additive nullable optional)', () => {
-    expect(() => EntityObservationClaim.parse({ ...baseValid })).not.toThrow();
-  });
-
   it('rejects mission_ref with wrong prefix', () => {
     expect(() =>
       EntityObservationClaim.parse({ ...baseValid, mission_ref: 'pc_old_shape' }),

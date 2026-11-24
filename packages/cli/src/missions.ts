@@ -17,7 +17,8 @@
 //
 
 import { readFileSync } from 'node:fs';
-import { stderr, exit } from 'node:process';
+import { stderr } from 'node:process';
+import { exit } from './exit.js';
 import { api, takeFlag, resolveAgentId } from './api.js';
 import { invokeHint } from './auth.js';
 import { printJson, printRecord, printTable, fmtTs } from './format.js';
@@ -75,7 +76,7 @@ function usageError(message: string, usage: string): never {
 }
 
 /** `--pin path=value` (repeatable): one value is `eq`, a comma list is `in`. One pin per path. */
-export function parsePins(raw: string[]): RecipientPin[] {
+function parsePins(raw: string[]): RecipientPin[] {
   const pins: RecipientPin[] = [];
   for (const entry of raw) {
     const at = entry.indexOf('=');

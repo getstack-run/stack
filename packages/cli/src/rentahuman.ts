@@ -6,6 +6,7 @@ import {
   serviceToolListOf,
   serviceToolResultOf,
 } from '@getstackrun/sdk';
+import { isCliExit } from './exit.js';
 import { api } from './api.js';
 import { flag, positional, refusePassportInArgv, takeSwitch, readPassport } from './account-args.js';
 import { noExtra } from './control-socket.js';
@@ -133,6 +134,7 @@ export async function cmdServiceMcp(argv: string[]): Promise<void> {
   try {
     url = serviceMcpUrlOf(await api<unknown>('GET', '/v1/services/connected'), service, connection);
   } catch (error) {
+    if (isCliExit(error)) throw error;
     throw new Error(`Invalid input: ${(error as Error).message}`, { cause: error });
   }
   const body = sub === 'tools' ? serviceMcpRequest('tools/list') : serviceMcpRequest('tools/call', { name: tool, arguments: toolArguments });

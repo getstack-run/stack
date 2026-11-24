@@ -19,6 +19,7 @@
 //   persist { agent_id, publicKey, privateKey, enrolled_at } to
 //   ~/.stack/agents/<id>.json (mode 0600)
 
+import { exit, isCliExit } from './exit.js';
 import { env, stdout, stderr } from 'node:process';
 // Reused below; the imports for `api`, `printTable`, `printJson`, etc.
 // come further down via the agent listing/show/etc. section import block.
@@ -58,7 +59,7 @@ async function bearer(): Promise<string> {
   stderr.write(
     `error: not signed in.\nRun \`${invokeHint('auth login')}\` first.\n`,
   );
-  process.exit(2);
+  exit(2);
 }
 
 // Resolve a name OR id to an agent row. Names without the agt_ prefix
@@ -72,12 +73,12 @@ async function resolveAgent(nameOrId: string, token: string): Promise<AgentRow> 
     });
     if (res.status === 404) {
       stderr.write(`error: no agent with id "${nameOrId}" in your operator.\n`);
-      process.exit(1);
+      exit(1);
     }
     if (!res.ok) {
       const body = await res.text();
       stderr.write(`error: failed to fetch agent (${res.status}): ${body.slice(0, 200)}\n`);
-      process.exit(1);
+      exit(1);
     }
     return (await res.json()) as AgentRow;
   }
@@ -87,7 +88,7 @@ async function resolveAgent(nameOrId: string, token: string): Promise<AgentRow> 
   if (!listRes.ok) {
     const body = await listRes.text();
     stderr.write(`error: failed to list agents (${listRes.status}): ${body.slice(0, 200)}\n`);
-    process.exit(1);
+    exit(1);
   }
   const agents = (await listRes.json()) as AgentRow[];
   const match = findAgentByName(agents, nameOrId);
@@ -96,7 +97,7 @@ async function resolveAgent(nameOrId: string, token: string): Promise<AgentRow> 
       `error: no agent named "${nameOrId}" in your operator.\n` +
         `Register it first at https://getstack.run/agents.\n`,
     );
-    process.exit(1);
+    exit(1);
   }
   return match;
 }
@@ -204,11 +205,11 @@ async function runEnroll(agentId: string, token: string, force: boolean): Promis
 // that's not member-readonly.
 // Rotation (when already enrolled OR --force passed): operator-admin
 // authority required by the API; the CLI surfaces the 409/403 cleanly.
-export async function cmdAgentEnroll(nameOrId: string, opts: { force?: boolean }): Promise<void> {
+async function cmdAgentEnroll(nameOrId: string, opts: { force?: boolean }): Promise<void> {
   if (!nameOrId) {
     stderr.write('error: agent name or id required.\n');
     stderr.write(`usage: ${invokeHint('agent enroll <name|id> [--force]')}\n`);
-    process.exit(2);
+    exit(2);
   }
   const token = await bearer();
   const agent = await resolveAgent(nameOrId, token);
@@ -232,7 +233,7 @@ export async function cmdAgentEnroll(nameOrId: string, opts: { force?: boolean }
         `Use \`${invokeHint(`agent rotate ${nameOrId}`)}\` (or pass --force) to replace it. ` +
         `Rotation requires operator-admin authority on the API.\n`,
     );
-    process.exit(1);
+    exit(1);
   }
 
   try {
@@ -245,15 +246,16 @@ export async function cmdAgentEnroll(nameOrId: string, opts: { force?: boolean }
         `Run any SDK call against agent_id=${agent.id} to mint the first passport.\n`,
     );
   } catch (err) {
+    if (isCliExit(err)) throw err;
     stderr.write(`error: ${(err as Error).message}\n`);
-    process.exit(1);
+    exit(1);
   }
 }
 
 // `agent rotate <name|id>` — alias for `enroll --force`.
 // Same auth requirements; the API enforces operator-admin on the
 // rotation branch.
-export async function cmdAgentRotate(nameOrId: string): Promise<void> {
+async function cmdAgentRotate(nameOrId: string): Promise<void> {
   await cmdAgentEnroll(nameOrId, { force: true });
 }
 
@@ -319,7 +321,7 @@ function signEnvelopeWithStoredKey(
   return Buffer.from(cborEncode(coseSign1)).toString('base64url');
 }
 
-export async function cmdAgentSignClaim(
+async function cmdAgentSignClaim(
   nameOrId: string,
   envelopePath: string,
   outPath: string | undefined,
@@ -327,12 +329,12 @@ export async function cmdAgentSignClaim(
   if (!nameOrId) {
     stderr.write('error: agent name or id required.\n');
     stderr.write(`usage: ${invokeHint('agent sign-claim <name|id> --envelope <file> [--out <file>]')}\n`);
-    process.exit(2);
+    exit(2);
   }
   if (!envelopePath) {
     stderr.write('error: --envelope <file> required.\n');
     stderr.write(`usage: ${invokeHint('agent sign-claim <name|id> --envelope <file> [--out <file>]')}\n`);
-    process.exit(2);
+    exit(2);
   }
 
   const token = await bearer();
@@ -344,7 +346,7 @@ export async function cmdAgentSignClaim(
       `error: no local keypair for ${agent.id} at ${localPath}.\n` +
         `Run \`${invokeHint(`agent enroll ${nameOrId}`)}\` first to generate + register a keypair.\n`,
     );
-    process.exit(1);
+    exit(1);
   }
   const stored: StoredKey = JSON.parse(await readFile(localPath, 'utf8')) as StoredKey;
 
@@ -353,7 +355,7 @@ export async function cmdAgentSignClaim(
     envelope = JSON.parse(await readFile(envelopePath, 'utf8'));
   } catch (err) {
     stderr.write(`error: failed to read envelope from ${envelopePath}: ${(err as Error).message}\n`);
-    process.exit(1);
+    exit(1);
   }
 
   let cose: string;
@@ -361,7 +363,7 @@ export async function cmdAgentSignClaim(
     cose = signEnvelopeWithStoredKey(envelope, stored);
   } catch (err) {
     stderr.write(`error: signing failed: ${(err as Error).message}\n`);
-    process.exit(1);
+    exit(1);
   }
 
   if (outPath) {
@@ -411,7 +413,7 @@ function parseBoolFlag(flagName: string, value: string | boolean | undefined): b
   if (value === true || value === 'true') return true;
   if (value === 'false') return false;
   stderr.write(`error: ${flagName} must be true or false (got "${String(value)}").\n`);
-  process.exit(2);
+  exit(2);
 }
 
 async function agentPolicyBody(args: string[], allowRegistrationOnly: boolean): Promise<Record<string, unknown>> {
@@ -421,7 +423,7 @@ async function agentPolicyBody(args: string[], allowRegistrationOnly: boolean): 
     const parsed = JSON.parse(await readFile(fromFile, 'utf8')) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       stderr.write('error: --from-file must contain one JSON object.\n');
-      process.exit(2);
+      exit(2);
     }
     body = { ...(parsed as Record<string, unknown>) };
   }
@@ -487,7 +489,7 @@ async function cmdAgentRegister(
       stderr.write(
         `error: --profile must be: proxied-llm-bot (got "${profile}").\n`,
       );
-      process.exit(2);
+      exit(2);
     }
     // The preset expands server-side to proxy_only + logged + stack_managed.
     body.profile = profile;
@@ -497,7 +499,7 @@ async function cmdAgentRegister(
       stderr.write(
         `error: --key-mode must be one of: stack_managed, customer_managed, co_signed (got "${keyMode}").\n`,
       );
-      process.exit(2);
+      exit(2);
     }
     body.key_mode = keyMode;
   }
@@ -506,7 +508,7 @@ async function cmdAgentRegister(
       stderr.write(
         `error: --credential-access must be one of: direct, proxy_preferred, proxy_only (got "${credentialAccess}").\n`,
       );
-      process.exit(2);
+      exit(2);
     }
     body.credential_access = credentialAccess;
   }
@@ -543,13 +545,13 @@ async function cmdAgentSetup(file: string, json: boolean): Promise<void> {
   const parsed = JSON.parse(await readFile(file, 'utf8')) as unknown;
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     stderr.write('error: the setup file must contain one JSON object.\n');
-    process.exit(2);
+    exit(2);
   }
   const body = parsed as Record<string, unknown>;
   const agentPart = body['agent'];
   if (!agentPart || typeof agentPart !== 'object' || typeof (agentPart as Record<string, unknown>)['name'] !== 'string') {
     stderr.write('error: the setup file needs an "agent" object with a "name".\n');
-    process.exit(2);
+    exit(2);
   }
   const result = await governedApi<{
     agent: AgentRow;
@@ -602,9 +604,9 @@ async function cmdAgentUpdate(
   if (llmRedactPii !== undefined) body.llm_redact_pii = llmRedactPii;
   if (Object.keys(body).length === 0) {
     stderr.write(
-      `usage: ${invokeHint('agent update <name|id> [--llm-inject-system-prompt true|false] [--llm-redact-pii true|false]')}\n`,
+      `usage: ${invokeHint('agent update <name|id> [--name <new-name>] [--description <text>] [--llm-inject-system-prompt true|false] [--llm-redact-pii true|false]')}\n`,
     );
-    process.exit(2);
+    exit(2);
   }
   const token = await bearer();
   const agent = await resolveAgent(nameOrId, token);
@@ -654,7 +656,7 @@ export async function cmdAgent(args: string[]): Promise<void> {
   if (sub === 'show' || sub === 'get') {
     if (!target) {
       stderr.write(`usage: ${invokeHint('agent show <name|id>')}\n`);
-      process.exit(2);
+      exit(2);
     }
     await cmdAgentShow(target, json);
     return;
@@ -664,7 +666,7 @@ export async function cmdAgent(args: string[]): Promise<void> {
       stderr.write(
         `usage: ${invokeHint('agent register <name> [--from-file policy.json] [--profile proxied-llm-bot] [--description "..."]')}\n`,
       );
-      process.exit(2);
+      exit(2);
     }
     const description = takeFlag(args, '--description');
     const policyBody = await agentPolicyBody(args, true);
@@ -690,7 +692,7 @@ export async function cmdAgent(args: string[]): Promise<void> {
     const file = takeFlag(args, '--from-file');
     if (typeof file !== 'string') {
       stderr.write(`usage: ${invokeHint('agent setup --from-file setup.json')}\n`);
-      process.exit(2);
+      exit(2);
     }
     await cmdAgentSetup(file, json);
     return;
@@ -698,7 +700,7 @@ export async function cmdAgent(args: string[]): Promise<void> {
   if (sub === 'dismiss-warnings') {
     if (!target) {
       stderr.write(`usage: ${invokeHint('agent dismiss-warnings <name|id>')}\n`);
-      process.exit(2);
+      exit(2);
     }
     await cmdAgentDismissWarnings(target, json);
     return;
@@ -706,11 +708,16 @@ export async function cmdAgent(args: string[]): Promise<void> {
   if (sub === 'update') {
     if (!target) {
       stderr.write(
-        `usage: ${invokeHint('agent update <name|id> [--from-file policy.json] [policy flags...]')}\n`,
+        `usage: ${invokeHint('agent update <name|id> [--name <new-name>] [--description <text>] [--from-file policy.json] [policy flags...]')}\n`,
       );
-      process.exit(2);
+      exit(2);
     }
+    // A new name and a new description change no authority: the same agent, called something else.
+    const newName = takeFlag(args, '--name');
+    const newDescription = takeFlag(args, '--description');
     const policyBody = await agentPolicyBody(args, false);
+    if (typeof newName === 'string') policyBody['name'] = newName;
+    if (typeof newDescription === 'string') policyBody['description'] = newDescription;
     const llmInjectSystemPrompt = policyBody['llm_inject_system_prompt'] as boolean | undefined;
     const llmRedactPii = policyBody['llm_redact_pii'] as boolean | undefined;
     await cmdAgentUpdate(target, llmInjectSystemPrompt, llmRedactPii, policyBody, json);
@@ -719,7 +726,7 @@ export async function cmdAgent(args: string[]): Promise<void> {
   if (sub === 'enroll') {
     if (!target) {
       stderr.write(`usage: ${invokeHint('agent enroll <name|id> [--force]')}\n`);
-      process.exit(2);
+      exit(2);
     }
     await cmdAgentEnroll(target, { force });
     return;
@@ -727,7 +734,7 @@ export async function cmdAgent(args: string[]): Promise<void> {
   if (sub === 'rotate') {
     if (!target) {
       stderr.write(`usage: ${invokeHint('agent rotate <name|id>')}\n`);
-      process.exit(2);
+      exit(2);
     }
     await cmdAgentRotate(target);
     return;
@@ -735,7 +742,7 @@ export async function cmdAgent(args: string[]): Promise<void> {
   if (sub === 'sign-claim') {
     if (!target) {
       stderr.write(`usage: ${invokeHint('agent sign-claim <name|id> --envelope <file> [--out <file>]')}\n`);
-      process.exit(2);
+      exit(2);
     }
     const envelope = takeFlag(args, '--envelope');
     const out = takeFlag(args, '--out');
@@ -749,7 +756,7 @@ export async function cmdAgent(args: string[]): Promise<void> {
   if (sub === 'suspend') {
     if (!target) {
       stderr.write(`usage: ${invokeHint('agent suspend <name|id>')}\n`);
-      process.exit(2);
+      exit(2);
     }
     await cmdAgentSuspend(target, 'suspended', json);
     return;
@@ -757,7 +764,7 @@ export async function cmdAgent(args: string[]): Promise<void> {
   if (sub === 'unsuspend' || sub === 'activate') {
     if (!target) {
       stderr.write(`usage: ${invokeHint('agent unsuspend <name|id>')}\n`);
-      process.exit(2);
+      exit(2);
     }
     await cmdAgentSuspend(target, 'active', json);
     return;
@@ -765,7 +772,7 @@ export async function cmdAgent(args: string[]): Promise<void> {
   if (sub === 'delete' || sub === 'rm') {
     if (!target) {
       stderr.write(`usage: ${invokeHint('agent delete <name|id>')}\n`);
-      process.exit(2);
+      exit(2);
     }
     await cmdAgentDelete(target, json);
     return;
@@ -773,7 +780,7 @@ export async function cmdAgent(args: string[]): Promise<void> {
   if (sub === 'unblock') {
     if (!target) {
       stderr.write(`usage: ${invokeHint('agent unblock <name|id>')}\n`);
-      process.exit(2);
+      exit(2);
     }
     await cmdAgentUnblock(target, json);
     return;
@@ -782,5 +789,5 @@ export async function cmdAgent(args: string[]): Promise<void> {
     `error: unknown agent subcommand "${sub ?? ''}".\n` +
     `Use list | show | register | setup | dismiss-warnings | update | enroll | rotate | sign-claim | suspend | unsuspend | unblock | delete\n`,
   );
-  process.exit(2);
+  exit(2);
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // GitLab REST API v4 — https://gitlab.com/api/v4. Project-scoped operations
 // live at /api/v4/projects/:id/… where :id is a numeric project ID or the
@@ -10,7 +11,6 @@ import { defineIntent } from './types.js';
 const projectFmt = z.string().min(1).max(256);
 const projectList = z.union([projectFmt, z.array(projectFmt).min(1)]);
 type ProjectList = z.infer<typeof projectList>;
-const toList = (v: ProjectList): string[] => (Array.isArray(v) ? v : [v]);
 
 function projectPathPrefixConstraint(project: ProjectList, suffix: string): Constraint {
   const list = toList(project);

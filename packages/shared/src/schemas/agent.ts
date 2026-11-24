@@ -112,16 +112,20 @@ export const AgentIconUrl = z
   .refine((value) => !/[\u0000-\u001f\u007f\u2028\u2029]/.test(value), 'An icon address holds no control or line-break character')
   .refine((value) => value.startsWith('data:image/') || value.length <= 2048, 'An icon address is at most 2048 characters; only an image as a data URL may be longer');
 
+/** An agent's name: what registers it and what renames it. Unique among the customer's agents that are not retired. */
+export const AGENT_NAME_RULE =
+  'An agent name is 2 to 64 characters: lowercase letters, digits, hyphens or underscores, and it does not start or end with a hyphen. Examples: my-agent, my_agent, research-pipeline.';
+
+export const AgentName = z
+  .string()
+  .max(64, AGENT_NAME_RULE)
+  .regex(/^[a-z0-9_][a-z0-9_-]*[a-z0-9_]$/, AGENT_NAME_RULE);
+
+export const AgentDescription = z.string().max(256);
+
 export const RegisterAgentInput = z.object({
-  name: z
-    .string()
-    .min(1)
-    .max(64)
-    .regex(
-      /^[a-z0-9_][a-z0-9_-]*[a-z0-9_]$/,
-      'Agent name must be lowercase. Letters, digits, hyphens, or underscores only. Examples: my-agent, my_agent, research-pipeline.',
-    ),
-  description: z.string().max(256).optional(),
+  name: AgentName,
+  description: AgentDescription.optional(),
   // registration preset. Expands to a bundle of posture
   // defaults (see resolveAgentProfile) BEFORE the per-field defaults
   // below apply. Any field also passed explicitly wins over the preset.
@@ -175,7 +179,32 @@ export const RegisterAgentInput = z.object({
 });
 export type RegisterAgentInput = z.infer<typeof RegisterAgentInput>;
 
+/** The fields `PATCH /v1/agents/:id` changes, in the words the "nothing to change" answer lists them. */
+export const UPDATE_AGENT_FIELDS = [
+  'name',
+  'description',
+  'status',
+  'accountability_mode',
+  'on_warning',
+  'on_critical',
+  'credential_access',
+  'icon_url',
+  'skill_access_mode',
+  'allowed_skills',
+  'identity_claim_ids',
+  'twin_policy',
+  'twin_llm_model',
+  'is_synthetic',
+  'eval_traffic',
+  'llm_inject_system_prompt',
+  'llm_redact_pii',
+] as const;
+
 export const UpdateAgentInput = z.object({
+  // Renaming and re-describing change no authority: grants, Missions and Passports stay as they are. A name is unique
+  // among the customer's agents that are not retired (409 when taken). A null description clears it.
+  name: AgentName.optional(),
+  description: AgentDescription.nullable().optional(),
   status: z.enum(['active', 'suspended']).optional(),
   accountability_mode: AccountabilityMode.optional(),
   on_warning: EscalationAction.optional(),

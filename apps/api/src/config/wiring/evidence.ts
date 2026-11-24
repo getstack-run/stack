@@ -17,10 +17,12 @@ import {
   type MissionRepository,
   type ObjectStore,
   type OperatorDecisionServiceDeps,
+  announceAccessRevoked,
   type OperatorSigningKeyService,
   type PassportService,
 } from '@stack/vault';
 import type { ClaimSigning, DeploymentSigningConfig } from './crypto-and-signing.js';
+import type { RedisClient } from './infra.js';
 import type { CoreRepositories } from './repositories.js';
 import { resolveInlineSchemas } from './schemas-bundle.js';
 
@@ -56,6 +58,7 @@ export interface EvidenceServices {
  * copy).
  */
 export function createEvidenceServices(deps: {
+  redis: RedisClient;
   db: Database;
   repos: Pick<CoreRepositories, 'passportClaimsRepo' | 'memberRepo'>;
   missionRepo: MissionRepository;
@@ -92,6 +95,7 @@ export function createEvidenceServices(deps: {
     claimVerifier: claimRegistry,
     audit,
     passportRevocation: passport,
+    agentEnded: (operatorId) => announceAccessRevoked(deps.redis, { operatorId, kind: 'agent' }),
     ...(deps.onGovernanceDecided ? { onGovernanceDecided: deps.onGovernanceDecided } : {}),
   });
   const operatorReview = new OperatorReviewService({

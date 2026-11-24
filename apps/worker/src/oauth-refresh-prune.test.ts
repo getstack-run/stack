@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, oauthClients, oauthRefreshTokens, operators } from '@stack/shared';
 import { eq } from 'drizzle-orm';
 import {
@@ -78,6 +78,11 @@ describeWithDb('OAuth refresh-token pruning', () => {
       token_endpoint_auth_method: 'none',
       operator_id: operatorId,
     });
+  });
+
+  // Every test starts from the same rows (or none), so the order they run in does not matter.
+  const clearTokens = () => db.delete(oauthRefreshTokens).where(eq(oauthRefreshTokens.operator_id, operatorId));
+  const seedTokens = async () => {
     await db.insert(oauthRefreshTokens).values([
       // One family refreshed many times, all expired long ago: every row goes.
       row('old_parent', 'old', new Date(now.getTime() - 40 * day), { replaced_by_hash: hash('old_head') }),
@@ -92,6 +97,10 @@ describeWithDb('OAuth refresh-token pruning', () => {
       // Expired a week and a minute ago, revoked: goes.
       row('revoked_old', 'revokedold', new Date(now.getTime() - 7 * day - 60_000), { revoked_at: new Date(now.getTime() - 20 * day), revoked_reason: 'logout' }),
     ]);
+  };
+
+  beforeEach(async () => {
+    await clearTokens();
   });
 
   afterAll(async () => {
@@ -101,12 +110,15 @@ describeWithDb('OAuth refresh-token pruning', () => {
   });
 
   it('deletes only rows that expired more than a week ago, whatever their state', async () => {
+    await seedTokens();
     const pruned = await pruneExpiredOAuthRefreshTokens(db, now);
     expect(pruned).toBeGreaterThanOrEqual(4);
     expect(await remaining()).toEqual(new Set([hash('live_head'), hash('recent_expired'), hash('revoked_live')]));
   });
 
   it('does nothing the second time, and never touches a row at exactly the retention edge', async () => {
+    await seedTokens();
+    await pruneExpiredOAuthRefreshTokens(db, now);
     await db.insert(oauthRefreshTokens).values(row('edge', 'edge', new Date(now.getTime() - 7 * day)));
     await expect(pruneExpiredOAuthRefreshTokens(db, now)).resolves.toBe(0);
     expect((await remaining()).has(hash('edge'))).toBe(true);

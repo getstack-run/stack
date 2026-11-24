@@ -38,7 +38,7 @@ export function registerInboundWebhookRoutes(app: FastifyInstance, services: Ser
     return reply.header('Cache-Control', 'no-store').status(201).send(result);
   });
 
-  app.get('/v1/operator/inbound-webhooks', { preHandler: auth }, async (request) => {
+  app.get('/v1/operator/inbound-webhooks', { preHandler: [auth, denyAgentContexts] }, async (request) => {
     const webhooks = await services.inboundWebhooks.list(request.operatorId);
     return { webhooks };
   });
@@ -81,7 +81,7 @@ export function registerInboundWebhookRoutes(app: FastifyInstance, services: Ser
 
   app.get<{ Params: { id: string } }>(
     '/v1/operator/inbound-webhooks/:id',
-    { preHandler: auth },
+    { preHandler: [auth, denyAgentContexts] },
     async (request) => {
       return services.inboundWebhooks.get(request.params.id, request.operatorId);
     },

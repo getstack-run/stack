@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Google Calendar API v3 — https://developers.google.com/calendar/api/v3.
 // Calls hit www.googleapis.com/calendar/v3/…. Most operations are scoped
@@ -9,7 +10,6 @@ import { defineIntent } from './types.js';
 
 const calendarList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 type CalendarList = z.infer<typeof calendarList>;
-const toList = (v: CalendarList): string[] => (Array.isArray(v) ? v : [v]);
 
 function escapeRe(s: string): string {
   return s.replace(/[.+*?^${}()|[\]\\]/g, '\\$&');

@@ -3,7 +3,7 @@ import { calculateJwkThumbprint } from 'jose';
 import { and, eq, gte, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import {
-  FleetPolicyInput, FleetMissionStartInput, FleetEnrollmentInput, ForbiddenError, ConflictError,
+  FleetPolicyInput, FleetMissionStartInput, FleetEnrollmentInput, ForbiddenError, ConflictError, NotFoundError,
   type FleetPassportBinding, type FleetAccess, type Constraint, type IssuePassportInput,
   agents, serviceConnections, agentServiceGrants, fleetPolicies,
   fleetPolicyRevisions, fleetMemberships, missions, spiffeTrustDomains, wimseIssuers,
@@ -37,14 +37,23 @@ export class FleetService implements PassportFleetLookup {
   }) {}
 
   async assertExternalAgent(operatorId: string, agentId: string) {
-    const root = await this.deps.repo.rootForAgent(agentId);
-    if (root || !(await this.deps.repo.db.select({ id: agents.id }).from(agents).where(and(eq(agents.id, agentId), eq(agents.operator_id, operatorId)))).length) throw new ForbiddenError();
+    const owned = (await this.deps.repo.db.select({ id: agents.id }).from(agents).where(and(eq(agents.id, agentId), eq(agents.operator_id, operatorId)))).length > 0;
+    if (!owned) throw new NotFoundError('Agent', agentId);
+    if (await this.deps.repo.rootForAgent(agentId)) throw new ForbiddenError(`Agent ${agentId} is the root agent of a fleet policy, so it is managed through the fleet and not used directly.`);
+  }
+
+  /** The agents among these that `assertExternalAgent` refuses because a policy is rooted in them, in one read (the list of an operator's agents). */
+  async internalAgentIdsAmong(agentIds: readonly string[]): Promise<ReadonlySet<string>> {
+    return this.deps.repo.rootAgentIds(agentIds);
   }
 
   async assertUnboundIssue(operatorId: string, agentId: string, options?: { delegated?: boolean }) {
-    await this.assertExternalAgent(operatorId, agentId);
+    // One statement for the three facts, checked in the order the separate reads were: owned, root, member.
+    const standing = await this.deps.repo.externalStanding(operatorId, agentId);
+    if (!standing.owned) throw new NotFoundError('Agent', agentId);
+    if (standing.isRoot) throw new ForbiddenError(`Agent ${agentId} is the root agent of a fleet policy, so it is managed through the fleet and not used directly.`);
     if (options?.delegated) return;
-    if (await this.deps.repo.membership(operatorId, agentId)) throw new ForbiddenError();
+    if (standing.isMember) throw new ForbiddenError(`Agent ${agentId} is a member of a fleet policy, so its Passports are issued from its fleet Mission and not directly.`);
   }
 
   async sessionState(operatorId: string, agentId: string, provisionerPolicyId?: string) {

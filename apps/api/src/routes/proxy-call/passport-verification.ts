@@ -38,7 +38,10 @@ export async function verifyProxyPassport(
   // identity requirements and the Mission admission below reuse it rather
   // than verifying the same token again; the row it read carries the
   // checkout state checked at step 5.
-  const { claims, record: passportRecord } = await services.passport.verifyDetailed(passportToken);
+  const { claims, record: passportRecord } = await services.passport.verifyDetailed(passportToken, {
+    // The call's own authentication read this operator and found it active a moment ago on this request.
+    operator_checked_active: request.operatorId,
+  });
   const jti = claims.jti;
   const agentId = claims.stk.agent_id;
   const operatorId = claims.stk.operator_id;

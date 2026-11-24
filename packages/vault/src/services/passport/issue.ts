@@ -4,6 +4,7 @@ import {
   NotFoundError,
   PassportExpiredError,
   PassportRevokedError,
+  AgentNotActiveError,
   PassportBlockedError,
   AccountabilityRequiredError,
   ScopeEscalationError,
@@ -53,7 +54,7 @@ export async function issuePassportInternal(
   const agent = await ctx.agentRepo.findById(input.agent_id);
   if (!agent) throw new NotFoundError('Agent', input.agent_id);
   if (agent.operator_id !== operatorId) throw new NotFoundError('Agent', input.agent_id);
-  if (agent.status !== 'active') throw new PassportRevokedError();
+  if (agent.status !== 'active') throw new AgentNotActiveError(agent.id, agent.status);
 
   // Check if agent is blocked from passport issuance
   if (agent.passport_blocked) {

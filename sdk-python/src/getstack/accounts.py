@@ -164,7 +164,9 @@ def request_kwargs(
     return kwargs
 
 
-def _message_params(limit: int | None, cursor: str | None, channel: str | None = None) -> dict[str, Any]:
+def _message_params(
+    limit: int | None, cursor: str | None, channel: str | None = None, view: str | None = None
+) -> dict[str, Any]:
     params: dict[str, Any] = {}
     if limit is not None:
         params["limit"] = limit
@@ -172,6 +174,8 @@ def _message_params(limit: int | None, cursor: str | None, channel: str | None =
         params["cursor"] = cursor
     if channel is not None:
         params["channel"] = channel
+    if view is not None:
+        params["view"] = view
     return params
 
 
@@ -229,6 +233,7 @@ class AccountMessagesService(_Base):
         limit: int | None = None,
         cursor: str | None = None,
         channel: str | None = None,
+        view: str | None = None,
         passport_token: str | None = None,
     ) -> dict[str, Any]:
         """One page: ``{"messages": [...], "next_cursor": ...}``.
@@ -240,7 +245,7 @@ class AccountMessagesService(_Base):
             self._call(
                 "GET",
                 f"{_account(account_id)}/messages",
-                params=_message_params(limit, cursor, channel),
+                params=_message_params(limit, cursor, channel, view),
                 headers=_passport(passport_token),
             ),
         )
@@ -1181,6 +1186,21 @@ class AccountsService(_Base):
         """
         headers = _open_headers(idempotency_key, governance_approval_id)
         return cast("dict[str, Any]", self._call("POST", "/v1/accounts", json=request, headers=headers))
+
+    def add_piece(self, account_id: str, request: dict[str, Any], *, idempotency_key: str) -> dict[str, Any]:
+        """Owner or admin only: add one piece to an open account that was opened without it.
+
+        ``request`` is ``{"piece": "inbox"|"phone"|"browser"|"card"|"wallet"|"making"|"workspace"}`` with that piece's
+        options as in the open request (``inbox``, ``phone``, or ``wallet`` with its ``agent_public_key``).
+        The same checks
+        and charges as ``open``: an inbox beyond the included one needs the wallet to hold its first month
+        (``INSUFFICIENT_BALANCE``). Never metered. ``idempotency_key`` (8 to 128 characters) is required; a retry with
+        the same key and request returns the account, a piece the account already has is a 409. Returns the account.
+        """
+        headers = _open_headers(idempotency_key, None)
+        return cast(
+            "dict[str, Any]", self._call("POST", f"{_account(account_id)}/pieces", json=request, headers=headers)
+        )
 
     def get(self, account_id: str) -> dict[str, Any]:
         """The account: ``status`` and ``suspend_reason`` (platform_lapsed or None),

@@ -1,62 +1,68 @@
-import { McpServer, type ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { z } from 'zod';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { MCP_SURFACE_DIRECTORY } from '@stack/shared';
 import { createApiClient, type ForwardedClientHeader } from './api-client.js';
-import { CHAT_CONFIRMATION_TIMEOUT_MS, Elicitor, type ChatConfirmationOptions, type ToolCallExtra } from './elicitation.js';
-import { createToolCallRunner, type ResultHandoff, type ToolProgressExtra } from './tool-call.js';
+import { type DirectoryClientKind } from './directory-policy.js';
+import { CHAT_CONFIRMATION_TIMEOUT_MS, Elicitor, type ChatConfirmationOptions } from './elicitation.js';
+import { tidyRefusal } from './tool-arguments.js';
+import { runInSession, sessionTools, toolCatalogueFor, type SessionBinding, type SharedRegisteredTool, type ToolCatalogue } from './tool-catalogue.js';
+import { createToolCallRunner, type ResultHandoff } from './tool-call.js';
 import { confirmGovernance, ElicitationConfirmer, type ConfirmerFactory } from './governance-confirm.js';
+import type { McpProfile } from './tool-annotations.js';
+import type { ToolContext } from './tools/context.js';
+import { LOAD_TOOLS_TOOL, ToolSetController } from './exposure.js';
 import {
-  DIRECTORY_OMITTED_PARAMS,
-  type McpProfile,
-  type StackToolAnnotation,
-} from './tool-annotations.js';
-import type { ToolRegistrar, ToolRegistrationOptions } from './tools/context.js';
-import { exposureOf, LOAD_ON_DEMAND_META, ToolSetController } from './exposure.js';
-import {
-  annotationsOf,
-  directoryDescriptionsOf,
-  directoryExclusionsOf,
   ENGINE_TOOL_MODULES,
   orderedToolModules,
   type McpToolModule,
 } from './modules.js';
 
-/**
- * The argument schema each tool registers with, built once per process and shared by every session's server. A tool's
- * schema is the same for every session of a profile: what is the session's own (the bearer, the operator, the state) lives
- * in the handler, never in the schema. A Zod object carries dozens of bound methods and a schema per argument, so a copy
- * per session cost megabytes of heap for the whole catalogue; one shared copy costs it once. Keyed by the module that
- * registers the tool, then by the profile and the tool's name.
- */
-const SHARED_INPUT_SCHEMAS = new WeakMap<McpToolModule, Map<string, z.ZodTypeAny>>();
+type ToolCallHandler = (request: unknown, extra: unknown) => Promise<CallToolResult>;
 
 /**
- * A plain function on purpose, called with the raw shape as an argument: were the shape a variable that a closure of the
- * registrar captures, the tool's handler would share that closure's scope and keep every session's copy of the shape alive.
+ * Put the refusals the SDK words itself into words a caller can act on, for every tool: a tool the session does not list
+ * says whose tool it is or which piece it needs (the SDK says "Tool X disabled"), and a refused argument loses the SDK's
+ * own wrapper (the argument check words the refusal itself, `tool-arguments.ts`). The SDK keeps its handler for
+ * `tools/call` in a table it does not expose, so it is read from there once and wrapped through the public setter.
  */
-function sharedInputSchema(
-  owner: McpToolModule | undefined,
-  profile: McpProfile,
-  name: string,
-  shape: z.ZodRawShape,
-  refuseUnknownArguments: string | undefined,
-): z.ZodTypeAny | z.ZodRawShape {
-  // A tool with no arguments keeps its empty shape, which the SDK lists as a plain empty object. It costs nothing per
-  // session, and a Zod object here would add `additionalProperties: false` to the published tool list.
-  if (!refuseUnknownArguments && Object.keys(shape).length === 0) return shape;
-  const build = () => (refuseUnknownArguments ? z.object(shape).strict(refuseUnknownArguments) : z.object(shape));
-  if (!owner) return build();
-  let byName = SHARED_INPUT_SCHEMAS.get(owner);
-  if (!byName) {
-    byName = new Map();
-    SHARED_INPUT_SCHEMAS.set(owner, byName);
-  }
-  const key = `${profile}:${name}`;
-  let schema = byName.get(key);
-  if (!schema) {
-    schema = build();
-    byName.set(key, schema);
-  }
-  return schema;
+function wordRefusals(mcp: McpServer, toolSet: ToolSetController | undefined, binding: SessionBinding): void {
+  const sdk = mcp as unknown as { _registeredTools: Record<string, { enabled: boolean }> };
+  const handlers = (mcp.server as unknown as { _requestHandlers?: Map<string, ToolCallHandler> })._requestHandlers;
+  const original = handlers?.get('tools/call');
+  // No tool registered: the SDK installed no handler and there is nothing to word.
+  if (!original) return;
+  const refused = (text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }] });
+  mcp.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    const name = request.params.name;
+    const registered = sdk._registeredTools[name];
+    if (registered && !registered.enabled) {
+      return refused(toolSet?.unlistedReason(name) ?? `${name} is not available in this session.`);
+    }
+    // Every shared handler the call reaches runs for this session: its API client, its confirmations, its deadlines.
+    const result = await runInSession(binding, () => original(request, extra));
+    const first = result?.isError ? result.content?.[0] : undefined;
+    if (first && first.type === 'text') {
+      const tidy = tidyRefusal(first.text);
+      if (tidy !== first.text) return { ...result, content: [{ ...first, text: tidy }, ...result.content.slice(1)] };
+    }
+    return result;
+  });
+}
+
+/**
+ * Give the session's server the shared tools. Each of the session's registered tools inherits the shared registration
+ * and owns whether it is listed; the SDK's own handlers then list and call them as they would tools registered here, and
+ * the list is the one converted once for the whole process instead of converted again on every `tools/list`.
+ * The SDK keeps its registered tools in a table it does not expose, so it is set through that table, as `wordRefusals`
+ * reads the SDK's handler table; the tests list and call through the real protocol and pin each answer.
+ */
+function installTools(mcp: McpServer, catalogue: ToolCatalogue, tools: Record<string, SharedRegisteredTool>): void {
+  const internals = mcp as unknown as { _registeredTools: Record<string, SharedRegisteredTool>; setToolRequestHandlers(): void };
+  internals._registeredTools = tools;
+  internals.setToolRequestHandlers();
+  mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: catalogue.tools.filter((tool) => tools[tool.name]!.enabled).map((tool) => tool.definition),
+  }));
 }
 
 /**
@@ -78,8 +84,12 @@ function sharedInputSchema(
  *   `profile` selects the tool set. 'standard' (default) is the full
  *   catalog served at /mcp. 'directory' is the subset served at /directory
  *   for the Claude and ChatGPT connector directories: it never registers the
- *   tools in DIRECTORY_EXCLUDED_TOOLS (staff, money, generic executor,
- *   credential handling) and drops optional `passport_token` parameters.
+ *   tools in DIRECTORY_EXCLUDED_TOOLS (the staff-only ones), serves the rest
+ *   as the standard profile does (a `passport_token` parameter included) and,
+ *   unless `directoryClient` is 'other', never registers the money tools
+ *   (`directory-policy.ts`). Every API call of a directory session carries
+ *   `MCP_SURFACE_HEADER`, so the API holds a money action for a person's
+ *   approval on every call, whatever the account's trust switch says.
  *   Every tool in both profiles carries a title and explicit readOnlyHint,
  *   destructiveHint and openWorldHint annotations, from the module that
  *   registers it (`annotations`), and a module names the tools the directory
@@ -95,7 +105,7 @@ function sharedInputSchema(
  *   which account pieces are on: exposure.ts). Every tool is registered either way; one that is
  *   not listed is disabled, so `tools/list` leaves it out and `tools/call` refuses it. Absent:
  *   every tool is listed, as for the SDK, the CLI and a server built with no options. It applies
- *   to the standard profile only: the directory profile is a reviewed list and is never narrowed.
+ *   to both profiles; the directory profile is narrowed further by `directoryClient`.
  *   `resultHandoff` saves a tool result that is too large for one call (`TOOL_RESULT_MAX_BYTES`) and answers with the words
  *   that replace it; without one such a result is refused in words. Either way the session carries on. Every call is also
  *   given the deadline of its tool (`toolDeadlineMs`): past it that call alone is answered with an error.
@@ -112,6 +122,12 @@ export function createStackMcpServer(
   opts: {
     isPlatformStaff?: boolean;
     profile?: McpProfile;
+    /**
+     * Which client a directory session's OAuth client is (`directoryClientKindOf`). Only 'other' lists the money tools;
+     * ChatGPT, and a client that could not be identified, never do. Absent is 'unknown': fail closed. The standard
+     * profile ignores it.
+     */
+    directoryClient?: DirectoryClientKind;
     chat?: ChatConfirmationOptions;
     wakeNotifications?: boolean;
     modules?: readonly McpToolModule[];
@@ -126,12 +142,11 @@ export function createStackMcpServer(
   if (profile !== 'standard' && profile !== 'directory') {
     throw new Error('Unknown MCP profile');
   }
-  const modules = orderedToolModules(opts.modules ?? ENGINE_TOOL_MODULES);
-  const moduleAnnotations: Readonly<Record<string, StackToolAnnotation>> = annotationsOf(modules);
-  const directoryExcluded = directoryExclusionsOf(modules);
-  const directoryDescriptions = directoryDescriptionsOf(modules);
-  const exposure = exposureOf(modules);
-  const toolSet = profile === 'standard' ? opts.toolSet : undefined;
+  const moduleList = opts.modules ?? ENGINE_TOOL_MODULES;
+  // Which of the registered tools the session lists, by who is connected and which pieces are on: both profiles. What the
+  // directory profile never registers (the staff-only tools, the money tools of a client that may not have them) is not
+  // here at all, so no tool set can list it.
+  const toolSet = opts.toolSet;
   const mcp = new McpServer(
     {
       name: 'stack',
@@ -158,73 +173,8 @@ export function createStackMcpServer(
   };
   const elicitor = new Elicitor(mcp, chatOptions);
 
-  // Every registration goes through this wrapper. It attaches the title and
-  // annotations, applies the directory profile, and fails closed on a tool
-  // with no annotation entry. The `server.tool(` call form is kept because
-  // a repository check counts registrations by that text.
-  let registering: McpToolModule | undefined;
-  const server: ToolRegistrar = {
-    tool<Args extends z.ZodRawShape>(
-      name: string,
-      description: string,
-      shape: Args,
-      cb: ToolCallback<Args>,
-      options?: ToolRegistrationOptions,
-    ): void {
-      const annotation = moduleAnnotations[name];
-      if (!annotation) throw new Error(`MCP tool ${name} has no annotation entry`);
-      if (profile === 'directory' && Object.hasOwn(directoryExcluded, name)) return;
-      const forDirectory = profile === 'directory' ? options?.forDirectory : undefined;
-      const registeredDescription = forDirectory?.description
-        ?? (profile === 'directory' ? directoryDescriptions[name] : undefined)
-        ?? description;
-      let inputSchema: z.ZodRawShape = forDirectory?.shape ?? shape;
-      if (profile === 'directory') {
-        const narrowed: Record<string, z.ZodTypeAny> = { ...inputSchema };
-        for (const param of DIRECTORY_OMITTED_PARAMS) {
-          const field = narrowed[param];
-          if (!field) continue;
-          if (!field.isOptional()) {
-            throw new Error(`MCP tool ${name} requires ${param}; exclude it from the directory profile`);
-          }
-          delete narrowed[param];
-        }
-        inputSchema = narrowed;
-      }
-      const toolExposure = exposure[name];
-      if (!toolExposure) throw new Error(`MCP tool ${name} has no exposure entry`);
-      const registered = mcp.registerTool(
-        name,
-        {
-          title: annotation.title,
-          description: registeredDescription,
-          // A strict object names the refusal instead of stripping an
-          // undeclared key, so a secret passed to a tool that takes none is
-          // refused before the handler runs and is never echoed. The SDK takes
-          // a Zod object here; the cast only satisfies the shape-typed callback.
-          // The object is built once per process and shared by every session.
-          inputSchema: sharedInputSchema(registering, profile, name, inputSchema, options?.refuseUnknownArguments) as unknown as z.ZodRawShape,
-          annotations: {
-            title: annotation.title,
-            readOnlyHint: annotation.readOnlyHint,
-            destructiveHint: annotation.destructiveHint,
-            openWorldHint: annotation.openWorldHint,
-          },
-          // The load-on-demand hint for a rarely used tool, in the standard profile only (a client with tool search reads it).
-          ...(profile === 'standard' && toolExposure.deferred ? { _meta: { ...LOAD_ON_DEMAND_META } } : {}),
-        },
-        // The handler runs with its request context available, so a nested
-        // API call can ask the person to confirm (MCP elicitation) on the
-        // stream of this exact tool call.
-        ((args: unknown, extra: ToolCallExtra & ToolProgressExtra) =>
-          runToolCall(name, args, extra, cb as unknown as (a: unknown, e: unknown) => unknown)
-        ) as unknown as ToolCallback<z.ZodRawShape>,
-      );
-      toolSet?.attach(name, registered, toolExposure);
-    },
-  };
-
-  const ctx = createApiClient(apiBaseUrl, apiKey, {
+  const api = createApiClient(apiBaseUrl, apiKey, {
+    ...(profile === 'directory' ? { surface: MCP_SURFACE_DIRECTORY } : {}),
     ...(opts.forwardedClient ? { forwardedClient: opts.forwardedClient } : {}),
     confirmApproval: (approvalId, approvalUrl, plainApi) => {
       const engine = new ElicitationConfirmer(elicitor, plainApi);
@@ -234,6 +184,8 @@ export function createStackMcpServer(
       return confirmGovernance(confirmer, plainApi, approvalId, approvalUrl);
     },
   });
+  // A directory session's handlers know its client: a client that cannot be identified is named `unknown`, never left out.
+  const ctx: ToolContext = profile === 'directory' ? { ...api, directoryClient: opts.directoryClient ?? 'unknown' } : api;
 
   // Every call is timed by its tool's own deadline and its result kept to what one call can carry.
   const runToolCall = createToolCallRunner({
@@ -244,30 +196,45 @@ export function createStackMcpServer(
     ...(opts.resultHandoff ? { handoff: opts.resultHandoff } : {}),
   });
 
-  // The modules' `order` is the order `tools/list` returns, so keep it stable.
-  for (const module of modules) {
-    // Platform-staff-only: a non-staff session never registers these, so its
-    // `tools/list` does not advertise them and `tools/call` returns tool-not-found.
-    if (module.staffOnly && opts.isPlatformStaff !== true) continue;
-    registering = module;
-    module.register(server, ctx);
-    registering = undefined;
-  }
+  // The tools are built once per process for this tool set (`tool-catalogue.ts`) and shared; the session adds its own
+  // list of which are enabled, and its own binding, which every shared handler reaches the session's API client through.
+  const catalogue = toolCatalogueFor(moduleList, profile, opts.isPlatformStaff === true, opts.directoryClient);
+  const tools = sessionTools(catalogue);
+  for (const shared of catalogue.tools) toolSet?.attach(shared.name, tools[shared.name]!, shared.exposure);
+  // The tool that loads groups is for a session whose tools are loaded by group, and for no other (the SDK's and the CLI's
+  // view of every tool has no use for it).
+  const loader = tools[LOAD_TOOLS_TOOL];
+  if (loader && !toolSet) loader.enabled = false;
+  const binding: SessionBinding = {
+    api: ctx.api,
+    apiRaw: ctx.apiRaw,
+    ...(toolSet?.loadsGroups ? { loadToolGroups: (groups: readonly string[]) => toolSet.loadGroups(groups) } : {}),
+    runToolCall: runToolCall as SessionBinding['runToolCall'],
+  };
+  if (catalogue.tools.length > 0) installTools(mcp, catalogue, tools);
   // Resources are added after every tool: a resource is read with the caller's
   // own bearer, in both profiles, so it needs only what its route needs.
-  for (const module of modules) module.registerResources?.(mcp, ctx);
+  for (const module of orderedToolModules(moduleList)) module.registerResources?.(mcp, ctx);
+
+  wordRefusals(mcp, toolSet, binding);
 
   return mcp;
 }
 
 export {
-  DIRECTORY_OMITTED_PARAMS,
   FORBIDDEN_DESCRIPTION_PATTERN,
   PRICE_IN_DESCRIPTION_PATTERN,
   hint,
   type McpProfile,
   type StackToolAnnotation,
 } from './tool-annotations.js';
+export {
+  DIRECTORY_MONEY_TOOLS,
+  directoryClientKindOf,
+  directoryHiddenToolsFor,
+  directoryRefusesMediaGeneration,
+  type DirectoryClientKind,
+} from './directory-policy.js';
 export {
   annotationsOf,
   directoryDescriptionsOf,
@@ -282,10 +249,14 @@ export {
 export {
   exposureOf,
   LOAD_ON_DEMAND_META,
+  LOAD_TOOLS_TOOL,
+  LOADER_GROUP,
   ToolSetController,
   type ModuleExposure,
   type ToolExposure,
   type ToolExposureRule,
+  type ToolGroupPolicy,
+  type ToolGroupsLoaded,
 } from './exposure.js';
 export { FORWARDED_CLIENT_HEADER, retryAfterSeconds, temporarilyUnavailableMessage } from './api-client.js';
 export {

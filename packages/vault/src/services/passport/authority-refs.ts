@@ -7,7 +7,7 @@ import type {
 } from './types.js';
 
 /** Canonical lowercase SHA-256 thumbprint used by authority bindings. */
-export function passportAuthorityAgentKeyThumbprint(jwk: {
+function passportAuthorityAgentKeyThumbprint(jwk: {
   kty: string;
   crv: string;
   x: string;

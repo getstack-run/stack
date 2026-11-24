@@ -20,7 +20,7 @@
 // the EntityObservationClaim schema's enum together.
 
 import { createHash } from 'node:crypto';
-import RE2 from 're2';
+import { LinearRegex } from './linear-regex.js';
 
 export type EntityType =
   | 'url_host'
@@ -82,27 +82,27 @@ const DEFAULT_MAX_DEPTH = 4;
 //
 // Tested against the unit suite at entity-extraction.test.ts.
 
-const PATTERNS: Array<{ key: EntityType; re: RE2 }> = [
+const PATTERNS: Array<{ key: EntityType; re: LinearRegex }> = [
   // Email — pragmatic shape, not the full RFC 5322 nightmare
-  { key: 'email', re: new RE2('([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})', 'g') },
+  { key: 'email', re: new LinearRegex('([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})', 'g') },
   // URL — captures full http(s) URLs (host, optional port, path, query).
   // The extractor splits the match into url_host + url_path so policies
   // can match on either dimension.
-  { key: 'url_host', re: new RE2('(https?://[a-zA-Z0-9.-]+(?::\\d+)?(?:/[^\\s"\'<>]*)?)', 'g') },
+  { key: 'url_host', re: new LinearRegex('(https?://[a-zA-Z0-9.-]+(?::\\d+)?(?:/[^\\s"\'<>]*)?)', 'g') },
   // AWS ARN
-  { key: 'arn', re: new RE2('(arn:[a-z0-9-]+:[a-z0-9-]+:[a-z0-9-]*:\\d{0,12}:[a-zA-Z0-9_./:-]+)', 'g') },
+  { key: 'arn', re: new LinearRegex('(arn:[a-z0-9-]+:[a-z0-9-]+:[a-z0-9-]*:\\d{0,12}:[a-zA-Z0-9_./:-]+)', 'g') },
   // GCP resource path
-  { key: 'gcp_resource', re: new RE2('(projects/[a-z0-9-]+/(?:locations/[a-z0-9-]+/)?[a-z]+/[a-zA-Z0-9_-]+)', 'g') },
+  { key: 'gcp_resource', re: new LinearRegex('(projects/[a-z0-9-]+/(?:locations/[a-z0-9-]+/)?[a-z]+/[a-zA-Z0-9_-]+)', 'g') },
   // Azure resource path
-  { key: 'azure_resource', re: new RE2('(/subscriptions/[a-f0-9-]+/resourceGroups/[a-zA-Z0-9_-]+/providers/[a-zA-Z0-9./_-]+)', 'g') },
+  { key: 'azure_resource', re: new LinearRegex('(/subscriptions/[a-f0-9-]+/resourceGroups/[a-zA-Z0-9_-]+/providers/[a-zA-Z0-9./_-]+)', 'g') },
   // IPv4
-  { key: 'ip_address', re: new RE2('\\b((?:\\d{1,3}\\.){3}\\d{1,3})\\b', 'g') },
+  { key: 'ip_address', re: new LinearRegex('\\b((?:\\d{1,3}\\.){3}\\d{1,3})\\b', 'g') },
   // E.164-ish phone (loose; require leading + or 7+ digits run)
-  { key: 'phone', re: new RE2('(\\+\\d{7,15})\\b', 'g') },
+  { key: 'phone', re: new LinearRegex('(\\+\\d{7,15})\\b', 'g') },
   // Generic prefix_id pattern (Stripe acct_*, ch_*, etc. — and our own pas_*, agt_*, op_*, pc_*, ia_*, ses_*)
-  { key: 'account_id', re: new RE2('\\b([a-z][a-z0-9]{1,12}_[A-Za-z0-9_-]{6,})\\b', 'g') },
+  { key: 'account_id', re: new LinearRegex('\\b([a-z][a-z0-9]{1,12}_[A-Za-z0-9_-]{6,})\\b', 'g') },
   // Unix-ish file path (absolute), or Windows path. Conservative: must have at least one segment after root.
-  { key: 'file_path', re: new RE2('((?:/[A-Za-z0-9._-]+){2,}|[A-Z]:\\\\(?:[A-Za-z0-9._-]+\\\\)+[A-Za-z0-9._-]+)', 'g') },
+  { key: 'file_path', re: new LinearRegex('((?:/[A-Za-z0-9._-]+){2,}|[A-Z]:\\\\(?:[A-Za-z0-9._-]+\\\\)+[A-Za-z0-9._-]+)', 'g') },
 ];
 
 // ─── Financial catalog (opt-in, see ExtractEntitiesOptions.financial) ─
@@ -115,14 +115,14 @@ const PATTERNS: Array<{ key: EntityType; re: RE2 }> = [
 const CURRENCY_CODES = 'USD|EUR|GBP|SEK|NOK|DKK|CHF|JPY|CAD|AUD|NZD|INR|SGD|HKD';
 const CURRENCY_SYMBOLS = '[$€£¥₹]';
 const AMOUNT_CORE = String.raw`(?:\d{1,3}(?:[,.'\x{00A0}\x{202F}]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)`;
-const FINANCIAL_PATTERNS: Array<{ key: 'money_amount' | 'account_number'; re: RE2 }> = [
-  { key: 'money_amount', re: new RE2(String.raw`(?:${CURRENCY_SYMBOLS}|\b(?:${CURRENCY_CODES})\b)\s?-?${AMOUNT_CORE}`, 'g') },
-  { key: 'money_amount', re: new RE2(String.raw`${AMOUNT_CORE}\s?(?:${CURRENCY_SYMBOLS}|\b(?:${CURRENCY_CODES}|kr)\b)`, 'g') },
-  { key: 'money_amount', re: new RE2(String.raw`\b(?:\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{1,2}|\d+\.\d{2})\b`, 'g') },
+const FINANCIAL_PATTERNS: Array<{ key: 'money_amount' | 'account_number'; re: LinearRegex }> = [
+  { key: 'money_amount', re: new LinearRegex(String.raw`(?:${CURRENCY_SYMBOLS}|\b(?:${CURRENCY_CODES})\b)\s?-?${AMOUNT_CORE}`, 'g') },
+  { key: 'money_amount', re: new LinearRegex(String.raw`${AMOUNT_CORE}\s?(?:${CURRENCY_SYMBOLS}|\b(?:${CURRENCY_CODES}|kr)\b)`, 'g') },
+  { key: 'money_amount', re: new LinearRegex(String.raw`\b(?:\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{1,2}|\d+\.\d{2})\b`, 'g') },
   // IBAN: country, check digits, then 11-30 alphanumerics, optionally grouped by four.
-  { key: 'account_number', re: new RE2(String.raw`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b`, 'g') },
+  { key: 'account_number', re: new LinearRegex(String.raw`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b`, 'g') },
   // Domestic account and routing numbers: a run of 8 to 17 digits.
-  { key: 'account_number', re: new RE2(String.raw`\b\d{8,17}\b`, 'g') },
+  { key: 'account_number', re: new LinearRegex(String.raw`\b\d{8,17}\b`, 'g') },
 ];
 
 /** Money with fewer digits than this is too common to be evidence of anything. */

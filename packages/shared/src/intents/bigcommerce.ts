@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // BigCommerce v3 API — https://developer.bigcommerce.com/docs/rest-catalog.
 // Base: api.bigcommerce.com/stores/{store_hash}/v3/{resource}. Also v2
@@ -14,7 +15,6 @@ const storeFmt = z
   .regex(/^[a-z0-9]+$/i, 'store_hash is alphanumeric');
 const storeList = z.union([storeFmt, z.array(storeFmt).min(1)]);
 type StoreList = z.infer<typeof storeList>;
-const toList = (v: StoreList): string[] => (Array.isArray(v) ? v : [v]);
 
 function storePath(store: StoreList, suffix: string): Constraint {
   const list = toList(store);

@@ -23,32 +23,12 @@ const ADDRESS = { name: 'Pat Doe', line1: '1 Main St', city: 'Reno', state: 'NV'
 beforeEach(() => vi.clearAllMocks());
 
 describe('the customer\'s street address', () => {
-  it('reads, starts, looks again, pauses, resumes and disconnects', async () => {
-    await cmdPost(['address']);
-    await cmdPost(['address', 'start']);
-    await cmdPost(['address', 'refresh']);
-    await cmdPost(['address', 'pause']);
-    await cmdPost(['address', 'resume']);
-    await cmdPost(['address', 'close']);
-    expect((api as ReturnType<typeof vi.fn>).mock.calls.map((c) => `${c[0]} ${c[1]}`)).toEqual([
-      'GET /v1/post/address', 'POST /v1/post/address', 'POST /v1/post/address/refresh', 'POST /v1/post/address/pause',
-      'POST /v1/post/address/resume', 'DELETE /v1/post/address',
-    ]);
-  });
-
   it('reads the supplier key from stdin and never from argv, with the webhook secret as an optional second token', async () => {
     await cmdPost(['address', 'connect']);
     expect(readSecretFromStdin).toHaveBeenCalled();
     expect(api).toHaveBeenCalledWith('POST', '/v1/post/address/connect', { body: { api_key: 'sk_agent_fromstdin', webhook_secret: 'whsec_fromstdin' } });
     await expect(cmdPost(['address', 'connect', '--key', 'sk_agent_x'])).rejects.toThrow(/argv/);
     await expect(cmdPost(['address', 'connect', '--webhook-secret=whsec_x'])).rejects.toThrow(/argv/);
-  });
-
-  it('lists every item and gives an unassigned one to an account', async () => {
-    await cmdPost(['items', '--routing', 'unassigned', '--limit', '5']);
-    expect(api).toHaveBeenCalledWith('GET', '/v1/post/items', { query: { routing: 'unassigned', limit: '5' } });
-    await cmdPost(['items', 'assign', 'pit_1', '--account', ACCOUNT]);
-    expect(api).toHaveBeenCalledWith('POST', '/v1/post/items/pit_1/assign', { body: { account_id: ACCOUNT } });
   });
 });
 
@@ -111,10 +91,5 @@ describe('an account\'s post', () => {
     await expect(cmdPost([ACCOUNT, 'send', '--use-type', 'operational', '--sender-name', 'Acme', ...TO, '--text', 'x', '--pdf-file', 'letter.pdf'])).rejects.toThrow(/exactly one of/);
     await expect(cmdPost([ACCOUNT, 'send', '--use-type', 'operational', '--sender-name', 'Acme', '--to-name', 'Pat', '--text', 'x'])).rejects.toThrow(/line1/);
     expect(api).not.toHaveBeenCalled();
-  });
-
-  it('checks an address', async () => {
-    await cmdPost([ACCOUNT, 'check', ...TO]);
-    expect(api).toHaveBeenLastCalledWith('POST', `${BASE}/address-check`, { body: { address: ADDRESS } });
   });
 });

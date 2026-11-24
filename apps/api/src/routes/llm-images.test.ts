@@ -4,7 +4,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { LlmImageRequest, LlmImageResult, type GeneratedFile } from '@stack/shared';
+import { LlmImageRequest } from '@stack/shared';
 import type { Services } from '../config/services.js';
 
 const calls = vi.hoisted(() => [] as string[]);
@@ -126,13 +126,5 @@ describe('POST /v1/llm/<provider>/images', () => {
       code: 'IMAGE_NOT_SUPPORTED', statusCode: 422, details: { provider: 'anthropic' },
       message: expect.stringMatching(/no image generation endpoint.*\/v1\/llm\/openai\/images.*\/v1\/llm\/openrouter\/images/s),
     });
-  });
-});
-
-describe('the image result', () => {
-  it('is untrusted, on the customer\'s key, and carries files, not bytes', () => {
-    const file: GeneratedFile = { name: 'image-1.png', content_type: 'image/png', size_bytes: 3, drive_file_id: 'dfile_1', source_url: null, data_base64: null };
-    expect(LlmImageResult.parse({ provider: 'openai', model: 'gpt-image-1', untrusted: true, key: 'own', files: [file], revised_prompts: [] }).untrusted).toBe(true);
-    expect(LlmImageResult.safeParse({ provider: 'openai', model: 'm', untrusted: false, key: 'own', files: [], revised_prompts: [] }).success).toBe(false);
   });
 });

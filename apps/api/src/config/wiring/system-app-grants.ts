@@ -1,4 +1,4 @@
-import * as Sentry from '@sentry/node';
+import { withSentry } from '../../lib/sentry.js';
 import type { ServiceConnectionHooks } from '@stack/vault';
 
 /**
@@ -32,10 +32,12 @@ export function systemAppGrantHooks(deps: {
     },
     grantReleaseFailed: ({ connectionId, provider }) => {
       // The report names the connection; it carries nothing of the credential or of what the provider said.
-      Sentry.captureMessage('service connection: a provider grant could not be ended', {
-        level: 'error',
-        extra: { connectionId, provider },
-      });
+      withSentry((Sentry) =>
+        Sentry.captureMessage('service connection: a provider grant could not be ended', {
+          level: 'error',
+          extra: { connectionId, provider },
+        }),
+      );
     },
   };
 }

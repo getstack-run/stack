@@ -71,10 +71,10 @@ describe('GET /v1/evidence-packs/:pack_id/download', () => {
 });
 
 describe('GET /v1/evidence-packs artifact state', () => {
-  it.each([
+  for (const { stored, expected } of [
     { stored: false, expected: 'receipt_only' },
     { stored: true, expected: 'stored_manifest' },
-  ])('reports $expected for a pack row', async ({ stored, expected }) => {
+  ]) it(`reports ${expected} for a pack row`, async () => {
     const row = {
       claim_id: 'pc_pack',
       issued_at_ms: 1_766_000_000_000,

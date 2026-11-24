@@ -9,10 +9,6 @@ export const AUTHORITY_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>
   stack_get_authority_request: hint.read('Get authority request'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const AUTHORITY_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_request_authority: 'Needs authority:write, withheld from directory tokens: it also covers authority proof import, erasure and receiver keys.',
-};
 
 /** Authority requests. */
 export function registerAuthorityTools(server: ToolRegistrar, ctx: ToolContext): void {

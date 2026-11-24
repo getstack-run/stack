@@ -115,6 +115,12 @@ export interface RecordEventInput {
    * could block it by sending it a known injection.
    */
   skipAgentAutoBlock?: boolean;
+  /**
+   * A quiet note: the event is recorded and shown with the others, but no notification rule is told of it and no mail,
+   * text or webhook goes out for it. For a signal that is a record and not an alarm (a flagged text kept in memory with its
+   * flag), whatever notification rules the owner has.
+   */
+  quiet?: boolean;
 }
 
 /**
@@ -284,7 +290,7 @@ export class SecurityEventService {
     // a channel receives the notification only if it is subscribed to
     // this specific signal's event_type AND the severity passes the
     // channel's min_severity floor.
-    if (this.notification && !autoResolveEval) {
+    if (this.notification && !autoResolveEval && input.quiet !== true) {
       this.notification
         .publishEvent({
           operatorId: input.operatorId,

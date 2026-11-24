@@ -15,6 +15,7 @@ export const ENGINE_EXPOSURE: Readonly<Record<string, ModuleExposure>> = {
   // agent's own acts, listed to an agent that belongs to a fleet; enrolling is done by the agent's own credential
   // before it is a member, so those two are always listed to an agent.
   fleets: {
+    loadGroup: 'fleets',
     audience: 'owner',
     deferred: true,
     tools: {
@@ -24,9 +25,10 @@ export const ENGINE_EXPOSURE: Readonly<Record<string, ModuleExposure>> = {
       stack_enroll_fleet_agent: { audience: 'agent' },
     },
   },
-  agents: { audience: 'owner', deferred: true },
+  agents: { loadGroup: 'agents', audience: 'owner', deferred: true },
   // Connecting and granting are the person's; reading what is connected is the agent's.
   services: {
+    loadGroup: 'connections',
     audience: 'owner',
     tools: {
       stack_list_services: { audience: 'both', deferred: true },
@@ -40,6 +42,7 @@ export const ENGINE_EXPOSURE: Readonly<Record<string, ModuleExposure>> = {
     },
   },
   passports: {
+    loadGroup: 'missions',
     audience: 'both',
     tools: {
       stack_list_active_passports: { audience: 'owner', deferred: true },
@@ -49,11 +52,12 @@ export const ENGINE_EXPOSURE: Readonly<Record<string, ModuleExposure>> = {
       stack_delegate_passport: { deferred: true },
     },
   },
-  credentials: { audience: 'owner', deferred: true },
-  team: { audience: 'owner', deferred: true },
-  identity: { audience: 'owner', deferred: true },
-  dropoffs: { audience: 'both', deferred: true },
+  credentials: { loadGroup: 'connections', audience: 'owner', deferred: true },
+  team: { loadGroup: 'team', audience: 'owner', deferred: true },
+  identity: { loadGroup: 'team', audience: 'owner', deferred: true },
+  dropoffs: { loadGroup: 'files', audience: 'both', deferred: true },
   accountability: {
+    loadGroup: 'missions',
     audience: 'both',
     tools: {
       stack_checkpoint: { audience: 'agent' },
@@ -63,6 +67,7 @@ export const ENGINE_EXPOSURE: Readonly<Record<string, ModuleExposure>> = {
     },
   },
   proxy: {
+    loadGroup: 'proxy',
     audience: 'both',
     tools: {
       // A connected service's own tools (RentAHuman's): found when an agent has such a connection, so not in the core list.
@@ -75,8 +80,9 @@ export const ENGINE_EXPOSURE: Readonly<Record<string, ModuleExposure>> = {
       stack_decide_intent: { audience: 'owner', deferred: true },
     },
   },
-  authority: { audience: 'both', deferred: true },
+  authority: { loadGroup: 'missions', audience: 'both', deferred: true },
   missions: {
+    loadGroup: 'missions',
     audience: 'both',
     tools: {
       stack_list_mission_operator_reviews: { audience: 'owner', deferred: true },
@@ -87,30 +93,34 @@ export const ENGINE_EXPOSURE: Readonly<Record<string, ModuleExposure>> = {
       stack_add_mission_recipients: { audience: 'owner', deferred: true },
     },
   },
-  // The record: an agent and its owner read and check it; exporting a pack is the owner's.
+  // The record is the owner's to read and check: an agent's own Passport may not read the account's record (the visibility
+  // rule for agents), so no agent session lists these. The API still lets an agent export the record of its own Mission.
   'signed-records': {
-    audience: 'both',
-    tools: { stack_export_signed_record: { audience: 'owner', deferred: true }, stack_download_signed_record: { deferred: true } },
+    loadGroup: 'security',
+    audience: 'owner',
+    tools: { stack_export_signed_record: { audience: 'owner', deferred: true }, stack_download_signed_record: { audience: 'owner', deferred: true } },
   },
   // A scan of content is the agent's; the events, the detectors and the redaction settings are the owner's.
   security: {
+    loadGroup: 'security',
     audience: 'owner',
     deferred: true,
     tools: { stack_scan: { audience: 'both', deferred: false }, stack_scan_usage: { audience: 'both' } },
   },
-  'control-socket': { audience: 'owner', deferred: true },
-  'control-policies': { audience: 'owner', deferred: true },
+  'control-socket': { loadGroup: 'controls', audience: 'owner', deferred: true },
+  'control-policies': { loadGroup: 'controls', audience: 'owner', deferred: true },
   // Installs and their revocations are the owner's; the two public checks are anyone's.
   network: {
+    loadGroup: 'network',
     audience: 'owner',
     deferred: true,
     tools: { stack_verify_countersignature: { audience: 'both' }, stack_get_verified_status: { audience: 'both' } },
   },
-  audit: { audience: 'owner', deferred: true },
-  llm: { audience: 'owner', deferred: true },
-  notifications: { audience: 'owner', deferred: true },
-  webhooks: { audience: 'owner', deferred: true },
-  partners: { audience: 'owner', deferred: true },
+  audit: { loadGroup: 'security', audience: 'owner', deferred: true },
+  llm: { loadGroup: 'wallet', audience: 'owner', deferred: true },
+  notifications: { loadGroup: 'notifications', audience: 'owner', deferred: true },
+  webhooks: { loadGroup: 'notifications', audience: 'owner', deferred: true },
+  partners: { loadGroup: 'partners', audience: 'owner', deferred: true },
   // The API refuses an agent's context on every approval route, so an agent session never lists these.
-  approvals: { audience: 'owner' },
+  approvals: { loadGroup: 'controls', audience: 'owner' },
 };

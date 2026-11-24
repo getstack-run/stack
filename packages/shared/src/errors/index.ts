@@ -189,6 +189,19 @@ export class PassportRevokedError extends StackError {
   }
 }
 
+/** The agent is retired or suspended, so it is given no Passport and takes no change. Says which. */
+export class AgentNotActiveError extends StackError {
+  constructor(agentId: string, status: string) {
+    super(
+      status === 'revoked'
+        ? `Agent ${agentId} is retired, so it can no longer be given a Passport or changed. Register a new agent instead.`
+        : `Agent ${agentId} is ${status}, so it cannot be given a Passport until it is switched back on.`,
+      'AGENT_NOT_ACTIVE',
+      403,
+    );
+  }
+}
+
 /** A token presented as a Passport that is not one of this deployment's: unreadable, tampered, another audience or issuer. Not a revocation. */
 export class PassportInvalidError extends StackError {
   constructor() {
@@ -262,6 +275,7 @@ export class InvalidWebhookSignatureError extends StackError {
 // The deployment has the route but not the integration behind it (for
 // example billing without a payment provider key). 501 because the server
 // does not support the operation as configured, which a retry cannot fix.
+/** A feature this deployment has not been set up for was asked for. */
 export class NotConfiguredError extends StackError {
   /** The vault service whose credential is missing (`stripe`, for example): never on the wire, read by the API's error counting. */
   readonly service: string | undefined;
@@ -287,6 +301,7 @@ export class RateLimitedError extends StackError {
 }
 
 // Resources
+/** The resource was not found for this caller. */
 export class NotFoundError extends StackError {
   constructor(resource: string, id: string) {
     super(`${resource} not found: ${id}`, 'NOT_FOUND', 404);

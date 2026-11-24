@@ -102,6 +102,11 @@ export interface OperatorDecisionServiceDeps {
   audit: Pick<AuditService, 'write'>;
   passportRevocation?: Pick<PassportService, 'syncBlockedAgentRevocations'>;
   /**
+   * Told after a decision that stops an agent from authenticating committed (its Passports blocked, or the agent suspended),
+   * so a service that remembers a bearer for a few seconds drops it. Must not throw.
+   */
+  agentEnded?: (operatorId: string) => Promise<void>;
+  /**
    * Told after a governance approval was decided and the decision committed, with what it was about, so what waited
    * on it can follow at once (a held action's review tells its agent). A failure is logged and never undoes the decision.
    */
@@ -292,6 +297,11 @@ export class OperatorDecisionService {
           `Blocked by signed Home decision ${transactionResult.decision.decision_id}`,
           transactionResult.revokedPassports,
         );
+      }
+      // A block sets the agent's `passport_blocked` and a suspension its status, and either makes its own bearer refused, with or
+      // without a Passport to revoke (which is all the call above announces).
+      if (request.action === 'checkout_blocked' || request.action === 'agent_suspended') {
+        await this.deps.agentEnded?.(request.operatorId);
       }
       return transactionResult.decision;
     } catch (error) {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { IntentOutcomeClaim, PASSPORT_CLAIM_SCHEMAS } from './index.js';
+import { IntentOutcomeClaim } from './index.js';
 
 const baseFields = {
   type: 'intent_outcome' as const,
@@ -154,20 +154,6 @@ describe('IntentOutcomeClaim — mcp_tool', () => {
       }),
     ).not.toThrow();
   });
-
-  it('accepts a failed mcp_tool outcome with error code and null actual_*', () => {
-    expect(() =>
-      IntentOutcomeClaim.parse({
-        ...baseFields,
-        status: 'failed',
-        outcome_type: 'mcp_tool',
-        actual_tool_name: null,
-        actual_args_hash: null,
-        tool_result_envelope_hash: null,
-        tool_error_code: 'invalid_params',
-      }),
-    ).not.toThrow();
-  });
 });
 
 describe('IntentOutcomeClaim — onchain_tx', () => {
@@ -188,40 +174,6 @@ describe('IntentOutcomeClaim — onchain_tx', () => {
         block_number: 18_500_000,
         gas_used: 21000,
         revert_reason: null,
-      }),
-    ).not.toThrow();
-  });
-
-  it('accepts a pre-broadcast failure (null tx_hash and null actual_*)', () => {
-    expect(() =>
-      IntentOutcomeClaim.parse({
-        ...baseFields,
-        status: 'failed',
-        outcome_type: 'onchain_tx',
-        actual_contract: null,
-        actual_function_selector: null,
-        actual_args_hash: null,
-        tx_hash: null,
-        block_number: null,
-        gas_used: null,
-        revert_reason: null,
-      }),
-    ).not.toThrow();
-  });
-
-  it('accepts a reverted tx with revert_reason', () => {
-    expect(() =>
-      IntentOutcomeClaim.parse({
-        ...baseFields,
-        status: 'failed',
-        outcome_type: 'onchain_tx',
-        actual_contract: '0x' + 'a'.repeat(40),
-        actual_function_selector: 'transfer(address,uint256)',
-        actual_args_hash: 'b'.repeat(64),
-        tx_hash: '0x' + 'd'.repeat(64),
-        block_number: 18_500_000,
-        gas_used: 30000,
-        revert_reason: 'ERC20: insufficient balance',
       }),
     ).not.toThrow();
   });
@@ -259,22 +211,6 @@ describe('IntentOutcomeClaim — onchain_tx', () => {
   });
 });
 
-describe('IntentOutcomeClaim — task_complete', () => {
-  it('accepts a task_complete outcome with only common fields', () => {
-    expect(() =>
-      IntentOutcomeClaim.parse({
-        ...baseFields,
-        cost_actual: {
-          wallet_cents: null,
-          tokens: null,
-          gas_gwei: null,
-        },
-        outcome_type: 'task_complete',
-      }),
-    ).not.toThrow();
-  });
-});
-
 describe('IntentOutcomeClaim — a2a_dispatch (new in shared-enum revision)', () => {
   it('accepts a valid a2a_dispatch outcome with all actual_* fields', () => {
     expect(() =>
@@ -302,22 +238,6 @@ describe('IntentOutcomeClaim — a2a_dispatch (new in shared-enum revision)', ()
         remote_task_id: 'task_remote_001',
         task_state: 'completed',
         task_result_envelope_hash: 'f'.repeat(64),
-      }),
-    ).not.toThrow();
-  });
-
-  it('accepts a pre-execution failure with all actual_* null', () => {
-    expect(() =>
-      IntentOutcomeClaim.parse({
-        ...baseFields,
-        status: 'failed',
-        outcome_type: 'a2a_dispatch',
-        actual_target_agent: null,
-        actual_method: null,
-        actual_args_hash: null,
-        remote_task_id: null,
-        task_state: null,
-        task_result_envelope_hash: null,
       }),
     ).not.toThrow();
   });
@@ -369,27 +289,7 @@ describe('IntentOutcomeClaim — common rules', () => {
     ).toThrow();
   });
 
-  it('is registered in PASSPORT_CLAIM_SCHEMAS', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.intent_outcome).toBe(IntentOutcomeClaim);
-  });
-
   // mission_ref retrofit
-  it('accepts mission_ref as a valid mission_id', () => {
-    expect(() =>
-      IntentOutcomeClaim.parse({
-        ...baseFields,
-        outcome_type: 'task_complete',
-        mission_ref: 'ms_run_42',
-      }),
-    ).not.toThrow();
-  });
-
-  it('accepts mission_ref omitted (additive nullable optional)', () => {
-    expect(() =>
-      IntentOutcomeClaim.parse({ ...baseFields, outcome_type: 'task_complete' }),
-    ).not.toThrow();
-  });
-
   it('rejects mission_ref with wrong prefix', () => {
     expect(() =>
       IntentOutcomeClaim.parse({

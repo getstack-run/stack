@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Fly.io Machines API — https://api.machines.dev/v1. Every resource is
 // scoped to an app at /v1/apps/{app}/…. Intents bind method + pathname
@@ -13,7 +14,6 @@ const appFmt = z
   .regex(/^[a-z0-9][a-z0-9-]*$/, 'app must be a valid Fly app slug');
 const appList = z.union([appFmt, z.array(appFmt).min(1)]);
 type AppList = z.infer<typeof appList>;
-const toList = (v: AppList): string[] => (Array.isArray(v) ? v : [v]);
 
 function appPathPrefixConstraint(app: AppList, suffix: string): Constraint {
   const list = toList(app);

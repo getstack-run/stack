@@ -278,6 +278,10 @@ Revocation notices are published on the channel `stack:revoked` of the issuer's 
 | `bulk_claim` | Every Passport carrying a revoked identity claim. |
 | `bulk_mission` | A Mission ended; `cascaded_passport_jtis` lists the Passports it revoked. |
 
+`bulk_operator` is also published with `revoked_count` 0 and a `reason` that begins `access:` and ends in the kind (`access:oauth_token`, `access:api_key`, `access:mcp_session`, `access:member`, `access:operator`, `access:session`, `access:agent`) when a credential of the operator other than a Passport ends: an OAuth token, an API key, an MCP session, a Console session, a team member's access, an agent retired with its account, or the account itself. It revokes no Passport and carries no token, key, member or bearer; it tells a service that keeps what it learned about the operator's bearers for a few seconds to drop it now.
+
+A subscriber MUST NOT trust the `reason` of any message for anything beyond dropping caches: it can be written by a caller of `POST /v1/passports/revoke-all`, so the `access:` prefix proves nothing about what ended.
+
 A subscriber MUST treat the message as a hint to drop caches and MUST NOT treat a missing message as proof of validity: Redis publish is at-most-once. The `at` field is a Unix time in milliseconds. A subscriber that was disconnected SHOULD discard any cached positive verdicts on reconnecting.
 
 ## 11. Errors

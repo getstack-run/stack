@@ -483,26 +483,42 @@ class MemoryService:
     # ─── the owner: on or off ───────────────────────────────────────
 
     def get_settings(self) -> dict[str, Any]:
-        """Owner only: ``{"enabled", "call_memory_access", "updated_at"}``."""
+        """Owner only: ``{"enabled", "call_memory_access", "agents_may_steer_extraction", "updated_at"}``."""
         return cast("dict[str, Any]", self._client.get("/v1/memory/settings"))
 
-    def update_settings(self, *, enabled: bool | None = None, call_memory_access: bool | None = None) -> dict[str, Any]:
+    def update_settings(
+        self,
+        *,
+        enabled: bool | None = None,
+        call_memory_access: bool | None = None,
+        agents_may_steer_extraction: bool | None = None,
+    ) -> dict[str, Any]:
         """Owner or admin only. ``enabled`` turns memory on or off (off, new writes are refused and writes still waiting
         fail). ``call_memory_access`` decides whether STACK's model may search memory and the knowledge base during a
         call STACK holds (on by default; with it on, a caller can try to get the call's model to read out what is in
-        memory or the brain). What is left out keeps its value."""
+        memory or the brain). ``agents_may_steer_extraction`` lets an agent steer what memory extracts from its writes
+        (off by default; an agent's attempt is refused with MEMORY_AGENT_STEERING_NOT_ALLOWED until the owner allows
+        it). What is left out keeps its value."""
         return cast(
-            "dict[str, Any]", self._client.put("/v1/memory/settings", json=settings_body(enabled, call_memory_access))
+            "dict[str, Any]",
+            self._client.put(
+                "/v1/memory/settings",
+                json=settings_body(enabled, call_memory_access, agents_may_steer_extraction),
+            ),
         )
 
 
-def settings_body(enabled: bool | None, call_memory_access: bool | None) -> dict[str, Any]:
+def settings_body(
+    enabled: bool | None, call_memory_access: bool | None, agents_may_steer_extraction: bool | None = None
+) -> dict[str, Any]:
     """The memory settings to change; at least one is needed."""
     body: dict[str, Any] = {}
     if enabled is not None:
         body["enabled"] = enabled
     if call_memory_access is not None:
         body["call_memory_access"] = call_memory_access
+    if agents_may_steer_extraction is not None:
+        body["agents_may_steer_extraction"] = agents_may_steer_extraction
     if not body:
-        raise ValueError("Give enabled, call_memory_access or both")
+        raise ValueError("Give enabled, call_memory_access, agents_may_steer_extraction or any of them")
     return body

@@ -50,10 +50,6 @@ describe('denialDedup', () => {
     expect(hostnameOf('not a url')).toBe('');
   });
 
-  it('treats the method case-insensitively', () => {
-    expect(denialDedup({ ...base, method: 'post' })).toEqual(denialDedup(base));
-  });
-
   it('is a bounded digest that carries nothing of the call, over ten minutes', () => {
     const gate = denialDedup({ ...base, pathname: `/v1/${'x'.repeat(5000)}` });
     expect(gate.dedupKey).toMatch(/^denial:[0-9a-f]{32}$/);

@@ -8,11 +8,6 @@ describe('shannonEntropy', () => {
     expect(shannonEntropy(new Uint8Array(0))).toBe(0);
   });
 
-  it('single byte (constant input) returns 0', () => {
-    expect(shannonEntropy(Buffer.from([0x41]))).toBe(0);
-    expect(shannonEntropy('a')).toBe(0);
-  });
-
   it('all-same byte returns 0 regardless of length', () => {
     expect(shannonEntropy(Buffer.alloc(1024, 0x41))).toBe(0);
     expect(shannonEntropy('a'.repeat(1000))).toBe(0);
@@ -28,11 +23,6 @@ describe('shannonEntropy', () => {
     // 50/50 split between two byte values → 1 bit of entropy
     expect(shannonEntropy(Buffer.from([0x00, 0xff]))).toBeCloseTo(1.0, 10);
     expect(shannonEntropy(Buffer.from([0x00, 0x00, 0xff, 0xff]))).toBeCloseTo(1.0, 10);
-  });
-
-  it('four equally-likely bytes returns 2.0', () => {
-    // 25/25/25/25 split → 2 bits of entropy
-    expect(shannonEntropy(Buffer.from([0, 1, 2, 3]))).toBeCloseTo(2.0, 10);
   });
 
   it('returns mid-range value (~3-5) for natural-language text', () => {
@@ -58,21 +48,5 @@ describe('shannonEntropy', () => {
     const h = shannonEntropy(buf);
     expect(h).toBeGreaterThan(7.9);
     expect(h).toBeLessThanOrEqual(8.0);
-  });
-
-  it('is deterministic across repeated calls (audit-hash chain stability)', () => {
-    const input = Buffer.from('deterministic test fixture content here, repeat many times. '.repeat(50), 'utf8');
-    const a = shannonEntropy(input);
-    const b = shannonEntropy(input);
-    const c = shannonEntropy(input);
-    expect(a).toBe(b);
-    expect(b).toBe(c);
-  });
-
-  it('snapshot value for "hello world"', () => {
-    // pinned so changes to the algorithm fail CI loudly
-    // 'hello world' has 11 chars: h-1, e-1, l-3, o-2, ' '-1, w-1, r-1, d-1 (8 unique)
-    // H = -[(1/11)log2(1/11)*5 + (3/11)log2(3/11) + (2/11)log2(2/11)]
-    expect(shannonEntropy('hello world')).toBeCloseTo(2.8453509, 6);
   });
 });

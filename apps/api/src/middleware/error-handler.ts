@@ -1,6 +1,10 @@
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import {
+  issueProblems,
+  problemsMessage,
+  type IssueLike,
+  type ValidationProblem,
   ControlLimitExceededError,
   MissionPausedError,
   StackError,
@@ -13,7 +17,7 @@ import {
   safeErrorSummary,
   safeRouteTemplate,
 } from '@stack/shared';
-import * as Sentry from '@sentry/node';
+import { withSentry } from '../lib/sentry.js';
 
 /**
  * Dependencies the error handler needs beyond the raw error. Today only
@@ -98,6 +102,24 @@ export function errorHandler(
   return handleError(error, request, reply);
 }
 
+;
+
+/** A ZodError in words (the shared wording the MCP tools use too). */
+function zodProblems(error: ZodError): ValidationProblem[] {
+  return issueProblems(error.issues as unknown as IssueLike[]);
+}
+
+/** A body limit in words: `2 MiB` from a mebibyte up, else `131072 bytes, 128 KB`. */
+function describeBytes(bytes: number): string {
+  const mib = 1024 * 1024;
+  return bytes >= mib ? `${Number((bytes / mib).toFixed(1))} MiB` : `${bytes} bytes, ${Math.round(bytes / 1024)} KB`;
+}
+
+/** The message of a validation refusal: the first few problems, each ending where its own sentence ends. */
+function zodMessage(problems: ValidationProblem[]): string {
+  return problemsMessage(problems);
+}
+
 function handleError(
   thrown: FastifyError | StackError | Error,
   request: FastifyRequest,
@@ -121,13 +143,15 @@ function handleError(
   const route = safeRouteTemplate(request.routeOptions?.url);
   if (!isExpected && process.env['SENTRY_DSN']) {
     const { pg_code: pgCode } = safeErrorSummary(error);
-    Sentry.withScope((scope) => {
-      scope.setTag('method', request.method);
-      scope.setTag('source', 'api.error-handler');
-      if (route) scope.setTag('route', route);
-      if (pgCode) scope.setTag('pg_code', pgCode);
-      Sentry.captureException(error);
-    });
+    withSentry((Sentry) =>
+      Sentry.withScope((scope) => {
+        scope.setTag('method', request.method);
+        scope.setTag('source', 'api.error-handler');
+        if (route) scope.setTag('route', route);
+        if (pgCode) scope.setTag('pg_code', pgCode);
+        Sentry.captureException(error);
+      }),
+    );
   }
 
   // Redis unreachable on a path with no handler of its own (the meter, a
@@ -219,6 +243,26 @@ function handleError(
         },
       });
     }
+    if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+      // The route's own limit, said in numbers, with what to do instead.
+      const limit = request.routeOptions?.bodyLimit;
+      const size = typeof limit === 'number' && limit > 0 ? ` (${describeBytes(limit)})` : '';
+      const route = request.routeOptions?.url ?? '';
+      const instead = route.endsWith('/workspaces/exec')
+        ? ' Write the script to the workspace with stack_workspace_write_file, then run it with a short command.'
+        : route.includes('/files/write')
+          ? ' Send a smaller file, or put it in the drive (stack_drive_upload_link) and fetch it from the workspace.'
+          : route.startsWith('/v1/drive')
+            ? ' A file that large is not sent inline: call stack_drive_upload_link (or PUT /v1/drive/files) and send the bytes to the URL it returns.'
+            : ' Send less in one call.';
+      return reply.status(413).send({
+        error: {
+          code: 'REQUEST_TOO_LARGE',
+          message: `The request body is larger than this call accepts${size}.${instead}`,
+          ...(typeof limit === 'number' ? { details: { limit_bytes: limit } } : {}),
+        },
+      });
+    }
     if (error.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE') {
       return reply.status(415).send({
         error: {
@@ -253,10 +297,12 @@ function handleError(
 
   // Zod validation errors
   if (error instanceof ZodError) {
+    const problems = zodProblems(error);
     return reply.status(400).send({
       error: {
         code: 'VALIDATION_ERROR',
-        message: error.message,
+        message: zodMessage(problems),
+        details: { issues: problems },
       },
     });
   }

@@ -9,7 +9,7 @@ import {
 import { env } from '../../config/env.js';
 import {
   hashToken, generateUserCode,
-  audienceForResource, isValidScope, stripRetiredScopes,
+  audienceForResource, canonicalResource, isValidScope, stripRetiredScopes,
   scopeForResource, defaultScopeForResource,
 } from '../oauth-helpers.js';
 import type { OAuthFlowContext, OAuthHttpReply, OAuthHttpRequest } from './context.js';
@@ -24,7 +24,7 @@ export async function handleDeviceAuthorize(
   const body = readOAuthParams(req.body);
   if (!body) return sendOAuthError(reply, 400, 'invalid_request', OAUTH_PARAMS_NOT_STRINGS);
   const client_id = body['client_id'];
-  const resource = body['resource'] ?? deployment().apiBaseUrl;
+  const resource = canonicalResource(body['resource'] ?? deployment().apiBaseUrl);
   const requestedScope = stripRetiredScopes(body['scope'] ?? defaultScopeForResource(resource));
 
   if (!client_id) return sendOAuthError(reply, 400, 'invalid_request', 'client_id required');

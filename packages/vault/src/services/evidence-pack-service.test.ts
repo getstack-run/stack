@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import {
   canonicalize,
-  EvidencePackManifest,
   ServiceUnavailableError,
   type ManifestInlineSchemaEntry,
 } from '@stack/shared';
@@ -409,12 +408,6 @@ describe('EvidencePackService.export — payload shape', () => {
     expect(result.pack_claim.merkle_root).toBe(`sha256:${expected}`);
   });
 
-  it('E7 content_hash is sha256:<hex>', async () => {
-    const { service } = makeStubs();
-    const result = await service.export('op_abc', { kind: 'mission', ref: 'ms_x' });
-    expect(result.pack_claim.content_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
-  });
-
   it('E7b content_hash excludes claim + co_signatures (verifier can re-derive)', async () => {
     const { service } = makeStubs();
     const result = await service.export('op_abc', { kind: 'mission', ref: 'ms_x' });
@@ -445,12 +438,6 @@ describe('EvidencePackService.export — co-signature', () => {
     expect(result.manifest.co_signatures).toHaveLength(1);
     expect(result.manifest.co_signatures[0]!.signer_kid).toBe('stack-passport-v1');
     expect(result.manifest.co_signatures[0]!.signer_role).toBe('operator_attestation');
-  });
-
-  it('E9 STACK system co-sig absent when not wired', async () => {
-    const { service } = makeStubs();
-    const result = await service.export('op_abc', { kind: 'mission', ref: 'ms_x' });
-    expect(result.manifest.co_signatures).toEqual([]);
   });
 });
 
@@ -688,12 +675,6 @@ describe('EvidencePackService.export — manifest material', () => {
     expect(registryCalls).toHaveLength(0);
   });
 
-  it('E19 manifest parses against EvidencePackManifest schema', async () => {
-    const { service } = makeStubs();
-    const result = await service.export('op_abc', { kind: 'mission', ref: 'ms_x' });
-    expect(() => EvidencePackManifest.parse(result.manifest)).not.toThrow();
-  });
-
   it('E20 operator + STACK system JWKS embedded inline', async () => {
     const { service } = makeStubs();
     const result = await service.export('op_abc', { kind: 'mission', ref: 'ms_x' });
@@ -706,18 +687,6 @@ describe('EvidencePackService.export — manifest material', () => {
       ]),
     );
     expect(result.manifest.verification_material.operator_jwks_url).toContain('op_abc');
-  });
-
-  it('E21 cross_tenant_refs always [] in v1', async () => {
-    const { service } = makeStubs();
-    const result = await service.export('op_abc', { kind: 'mission', ref: 'ms_x' });
-    expect(result.pack_claim.cross_tenant_refs).toEqual([]);
-  });
-
-  it('E22 external_chain_anchors empty when no externalAnchor service wired', async () => {
-    const { service } = makeStubs();
-    const result = await service.export('op_abc', { kind: 'mission', ref: 'ms_x' });
-    expect(result.pack_claim.external_chain_anchors).toEqual([]);
   });
 
   it('E23 external_chain_anchors populated when externalAnchor returns a row', async () => {

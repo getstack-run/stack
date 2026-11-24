@@ -158,6 +158,8 @@ async function cmdAccountTools(path: string, args: string[]): Promise<void> {
   return action === 'run' ? printToolRun(result) : printJson(result);
 }
 
+const ADDABLE_PIECES = ['inbox', 'phone', 'browser', 'card', 'wallet', 'making', 'workspace'];
+
 export async function cmdAccounts(argv: string[]): Promise<void> {
   const args = [...argv];
   takeFlag(args, '--json');
@@ -406,6 +408,22 @@ export async function cmdAccounts(argv: string[]): Promise<void> {
   if (sub === 'budget') {
     const monthly_budget_cents = budgetCents(positional(args, 'budget in dollars, or none'));
     return printJson(await governedApi('PUT', `${path}/budget`, { body: { monthly_budget_cents } }));
+  }
+
+  if (sub === 'add-piece') {
+    const key = flag(args, '--idempotency-key');
+    if (key === undefined || key.length < 8 || key.length > 128) {
+      throw new Error('--idempotency-key is required (8 to 128 characters); reuse it to retry the same add');
+    }
+    const piece = required(args, '--piece');
+    if (!ADDABLE_PIECES.includes(piece)) throw new Error(`--piece must be one of ${ADDABLE_PIECES.join(', ')}`);
+    const domain = flag(args, '--domain');
+    const file = flag(args, '--file');
+    if (domain !== undefined && piece !== 'inbox') throw new Error('--domain belongs to the inbox piece');
+    if (file !== undefined && piece !== 'phone' && piece !== 'wallet') throw new Error('--file (the options) belongs to the phone and wallet pieces');
+    const options = file !== undefined ? readJsonObjectFile(file) : {};
+    const body = { piece, ...(domain !== undefined ? { inbox: { domain } } : {}), ...(file !== undefined ? { [piece]: options } : {}) };
+    return printJson(await api('POST', `${path}/pieces`, { body, headers: { 'Idempotency-Key': key } }));
   }
 
   if (sub === 'resume') {

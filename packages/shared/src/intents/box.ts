@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Box API v2 — https://developer.box.com/reference. Base is
 // api.box.com/2.0/{resource}. File and folder IDs appear in the path,
@@ -8,7 +9,6 @@ import { defineIntent } from './types.js';
 
 const idList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 
 function idAlt(ids: IdList): string {
   const list = toList(ids);

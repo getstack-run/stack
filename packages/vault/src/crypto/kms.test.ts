@@ -250,6 +250,7 @@ describe('KmsService — per-operator CMEK routing', () => {
 
     // Patch the internal client.send to throw on next GenerateDataKey.
     // (Reach into the private via the JS escape hatch.)
+    await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     const sendOrig = (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send;
     const sendSpy = vi.fn(async (cmd: { __type: string; input: Record<string, unknown> }) => {
       if (cmd.__type === 'GenerateDataKey') {
@@ -259,6 +260,7 @@ describe('KmsService — per-operator CMEK routing', () => {
       }
       return (sendOrig as (c: unknown) => Promise<unknown>).call((kms as unknown as { provider: { clients: Map<string, object> } }).provider.clients.get('eu-north-1')!, cmd);
     });
+    await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send = sendSpy;
 
     await expect(kms.encrypt('p', { operator_id: 'op_a' })).rejects.toMatchObject({
@@ -280,6 +282,7 @@ describe('KmsService — per-operator CMEK routing', () => {
       }
       throw new Error('unexpected command');
     });
+    await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send = sendSpy;
 
     await expect(kms.decrypt(ciphertext, { operator_id: 'op_a' })).rejects.toMatchObject({
@@ -356,8 +359,10 @@ describe('KmsService — setOperatorKeyHandlers (cache eviction + telemetry)', (
       evict,
     });
 
+    await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     const sendOrig = (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send;
     const sendSpy = buildAccessDeniedSpy('GenerateDataKey', sendOrig);
+    await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send = sendSpy.bind(
       (kms as unknown as { provider: { clients: Map<string, object> } }).provider.clients.get('eu-north-1')!,
     );
@@ -386,6 +391,7 @@ describe('KmsService — setOperatorKeyHandlers (cache eviction + telemetry)', (
       }
       throw new Error('unexpected command');
     });
+    await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send = sendSpy;
 
     await expect(kms.decrypt(ciphertext, { operator_id: 'op_a' })).rejects.toMatchObject({
@@ -410,6 +416,7 @@ describe('KmsService — setOperatorKeyHandlers (cache eviction + telemetry)', (
       }
       throw new Error('unexpected command');
     });
+    await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send = sendSpy;
 
     await expect(
@@ -431,6 +438,7 @@ describe('KmsService — setOperatorKeyHandlers (cache eviction + telemetry)', (
 
     // Make the first Decrypt (with context) throw InvalidCiphertextException;
     // the second Decrypt (without context) should succeed via the real fake.
+    await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     const sendOrig = (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send;
     let decryptCallNo = 0;
     const sendSpy = vi.fn(async (cmd: { __type: string; input: Record<string, unknown> }) => {
@@ -447,6 +455,7 @@ describe('KmsService — setOperatorKeyHandlers (cache eviction + telemetry)', (
         cmd,
       );
     });
+    await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send = sendSpy;
 
     const recovered = await kms.decryptDirect(legacyBlob, {
@@ -499,6 +508,7 @@ describe('KmsService — smokeTestCustomerKey', () => {
       (err as { name: string }).name = 'AccessDeniedException';
       throw err;
     });
+    await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send = sendSpy;
 
     await expect(kms.smokeTestCustomerKey('CUSTOMER_KEY', 'op_a')).rejects.toMatchObject({

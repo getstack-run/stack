@@ -16,8 +16,8 @@ export interface DeclaredAndObserved {
   };
 }
 
-export const INTENT_DEVIATION_WARNING_THRESHOLD = 0.4; // score >= 0.4 = flag warning
-export const INTENT_DEVIATION_CRITICAL_THRESHOLD = 0.7; // score >= 0.7 = flag critical
+const INTENT_DEVIATION_WARNING_THRESHOLD = 0.4; // score >= 0.4 = flag warning
+const INTENT_DEVIATION_CRITICAL_THRESHOLD = 0.7; // score >= 0.7 = flag critical
 /** The answer is one short JSON object. */
 export const INTENT_DEVIATION_MAX_OUTPUT_TOKENS = 128;
 

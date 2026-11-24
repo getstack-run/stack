@@ -441,7 +441,7 @@ export async function recordInheritedResponse(
 }
 
 /** A critical alarm that provenance could not be established or recorded. Never carries content. */
-export async function raiseProvenanceAlarm(
+async function raiseProvenanceAlarm(
   services: Pick<Services, 'securityEvent'>,
   input: {
     operatorId: string;

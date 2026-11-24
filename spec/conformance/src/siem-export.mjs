@@ -321,15 +321,23 @@ export async function runSiemExporterSuite(options) {
     const r = await rig(options, rigOptions);
     try { return await body(r); } finally { await r.close(); }
   };
-  /** Send these records through one transport and return what arrived there. */
-  const through = async (transport, records, { expected = records.length, ...extra } = {}) => withRig(transport === 'https' ? { http: true, ...extra } : { syslog: transport, ...extra }, async (r) => {
+  /**
+   * Send these records through one transport and return what arrived there. `source` is the records, or a function that
+   * makes them: a record's time must be after the exporter's first pass (the harness contract above), and a record made
+   * before a rig started is stamped by a clock that the rig's start may have passed already, on a machine slow enough to
+   * use up its two seconds of margin. A scenario that runs several rigs one after the other makes its records with the
+   * function, so that each is stamped once its own rig is up. The records that were sent come back as `sent`.
+   */
+  const through = async (transport, source, { expected, ...extra } = {}) => withRig(transport === 'https' ? { http: true, ...extra } : { syslog: transport, ...extra }, async (r) => {
+    const records = typeof source === 'function' ? source() : source;
+    expected ??= records.length;
     await r.emit(records);
     await r.attempt();
     const arrived = () => (transport === 'https'
       ? r.collectors.https.requests.filter((q) => q.status >= 200 && q.status < 300).flatMap(bodyRecords)
       : r.messages().map(syslogRecord));
     await settle(r, () => arrived().length >= expected);
-    return { records: arrived(), r, rawMessages: transport === 'https' ? [] : r.messages(), requests: r.collectors.https?.requests ?? [], connections: (r.collectors.tcp ?? r.collectors.tls)?.connections ?? [], datagrams: r.collectors.udp?.datagrams ?? [] };
+    return { records: arrived(), sent: records, r, rawMessages: transport === 'https' ? [] : r.messages(), requests: r.collectors.https?.requests ?? [], connections: (r.collectors.tcp ?? r.collectors.tls)?.connections ?? [], datagrams: r.collectors.udp?.datagrams ?? [] };
   });
 
   const mixed = () => [
@@ -408,9 +416,12 @@ export async function runSiemExporterSuite(options) {
       id: 'X12', level: 'MUST', title: 'sends a record too big for one datagram without its detail (fields {"truncated":true}) in a message of at most 8000 bytes, and an HTTPS line whole',
       async run() {
         if (offered.length === 0) return noTransport('a transport');
-        const big = makeRecords('security', 1, { over: (_i, r) => ({ fields: { ...r.fields, metadata: { blob: 'x'.repeat(20_000) } } }) })[0];
+        // A record for each transport, made once its rig is up: the HTTPS rig starts after the syslog ones have each
+        // started a server, a certificate and an exporter, and a record made before them can be older than that rig's
+        // first pass by then and be taken for history, which is never sent ("0 records arrived over HTTPS").
+        const makeBig = () => makeRecords('security', 1, { over: (_i, r) => ({ fields: { ...r.fields, metadata: { blob: 'x'.repeat(20_000) } } }) });
         for (const transport of syslogs) {
-          const { rawMessages } = await through(transport, [big]);
+          const { rawMessages, sent: [big] } = await through(transport, makeBig);
           assert(rawMessages.length === 1, `${transport}: ${rawMessages.length} messages arrived`);
           assert(rawMessages[0].bytes <= SIEM.maxSyslogBytes, `${transport}: the message is ${rawMessages[0].bytes} bytes`);
           const body = JSON.parse(parseSyslogMessage(rawMessages[0].raw).msg);
@@ -418,7 +429,7 @@ export async function runSiemExporterSuite(options) {
           assert(same(body.fields, { truncated: true }), `${transport}: the fields are ${JSON.stringify(body.fields).slice(0, 80)}, not {"truncated":true}`);
         }
         if (https) {
-          const { records } = await through('https', [big]);
+          const { records, sent: [big] } = await through('https', makeBig);
           assert(records.length === 1, `${records.length} records arrived over HTTPS, not 1`);
           assert(same(records[0], big), 'the HTTPS line is not the whole record');
         }

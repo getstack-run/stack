@@ -2,9 +2,9 @@ import { statSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { Stack, StackError, type UploadDrivePathInput } from '@getstackrun/sdk';
 import { API_URL, api, currentControlRef, requireToken, takeFlag } from './api.js';
+import { flag, positional, refusePassportInArgv, stdinPassportHeaders as passportHeaders, takeSwitch, wholeNumber } from './account-args.js';
 import { BUFFERED_MAX_BYTES, MAX_FILE_BYTES, progressWriter } from './drive-upload.js';
 import { printJson } from './format.js';
-import { readSecretFromStdin } from './secret-input.js';
 
 // The agent drive: an account's files. An agent's file is private to it unless
 // it is shared with the account; the owner sees every file. Every file is
@@ -52,48 +52,6 @@ const TYPE_BY_EXTENSION: Record<string, string> = {
 };
 /** A file declared as one of these is read whole by the API, so it is held to 10 MB. */
 const TEXT_TYPES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
-
-const PASSPORT_ARGV_FLAGS = new Set(['--passport', '--passport-token', '--token']);
-
-function flag(args: string[], name: string): string | undefined {
-  const value = takeFlag(args, name);
-  if (value === true) throw new Error(`${name} needs a value`);
-  return typeof value === 'string' ? value : undefined;
-}
-
-function wholeNumber(args: string[], name: string): number | undefined {
-  const value = flag(args, name);
-  if (value === undefined) return undefined;
-  if (!/^\d+$/.test(value)) throw new Error(`${name} must be a whole number`);
-  return Number(value);
-}
-
-/** A switch never takes a value, so it cannot swallow the positional after it. */
-function takeSwitch(args: string[], name: string): boolean {
-  const index = args.indexOf(name);
-  if (index === -1) return false;
-  args.splice(index, 1);
-  return true;
-}
-
-function positional(args: string[], what: string): string {
-  const value = args[0] && !args[0].startsWith('--') ? args.shift() : undefined;
-  if (!value) throw new Error(`Invalid input: ${what} is required`);
-  return value;
-}
-
-function refusePassportInArgv(args: string[]): void {
-  if (args.some((arg) => PASSPORT_ARGV_FLAGS.has(arg.split('=')[0] ?? arg))) {
-    throw new Error('Passport tokens must not be placed in argv. Pipe the token on stdin or type it at the hidden prompt.');
-  }
-}
-
-async function passportHeaders(args: string[]): Promise<{ headers?: Record<string, string> }> {
-  if (!takeSwitch(args, '--passport-stdin')) return {};
-  const token = await readSecretFromStdin('Passport token: ');
-  if (!token) throw new Error("No Passport token: pipe the account agent's Passport on stdin or type it at the prompt");
-  return { headers: { 'X-Passport-Token': token } };
-}
 
 function filePath(id: string): string {
   return `/v1/drive/files/${encodeURIComponent(id)}`;

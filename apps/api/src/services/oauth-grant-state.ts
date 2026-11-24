@@ -53,33 +53,8 @@ export async function issueAuthorizationCode(
   const code = ids.oauthCode();
   const codeHash = hashToken(code);
   return db.transaction(async (tx) => {
-    await acquireOAuthOperatorLock(tx, input.operatorId);
-    const [operator] = await tx
-      .select({ status: operators.status, email: operators.email, owner_session_revision: operators.owner_session_revision })
-      .from(operators)
-      .where(eq(operators.id, input.operatorId))
-      .for('update');
-    if (!operator || operator.status !== 'active') return { kind: 'operator_inactive' };
-    if (!input.memberId && input.sessionEmail !== undefined
-      && (operator.email.trim().toLowerCase() !== input.sessionEmail.trim().toLowerCase()
-        || operator.owner_session_revision !== (input.ownerSessionRevision ?? '0'))) {
-      return { kind: 'operator_inactive' };
-    }
-    if (input.memberId) {
-      const [member] = await tx
-        .select({ operator_id: teamMembers.operator_id, status: teamMembers.status, email: teamMembers.email })
-        .from(teamMembers)
-        .where(eq(teamMembers.id, input.memberId))
-        .for('update');
-      if (
-        !member
-        || member.operator_id !== input.operatorId
-        || member.status !== 'active'
-        || (input.sessionEmail !== undefined && member.email.trim().toLowerCase() !== input.sessionEmail.trim().toLowerCase())
-      ) {
-        return { kind: 'member_inactive' };
-      }
-    }
+    const inactive = await inactiveSessionKind(tx, input);
+    if (inactive) return { kind: inactive };
 
     const now = await transactionNow(tx);
     const expiresAt = new Date(
@@ -145,6 +120,45 @@ async function transactionNow(
   const value = (result as unknown as Array<{ now: Date | string }>)[0]?.now;
   if (!value) throw new Error('PostgreSQL did not return clock_timestamp()');
   return value instanceof Date ? value : new Date(value);
+}
+
+/**
+ * Takes the operator's lock and checks, under it, that the login is still good: the operator is active (and, for the owner's own
+ * session, still has the email and session revision the login carried), and the member is active when the login is a member's.
+ * Names the reason when it is not.
+ */
+async function inactiveSessionKind(
+  tx: Parameters<Parameters<Database['transaction']>[0]>[0],
+  input: { operatorId: string; memberId: string | null; sessionEmail?: string; ownerSessionRevision?: string },
+): Promise<'operator_inactive' | 'member_inactive' | null> {
+  await acquireOAuthOperatorLock(tx, input.operatorId);
+  const [operator] = await tx
+    .select({ status: operators.status, email: operators.email, owner_session_revision: operators.owner_session_revision })
+    .from(operators)
+    .where(eq(operators.id, input.operatorId))
+    .for('update');
+  if (!operator || operator.status !== 'active') return 'operator_inactive';
+  if (!input.memberId && input.sessionEmail !== undefined
+    && (operator.email.trim().toLowerCase() !== input.sessionEmail.trim().toLowerCase()
+      || operator.owner_session_revision !== (input.ownerSessionRevision ?? '0'))) {
+    return 'operator_inactive';
+  }
+  if (input.memberId) {
+    const [member] = await tx
+      .select({ operator_id: teamMembers.operator_id, status: teamMembers.status, email: teamMembers.email })
+      .from(teamMembers)
+      .where(eq(teamMembers.id, input.memberId))
+      .for('update');
+    if (
+      !member
+      || member.operator_id !== input.operatorId
+      || member.status !== 'active'
+      || (input.sessionEmail !== undefined && member.email.trim().toLowerCase() !== input.sessionEmail.trim().toLowerCase())
+    ) {
+      return 'member_inactive';
+    }
+  }
+  return null;
 }
 
 function isCiphertextIntegrityError(err: unknown): boolean {
@@ -521,29 +535,8 @@ export async function decideDeviceCode(
   },
 ): Promise<DeviceCodeDecision> {
   return db.transaction(async (tx) => {
-    await acquireOAuthOperatorLock(tx, input.operatorId);
-    const [operator] = await tx
-      .select({ status: operators.status, email: operators.email, owner_session_revision: operators.owner_session_revision })
-      .from(operators)
-      .where(eq(operators.id, input.operatorId))
-      .for('update');
-    if (!operator || operator.status !== 'active') return { kind: 'operator_inactive' };
-    if (!input.memberId && input.sessionEmail !== undefined
-      && (operator.email.trim().toLowerCase() !== input.sessionEmail.trim().toLowerCase()
-        || operator.owner_session_revision !== (input.ownerSessionRevision ?? '0'))) {
-      return { kind: 'operator_inactive' };
-    }
-    if (input.memberId) {
-      const [member] = await tx
-        .select({ operator_id: teamMembers.operator_id, status: teamMembers.status, email: teamMembers.email })
-        .from(teamMembers)
-        .where(eq(teamMembers.id, input.memberId))
-        .for('update');
-      if (!member || member.operator_id !== input.operatorId || member.status !== 'active'
-        || (input.sessionEmail !== undefined && member.email.trim().toLowerCase() !== input.sessionEmail.trim().toLowerCase())) {
-        return { kind: 'member_inactive' };
-      }
-    }
+    const inactive = await inactiveSessionKind(tx, input);
+    if (inactive) return { kind: inactive };
     const now = input.now ?? await transactionNow(tx);
     const approved = input.decision === 'approve';
     const [row] = await tx

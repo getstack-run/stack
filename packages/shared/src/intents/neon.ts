@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Neon API v2 — https://api-docs.neon.tech. Base:
 // console.neon.tech/api/v2/…. Most resources are scoped under a project
@@ -11,7 +12,6 @@ import { defineIntent } from './types.js';
 const projectId = z.string().min(3).max(128).regex(/^[A-Za-z0-9._-]+$/, 'project_id must be url-safe');
 const projectList = z.union([projectId, z.array(projectId).min(1)]);
 type ProjectList = z.infer<typeof projectList>;
-const toList = (v: ProjectList): string[] => (Array.isArray(v) ? v : [v]);
 
 function projectPathConstraint(project: ProjectList, suffixRegex: string): Constraint {
   const list = toList(project);

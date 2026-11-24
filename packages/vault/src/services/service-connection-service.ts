@@ -42,6 +42,7 @@ import {
   setAllowedHosts,
 } from './service-connection/hosts.js';
 import { renameConnection } from './service-connection/rename.js';
+import { replaceConnectionCredential, type ReplaceCredentialOptions } from './service-connection/replace.js';
 import { checkSetup, type SetupConnection } from './service-connection/setup.js';
 import {
   assertServiceConnectionHooks,
@@ -53,6 +54,7 @@ import {
   setProxyEnabled,
 } from './service-connection/proxy-settings.js';
 import {
+  agentsHoldingGrants,
   disconnectConnection,
   getConnectionScoped,
   connectionNameWhenSeveral,
@@ -78,6 +80,8 @@ export {
   type ConnectionPrincipalConflictReason,
 } from './service-connection/connect.js';
 export { grantAuthorityWidens } from './service-connection/grants.js';
+export type {  ReplaceCredentialOptions } from './service-connection/replace.js';
+;
 export { allowedHostsWiden } from './service-connection/hosts.js';
 export {
   standaloneServiceConnectionHooks,
@@ -324,6 +328,19 @@ export class ServiceConnectionService {
     return renameConnection(this.ctx, operatorId, connectionId, name);
   }
 
+  /**
+   * Replaces the credential of an active, key-based connection of the account, keeping its id, name and every grant.
+   * The new credential is checked with `options.check` first: one that fails is refused and the old stays.
+   */
+  async replaceCredential(
+    operatorId: string,
+    connectionId: string,
+    credential: Record<string, string>,
+    options: ReplaceCredentialOptions,
+  ) {
+    return replaceConnectionCredential(this.ctx, operatorId, connectionId, credential, options);
+  }
+
   /** Decrypt only the connection/version that already passed policy gates. */
   async retrieveCredentialPinnedByConnectionId(
     operatorId: string,
@@ -356,6 +373,18 @@ export class ServiceConnectionService {
    */
   async currentCredential(conn: Parameters<typeof currentCredential>[1]): Promise<string> {
     return currentCredential(this.ctx, conn);
+  }
+
+  /**
+   * The provider answered 401 to this connection's key: its verification status becomes unhealthy now (the list and the
+   * health check say so) and the connection's name comes back for the notice the caller shows. Null when the connection
+   * is not this operator's.
+   */
+  async markKeyRejected(operatorId: string, connectionId: string): Promise<{ id: string; name: string } | null> {
+    const connection = await getConnectionScoped(this.ctx, connectionId, operatorId);
+    if (!connection) return null;
+    await this.ctx.serviceRepo.updateConnectionVerification(connectionId, 'unhealthy');
+    return { id: connection.id, name: connection.name };
   }
 
   /** Marks an active connection reconnect-required now, with the notice a lazy mark would give. False when it is not active. */
@@ -477,8 +506,23 @@ export class ServiceConnectionService {
     );
   }
 
-  async disconnect(connectionId: string, operatorId: string, allowedConnections?: string[]) {
-    return disconnectConnection(this.ctx, connectionId, operatorId, allowedConnections);
+  /** The agents that hold a grant on the account's connection: who would lose access if it were disconnected. */
+  async agentsHoldingGrants(connectionId: string, operatorId: string, allowedConnections?: string[]) {
+    await getConnectionScoped(this.ctx, connectionId, operatorId, allowedConnections);
+    return agentsHoldingGrants(this.ctx, connectionId);
+  }
+
+  /**
+   * Closes the connection and ends the grants on it in one transaction (with `inTransaction`, the caller's audit row).
+   * Answers the connection with `agents_losing_access`: the agents that held a grant on it.
+   */
+  async disconnect(
+    connectionId: string,
+    operatorId: string,
+    allowedConnections?: string[],
+    inTransaction?: Parameters<typeof disconnectConnection>[4],
+  ) {
+    return disconnectConnection(this.ctx, connectionId, operatorId, allowedConnections, inTransaction);
   }
 
   /**

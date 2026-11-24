@@ -4,6 +4,7 @@ import type {
   AgentSetupInput,
   AgentSetupResult,
   DismissWarningsResult,
+  PageQuery,
   RegisterAgentInput,
   UpdateAgentInput,
 } from '../types.js';
@@ -39,6 +40,13 @@ export interface AgentOverviewRow {
   handoffs_this_month: { sent: AgentOverviewHandoff[]; received: AgentOverviewHandoff[] };
   /** What the agent's account was charged this calendar month (UTC), in cents; null for an agent with no account. */
   spend_this_month_cents: number | null;
+}
+
+export interface AgentListPage {
+  /** Summaries or, with `view: 'full'`, full records. An agent sees only the id and name of a teammate. */
+  agents: Array<Record<string, unknown>>;
+  /** Pass as `after` for the next page; null on the last. */
+  next_cursor: string | null;
 }
 
 export interface AgentsOverviewPage {
@@ -85,6 +93,19 @@ export class AgentService {
   }
 
   /**
+   * One page of the account's agents, sorted by name: as summaries (`id`, `name`, `status`, `accountability_mode`,
+   * `passport_blocked`, a short `description`) or, with `view: 'full'`, every record. `limit` is 1 to 200 (50 when not
+   * given); pass `next_cursor` back as `after` for the next page. `list()` is the whole list, unchanged.
+   */
+  async listPage(query: PageQuery = {}): Promise<AgentListPage> {
+    return this.client.get<AgentListPage>('/v1/agents', {
+      limit: query.limit !== undefined ? String(query.limit) : undefined,
+      after: query.after,
+      view: query.view,
+    });
+  }
+
+  /**
    * One page of every agent of the account with its status, trust, pieces, what waits on a person for it, its queued
    * wake-ups, its handoffs and its spend this month. Owner, admin or read-only; an agent is refused. Nothing from the audit
    * record. Up to 200 agents a page (the default); pass `next_cursor` back as `cursor` for the next.
@@ -97,15 +118,15 @@ export class AgentService {
   }
 
   async get(id: string): Promise<Agent> {
-    return this.client.get<Agent>(`/v1/agents/${id}`);
+    return this.client.get<Agent>(`/v1/agents/${encodeURIComponent(id)}`);
   }
 
   async update(id: string, input: UpdateAgentInput): Promise<Agent> {
-    return this.client.patch<Agent>(`/v1/agents/${id}`, input);
+    return this.client.patch<Agent>(`/v1/agents/${encodeURIComponent(id)}`, input);
   }
 
   async delete(id: string): Promise<{ deleted: boolean }> {
-    return this.client.delete<{ deleted: boolean }>(`/v1/agents/${id}`);
+    return this.client.delete<{ deleted: boolean }>(`/v1/agents/${encodeURIComponent(id)}`);
   }
 
   /** pass governanceApprovalId (gvr_*) when retrying after a
@@ -113,13 +134,13 @@ export class AgentService {
    * approval page (the approval_url). */
   async unblock(id: string, opts?: { governanceApprovalId?: string }): Promise<{ unblocked: boolean }> {
     return this.client.post<{ unblocked: boolean }>(
-      `/v1/agents/${id}/unblock`,
+      `/v1/agents/${encodeURIComponent(id)}/unblock`,
       undefined,
       opts?.governanceApprovalId ? { headers: { 'X-Governance-Approval': opts.governanceApprovalId } } : undefined,
     );
   }
 
   async getPermissions(agentId: string): Promise<unknown> {
-    return this.client.get(`/v1/agents/${agentId}/permissions`);
+    return this.client.get(`/v1/agents/${encodeURIComponent(agentId)}/permissions`);
   }
 }

@@ -48,21 +48,6 @@ export const CONTROL_POLICIES_ANNOTATIONS: Readonly<Record<string, StackToolAnno
   stack_get_control_review: hint.read('Get held action'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const CONTROL_POLICIES_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  // Policies state what the account's agents may do, and the held actions
-  // carry what they tried. Their scope (accounts:manage) is withheld from
-  // directory tokens.
-  stack_list_control_policies: "Needs accounts:manage, withheld from directory tokens: policies state what the account's agents may and may not do.",
-  stack_get_control_policy: "Needs accounts:manage, withheld from directory tokens: a policy states what an agent may and may not do.",
-  stack_set_control_policy: "Needs accounts:manage, withheld from directory tokens: it changes what the account's agents may do, and a loosening needs a person's approval.",
-  stack_delete_control_policy: "Needs accounts:manage, withheld from directory tokens: it removes a policy, which loosens the controls.",
-  stack_policy_start_from_current_access: "Needs accounts:manage, withheld from directory tokens: it creates a policy for an agent.",
-  stack_simulate_control_policy: "Needs accounts:manage, withheld from directory tokens: it shows how a policy would treat a call, and so what the policy contains.",
-  stack_list_control_policy_revisions: "Needs accounts:manage, withheld from directory tokens: every revision carries the whole policy as it was, so it states what the account's agents may and may not do.",
-  stack_list_control_reviews: "Needs accounts:manage, withheld from directory tokens: held actions carry what an agent tried to do and the page where a person decides.",
-  stack_get_control_review: "Needs accounts:manage, withheld from directory tokens: a held action carries what an agent tried to do and the page where a person decides.",
-};
 
 /**
  * Policies: the configuration behind hosted controls, and the actions they hold

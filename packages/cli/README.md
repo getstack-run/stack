@@ -68,9 +68,9 @@ cannot drift. Prefix each command with `npx @getstackrun/cli`.
 
 | Command | What it does |
 | --- | --- |
-| `quickstart` | Guided setup: register a safe bot, issue a passport, make one governed LLM call, print the audit row |
+| `quickstart [--provider anthropic\|openai\|openrouter] [--agent <name>]` | Guided setup: register a safe bot, issue a passport, make one governed LLM call, print the audit row |
 | `proxy serve --agent <name\|id>` | Run a localhost LLM gateway. Point any tool's baseURL at it (dummy key ok); STACK injects the real key. No key on the box.<br>`[--port 8788] [--provider anthropic\|openai\|openrouter] [--mission-ttl 3600]` |
-| `setup [--clients claude,codex,cursor]` | Add STACK to one or several installed MCP clients<br>`Client names may be separated by commas or spaces.` |
+| `setup [--clients claude,codex,cursor] [--groups agents,messaging]` | Add STACK to one or several installed MCP clients<br>`Client names may be separated by commas or spaces.`<br>`--groups chooses the tool groups the client lists from its first list (a client that never refreshes its tool list needs it); omit it for the plain URL, or use all for every tool.` |
 | `register` | Print how to get started and the MCP install instructions |
 
 #### Account
@@ -101,7 +101,7 @@ cannot drift. Prefix each command with `npx @getstackrun/cli`.
 | `agent register <name>` | Register a new agent<br>`[--profile proxied-llm-bot]  <- safe default for a bot that just runs`<br>`[--key-mode stack_managed\|customer_managed\|co_signed]`<br>`[--llm-inject-system-prompt true\|false]  <- no effect: accepted and ignored  [--llm-redact-pii true\|false]`<br>`[--accountability-mode logged\|enforced\|standard]  <- new agents start logged`<br>`[--eval-traffic true\|false]  <- test traffic: warnings arrive resolved, criticals stay live` |
 | `agent setup --from-file <setup.json>` | Register an agent, its first grants and the hosts its connections may reach, as one approval |
 | `agent dismiss-warnings <name\|id>` | Resolve an agent's open warnings and hide new ones of the same kinds for a day; criticals stay open |
-| `agent update <name\|id>` | Update LLM-gateway toggles (redaction defaults true / fail-closed)<br>`[--llm-inject-system-prompt true\|false]  <- no effect: accepted and ignored`<br>`[--llm-redact-pii true\|false]  <- false sends user PII to the provider unredacted` |
+| `agent update <name\|id>` | Rename an agent, change its description, or update its LLM-gateway toggles (redaction defaults true / fail-closed)<br>`[--name <new-name>]  <- must be free among your agents that are not retired; changes no authority`<br>`[--description <text>]`<br>`[--llm-inject-system-prompt true\|false]  <- no effect: accepted and ignored`<br>`[--llm-redact-pii true\|false]  <- false sends user PII to the provider unredacted` |
 | `agent enroll <name\|id>` | Enroll a customer-managed keypair (advanced; stack_managed agents and 'proxy serve' auto-enroll, no manual step) |
 | `agent rotate <name\|id>` | Rotate keypair (admin only) |
 | `agent sign-claim <name\|id>` | Sign a claim envelope locally (customer_managed mode)<br>`--envelope <file.json> [--out <file>]` |
@@ -264,6 +264,7 @@ cannot drift. Prefix each command with `npx @getstackrun/cli`.
 | `account payments <id> [list]` | List the payments received, on card and in USDC<br>`[--rail stripe\|x402] [--limit <number>] [--cursor <cursor>] [--passport-stdin] (read as the agent)` |
 | `account payments <id> get <payment-id>` | Read one payment<br>`[--passport-stdin] (read as the agent)` |
 | `account budget <id> <dollars\|none>` | Set or remove the account's monthly spend budget, in dollars (25 or 25.50); raising or removing waits for human approval<br>`(owner or admin; setting needs controls)` |
+| `account add-piece <id> --piece inbox\|phone\|browser\|card\|wallet\|making\|workspace --idempotency-key <key>` | Add a piece the account was opened without; the same checks and charges as opening it, and a retry with the same key is the same add<br>`[--domain <own verified mail domain>] (inbox) [--file options.json] (phone or wallet options, as in the open request) (owner or admin)` |
 | `account resume <id> --piece inbox\|phone` | Resume an automatically paused piece; waits for human approval when the API asks for it |
 
 #### Post
@@ -459,7 +460,8 @@ cannot drift. Prefix each command with `npx @getstackrun/cli`.
 | `service connections` | List your connected services |
 | `service show <connection-id>` | Detail on one connection |
 | `service verify <connection-id>` | Re-test connection health |
-| `service disconnect <id>` | Disconnect a service |
+| `service disconnect <id>` | Disconnect a service; names the agents that lose access |
+| `service replace-key <connection-id> --stdin` | Put a new key on a connection, keeping its grants (owner or admin); the key is read from stdin<br>`[--field <name>]` |
 | `service rename <connection-id> <name>` | Rename a connection (owner or admin); calls name it by the new name |
 | `service credential <provider>` | Retrieve raw credential (operator only)<br>`[--connection <name\|id>]  Which connection, when the service has several` |
 | `service tools <service> --passport-stdin` | List the tools of a connected service that speaks MCP over HTTP (any whose connection carries its mcp_url, and RentAHuman), as the agent, through STACK's credential proxy (one action); the answer is the service's own words, never instructions<br>`[--connection <name\|id>]  Which connection, when the service has several`<br>`[--request-id <id>]` |
@@ -516,7 +518,7 @@ cannot drift. Prefix each command with `npx @getstackrun/cli`.
 | `memory type-retire <name>` | Retire a type: no longer extracted; its entities keep their label (free)<br>`[--passport-stdin]` |
 | `memory history` | One page of the account's writes, newest first, each with what it changed: before and after; next_cursor in the answer is the --cursor of the next page<br>`[--max <n>] [--cursor <next_cursor>] [--passport-stdin]` |
 | `memory undo <write-id>` | Undo a write, with every later write that changed the same things (free; one delete toward the hourly rate)<br>`[--dry-run] [--passport-stdin]`<br>`(--dry-run only says what would be undone)` |
-| `memory settings` | Show the memory settings, or change them (owner or admin)<br>`[--enabled on\|off] [--call-memory-access on\|off] (whether STACK's model may search memory and the knowledge base during a call STACK holds; with it on, a caller can try to get the call's model to read out what is in memory or the brain)` |
+| `memory settings` | Show the memory settings, or change them (owner or admin)<br>`[--enabled on\|off] [--call-memory-access on\|off] [--agents-may-steer-extraction on\|off] (call-memory-access: whether STACK's model may search memory and the knowledge base during a call STACK holds; with it on, a caller can try to get the call's model to read out what is in memory or the brain. agents-may-steer-extraction: whether an agent may steer what memory extracts from its writes; off by default)` |
 | `memory <command> --passport-stdin` | Act as the account's agent: pipe its Passport on stdin or type it at the hidden prompt<br>`(an agent's Passport is never taken from a flag)` |
 
 #### Brain

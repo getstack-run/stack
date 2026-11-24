@@ -9,7 +9,7 @@
     "dev": "STACK_DEPLOYMENT=self_managed tsx watch --env-file=.env src/server.ts",
     "start": "node dist/server.js",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "node --max-old-space-size=4096 ./node_modules/typescript/bin/tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-native/bin/tsc --noEmit",
     "test": "vitest run",
     "clean": "rm -rf dist .turbo"
   },

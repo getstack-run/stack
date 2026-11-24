@@ -162,6 +162,7 @@ const engineRouteEntries: Array<readonly [string, OAuthRouteRequirement]> = [
     'GET /v1/services/templates',
     'GET /v1/services/configurations',
     'GET /v1/services/:id/requirements',
+    'GET /v1/services/:id/agents',
   ]),
   ...scoped('services:connect', [
     'POST /v1/services/connect',
@@ -176,6 +177,8 @@ const engineRouteEntries: Array<readonly [string, OAuthRouteRequirement]> = [
     'POST /v1/services/grant',
     'DELETE /v1/services/agents/:agentId/revoke',
     'POST /v1/services/:id/proxy-toggle',
+    // A new key for a connection: the CLI sends it from stdin, like the other routes here that take a credential.
+    'POST /v1/services/:id/replace-credential',
     'PATCH /v1/services/:id',
     'POST /v1/services/:id/allowed-hosts',
     'POST /v1/services/:id/requirements',
@@ -217,6 +220,7 @@ const engineRouteEntries: Array<readonly [string, OAuthRouteRequirement]> = [
   // Reading a control-socket signing secret is the customer's own act in the
   // Console: no OAuth token (a chat assistant) may ever hold one.
   ...scoped(null, ['POST /v1/control-socket/secret/reveal']),
+
 
   ...scoped('identity:read', [
     'GET /v1/identity/providers',

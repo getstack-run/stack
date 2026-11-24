@@ -31,21 +31,11 @@ beforeEach(() => {
 });
 
 describe('catalogue search from the CLI', () => {
-  it('searches with the words as one query', async () => {
-    await cmdCatalogue(['espresso', 'machine']);
-    expect(api).toHaveBeenCalledWith('GET', SEARCH, { query: { q: 'espresso machine' } });
-  });
-
   it('lists the catalogue when it has no words, and sends only the flags it was given', async () => {
     await cmdCatalogue([]);
     expect(api).toHaveBeenLastCalledWith('GET', SEARCH, { query: {} });
     await cmdCatalogue(['--kind', 'tool', '--limit', '10', '--offset', '20', 'google', 'search']);
     expect(api).toHaveBeenLastCalledWith('GET', SEARCH, { query: { q: 'google search', kind: 'tool', limit: 10, offset: 20 } });
-  });
-
-  it('searches the tools of STACK\'s own server with --kind mcp_tool', async () => {
-    await cmdCatalogue(['--kind', 'mcp_tool', 'letter']);
-    expect(api).toHaveBeenLastCalledWith('GET', SEARCH, { query: { q: 'letter', kind: 'mcp_tool' } });
   });
 
   it('says how many tools the account\'s agent lists now, and where to find the rest', async () => {

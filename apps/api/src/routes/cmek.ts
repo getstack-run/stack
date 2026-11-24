@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { ids } from '@stack/shared';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
-import { requireOperatorAdmin } from '../middleware/require-platform.js';
+import { requestActor } from '../middleware/audit.js';
+import { denyAgentContexts, requireOperatorAdmin } from '../middleware/require-platform.js';
 
 /**
  * CMEK (Customer-Managed Encryption Keys) endpoints.
@@ -27,7 +28,7 @@ export function registerCmekRoutes(app: FastifyInstance, services: Services) {
 
   app.get(
     '/v1/operator/cmek',
-    { preHandler: authenticate },
+    { preHandler: [authenticate, denyAgentContexts] },
     async (request, reply) => {
       const snapshot = await services.cmek.getStatus(request.operatorId);
       return reply.send({
@@ -70,6 +71,7 @@ export function registerCmekRoutes(app: FastifyInstance, services: Services) {
           operator_id: request.operatorId,
           agent_id: 'system',
           passport_jti: 'none',
+          actor: requestActor(request),
         },
         layer: 'vault',
         action: 'cmek.enable',
@@ -101,6 +103,7 @@ export function registerCmekRoutes(app: FastifyInstance, services: Services) {
           operator_id: request.operatorId,
           agent_id: 'system',
           passport_jti: 'none',
+          actor: requestActor(request),
         },
         layer: 'vault',
         action: 'cmek.disable',

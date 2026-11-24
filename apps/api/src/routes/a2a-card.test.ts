@@ -24,12 +24,6 @@ async function card(options?: { tagline?: string }): Promise<{ description: stri
 }
 
 describe('the platform A2A card description', () => {
-  it('is only the technical sentence in the engine', async () => {
-    const body = await card();
-    expect(body.description).toBe(A2A_CARD_DESCRIPTION);
-    expect(body.description).not.toMatch(/control plane/i);
-  });
-
   it('puts a deployment\'s own line in front of the technical sentence', async () => {
     const body = await card({ tagline: 'A line of the deployment.' });
     expect(body.description).toBe(`A line of the deployment. ${A2A_CARD_DESCRIPTION}`);

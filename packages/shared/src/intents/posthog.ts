@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // PostHog — https://posthog.com/docs/api. Host is app.posthog.com or
 // eu.posthog.com (self-hosted instances vary). Intents gate on method +
@@ -12,7 +13,6 @@ const projectList = z.union([
   z.array(z.string().min(1).max(64)).min(1),
 ]);
 type ProjectList = z.infer<typeof projectList>;
-const toList = (v: ProjectList): string[] => (Array.isArray(v) ? v : [v]);
 
 function projectPath(project: ProjectList, suffix: string): Constraint {
   const list = toList(project);

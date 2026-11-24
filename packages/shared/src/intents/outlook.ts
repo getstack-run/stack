@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { eqOrIn, toList } from './support/constraint-helpers.js';
 
 // Microsoft Graph Mail — https://learn.microsoft.com/en-us/graph/api/resources/mail-api-overview.
 // Calls go to graph.microsoft.com/v1.0/me/…. Recipients live inside the
@@ -15,15 +16,6 @@ const stringList = z.union([
   z.string().min(1).max(256),
   z.array(z.string().min(1).max(256)).min(1),
 ]);
-type StringList = z.infer<typeof stringList>;
-const toList = (v: StringList): string[] => (Array.isArray(v) ? v : [v]);
-
-function eqOrIn(path: string, values: StringList): Constraint {
-  const list = toList(values);
-  return list.length === 1
-    ? { path, op: 'eq', value: list[0]! }
-    : { path, op: 'in', value: list };
-}
 
 export const outlookIntents = [
   defineIntent({

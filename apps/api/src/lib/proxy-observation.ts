@@ -22,7 +22,7 @@ import {
 } from '@stack/shared';
 
 /** An observation claim carries at most this many entities (the schema's cap). */
-export const OBSERVATION_MAX_ENTITIES = 256;
+const OBSERVATION_MAX_ENTITIES = 256;
 
 /** Merge in order, first occurrence wins (by value, case-insensitively), capped at the claim's size. */
 export function mergeProxyEntityCandidates<T extends { entity: string }>(

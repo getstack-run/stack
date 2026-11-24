@@ -162,7 +162,7 @@ function verifiedPassportPayload(payload: import('jose').JWTPayload): {
  *    STILL platform-staff at refresh time. Removing the flag invalidates
  *    every existing platform passport at next refresh, even before TTL.
  */
-export type PlatformIntent = 'staff' | 'monitor';
+type PlatformIntent = 'staff' | 'monitor';
 
 export interface PassportPayload {
   operator_id: string;

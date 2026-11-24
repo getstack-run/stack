@@ -77,21 +77,6 @@ describe('making CLI wire contract', () => {
     expect(api).toHaveBeenLastCalledWith('POST', `${BASE}/orders/mko_1/cancel`, PASSPORT);
   });
 
-  it('reads designs, quotes and orders as the operator unless asked to read as the agent', async () => {
-    await cmdAccounts(['making', ACCOUNT, 'designs']);
-    await cmdAccounts(['making', ACCOUNT, 'designs', 'mkd_1', '--passport-stdin']);
-    await cmdAccounts(['making', ACCOUNT, 'quote-get', 'mkq_1']);
-    await cmdAccounts(['making', ACCOUNT, 'orders', '--limit', '5']);
-    await cmdAccounts(['making', ACCOUNT, 'orders', 'mko_1']);
-    expect((api as ReturnType<typeof vi.fn>).mock.calls.map((c) => [c[0], c[1], c[2]])).toEqual([
-      ['GET', `${BASE}/designs`, { query: {} }],
-      ['GET', `${BASE}/designs/mkd_1`, PASSPORT],
-      ['GET', `${BASE}/quotes/mkq_1`, {}],
-      ['GET', `${BASE}/orders`, { query: { limit: '5' } }],
-      ['GET', `${BASE}/orders/mko_1`, {}],
-    ]);
-  });
-
   it('approves through the governed flow and rejects plainly', async () => {
     await cmdAccounts(['making', ACCOUNT, 'approve', 'mko_1']);
     expect(governedApi).toHaveBeenCalledWith('POST', `${BASE}/orders/mko_1/approve`);

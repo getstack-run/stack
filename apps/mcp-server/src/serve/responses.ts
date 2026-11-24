@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { temporarilyUnavailableMessage } from '@stack/mcp-server';
 import { CAPACITY_RETRY_AFTER_SECONDS } from './config.js';
-import type { EndpointConfig } from './types.js';
+import type { AuthContext, EndpointConfig, ValidAuthContext } from './types.js';
 
 function oauthChallenge(oauthEnabled: boolean, metadataUrl: string, scopes: readonly string[]): string {
   return oauthEnabled
@@ -21,10 +21,19 @@ export function sendInvalidToken(
   res.end(JSON.stringify({ error: 'invalid_token' }));
 }
 
+/**
+ * 400, a JSON-RPC error for the initialize that asked for tool groups the server does not have: the message names the valid
+ * ones. No session is opened, so a typo in the URL is found when the client connects.
+ */
+export function sendInvalidGroups(res: ServerResponse, message: string, id: string | number | null) {
+  res.writeHead(400, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32602, message } }));
+}
+
 // 402, with the API's own body: the credential is valid and its account has no platform
 // subscription, so no session is opened. A body that is not the API's error shape is replaced
 // by the fixed one, never relayed.
-export function sendSubscriptionRequired(res: import('node:http').ServerResponse, body: unknown) {
+function sendSubscriptionRequired(res: import('node:http').ServerResponse, body: unknown) {
   const error = (body as { error?: { code?: unknown } } | undefined)?.error;
   const relay = error !== null && typeof error === 'object' && error.code === 'PLATFORM_SUBSCRIPTION_REQUIRED';
   res.writeHead(402, { 'Content-Type': 'application/json' });
@@ -36,15 +45,20 @@ export function sendSubscriptionRequired(res: import('node:http').ServerResponse
   }));
 }
 
+export const SESSION_NOT_FOUND_MESSAGE =
+  'This MCP session has ended or was opened with a different access token. Send initialize without a session id to open a new one.';
+
 export function sendSessionNotFound(res: import('node:http').ServerResponse) {
   res.writeHead(404, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ error: 'Session not found' }));
+  // The message is what a client that shows only a message reads: a session ends when it idles out, when the machine restarts,
+  // and whenever the access token changes (an OAuth token lasts an hour), and the client's next step is always the same.
+  res.end(JSON.stringify({ error: 'Session not found', message: SESSION_NOT_FOUND_MESSAGE }));
 }
 
 // A 503, never a 401: STACK could not check the bearer, which says nothing
 // about the bearer. The message is the same temporary-outage text a tool error
 // carries, and Retry-After says when to retry.
-export function sendAuthenticationUnavailable(res: import('node:http').ServerResponse, retryAfterSeconds: number) {
+function sendAuthenticationUnavailable(res: import('node:http').ServerResponse, retryAfterSeconds: number) {
   res.writeHead(503, {
     'Content-Type': 'application/json',
     'Retry-After': String(retryAfterSeconds),
@@ -52,6 +66,19 @@ export function sendAuthenticationUnavailable(res: import('node:http').ServerRes
   res.end(JSON.stringify({
     error: 'Authentication service unavailable',
     message: temporarilyUnavailableMessage(retryAfterSeconds),
+  }));
+}
+
+// A 429, never a 503: the API's request allowance for this client is used up, which says nothing about STACK being down
+// or about the bearer. The wait is the one the API named.
+function sendRateLimited(res: import('node:http').ServerResponse, retryAfterSeconds: number) {
+  res.writeHead(429, {
+    'Content-Type': 'application/json',
+    'Retry-After': String(retryAfterSeconds),
+  });
+  res.end(JSON.stringify({
+    error: 'Too many requests',
+    message: `Too many requests from this address. Slow down and retry in ${retryAfterSeconds} ${retryAfterSeconds === 1 ? 'second' : 'seconds'}.`,
   }));
 }
 
@@ -81,12 +108,24 @@ export function sendInternalError(res: import('node:http').ServerResponse) {
   res.end(JSON.stringify({ error: 'Internal server error' }));
 }
 
-export function sendPayloadTooLarge(res: ServerResponse, kind: 'request' | 'response') {
+function describeBytes(bytes: number): string {
+  const mib = 1024 * 1024;
+  return bytes >= mib ? `${Number((bytes / mib).toFixed(1))} MiB` : `${bytes} bytes`;
+}
+
+/**
+ * A request over the limit names the limit and the way round it for a file; a response over it only says so.
+ * `limitBytes` is the limit the request was held to (the session's, or the smaller one that opens a session).
+ */
+export function sendPayloadTooLarge(res: ServerResponse, kind: 'request' | 'response', limitBytes?: number) {
   if (res.writableEnded) return;
   res.statusCode = 413;
   res.removeHeader('Content-Length');
   res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify({ error: `MCP ${kind} exceeds size limit` }));
+  const message = kind === 'request' && limitBytes !== undefined
+    ? `MCP request exceeds the size limit of ${describeBytes(limitBytes)}. A file sent inline is a third larger than itself once encoded: for a file, call stack_drive_upload_link and send the bytes to the URL it returns, which has no such limit.`
+    : `MCP ${kind} exceeds size limit`;
+  res.end(JSON.stringify({ error: message }));
 }
 
 export function sendTooManyRequests(res: ServerResponse) {
@@ -127,4 +166,34 @@ export function sendRequestDeadlineError(res: ServerResponse, requestIds: Readon
   }
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(body);
+}
+
+/**
+ * Answers a request whose credential is not valid (the 401 challenge, the subscription refusal, the rate limit or the
+ * unavailable answer, as its status asks) or is valid but granted for the other MCP resource: a token signed for one resource
+ * is refused on the other path with that path's OAuth challenge. True, and nothing sent, when the request may go on.
+ */
+export function answerUnlessAccepted(
+  res: ServerResponse,
+  oauthEnabled: boolean,
+  endpoint: EndpointConfig,
+  authContext: AuthContext,
+): authContext is ValidAuthContext {
+  if (authContext.status !== 'valid') {
+    if (authContext.status === 'invalid') {
+      sendInvalidToken(res, oauthEnabled, endpoint);
+    } else if (authContext.status === 'subscription_required') {
+      sendSubscriptionRequired(res, authContext.body);
+    } else if (authContext.status === 'rate_limited') {
+      sendRateLimited(res, authContext.retryAfterSeconds);
+    } else {
+      sendAuthenticationUnavailable(res, authContext.retryAfterSeconds);
+    }
+    return false;
+  }
+  if (!endpoint.acceptsResource(authContext.oauthResource)) {
+    sendInvalidToken(res, oauthEnabled, endpoint);
+    return false;
+  }
+  return true;
 }

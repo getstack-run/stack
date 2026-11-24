@@ -1,8 +1,8 @@
 import { canonicalize, ForbiddenError, ServiceUnavailableError, sha256, StackError } from '@stack/shared';
 
-export const RUNTIME_AUTHORITY_REQUEST_ID_HEADER = 'x-stack-authority-request-id';
+const RUNTIME_AUTHORITY_REQUEST_ID_HEADER = 'x-stack-authority-request-id';
 
-export type RuntimeAuthorityBoundary =
+type RuntimeAuthorityBoundary =
   | {
       kind: 'proxy';
       serviceConnectionId: string;

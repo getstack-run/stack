@@ -123,7 +123,7 @@ function jsonRpcOf(body: unknown): Record<string, unknown> | null {
 }
 
 /** The `result` of a service's answer, or the error it gave (a failure of the call, never a result to trust). */
-export function serviceMcpResult(service: string, response: { status: number; body: unknown }): Record<string, unknown> {
+function serviceMcpResult(service: string, response: { status: number; body: unknown }): Record<string, unknown> {
   if (response.status < 200 || response.status >= 300) {
     throw new StackError(`${service} answered ${response.status}.`, 'SERVICE_MCP_HTTP_ERROR', response.status === 401 || response.status === 403 ? 403 : 502, { upstream_status: response.status });
   }

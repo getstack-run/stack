@@ -12,11 +12,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { ControlSecretReveal, ControlSocketTarget } from '@stack/shared';
 
 /** How long the link works. */
-export const SECRET_REVEAL_TTL_SECONDS = 60 * 60;
+const SECRET_REVEAL_TTL_SECONDS = 60 * 60;
 
 const KEY_PREFIX = 'stack:control-secret-reveal:';
 
-export interface SecretRevealRedis {
+interface SecretRevealRedis {
   set(key: string, value: string, mode: 'EX', seconds: number): Promise<unknown>;
   getdel(key: string): Promise<string | null>;
 }

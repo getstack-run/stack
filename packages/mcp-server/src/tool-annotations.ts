@@ -55,13 +55,6 @@ const destructive = (title: string, openWorldHint = false): StackToolAnnotation 
 /** The three kinds of tool, by the classification rule above. */
 export const hint = { read, write, destructive } as const;
 
-/**
- * Optional parameters removed from every directory-profile tool schema.
- * A retained directory tool with a REQUIRED parameter of this name is a
- * configuration error and registration throws.
- */
-export const DIRECTORY_OMITTED_PARAMS: readonly string[] = ['passport_token'];
-
 /** Description phrases that instruct the model or leak internal tracking. */
 export const FORBIDDEN_DESCRIPTION_PATTERN =
   /call this tool first|RETRY|GET-\d+|Sub-chunk|Phase \d|BEFORE feeding/i;

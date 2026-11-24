@@ -1,14 +1,11 @@
 import { and, desc, eq, getTableColumns, gte, inArray, sql } from 'drizzle-orm';
 import {
-  type Database, type FleetLimits, FleetPolicyInput, ForbiddenError, ConflictError,
+  type Database, type FleetLimits, FleetPolicyInput, ForbiddenError, ConflictError, NotFoundError,
   agents, fleetPolicies, fleetPolicyRevisions, fleetMemberships, fleetMissions, acquireOAuthOperatorLock,
   fleetOperations, fleetMissionStarts, missions, generateId, proxyOperations, fleetDigest, sha256,
 } from '@stack/shared';
 
 export type FleetTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
-export type FleetPolicyRow = typeof fleetPolicies.$inferSelect;
-export type FleetMissionRow = typeof fleetMissions.$inferSelect;
-export type FleetMembershipRow = typeof fleetMemberships.$inferSelect;
 
 export class FleetRepository {
   constructor(readonly db: Database) {}
@@ -19,6 +16,12 @@ export class FleetRepository {
     const [revision] = await tx.select().from(fleetPolicyRevisions).where(and(eq(fleetPolicyRevisions.policy_id, id), eq(fleetPolicyRevisions.revision, row.revision)));
     if (!revision) throw new ForbiddenError();
     return { ...row, definition: FleetPolicyInput.parse(revision.definition) };
+  }
+
+  /** Refuses with 404 when the operator holds no fleet policy with this id: for the owner's own routes, where a missing one is a plain not found and not the runtime's bare Forbidden. */
+  async requirePolicy(operatorId: string, id: string): Promise<void> {
+    const [row] = await this.db.select({ id: fleetPolicies.id }).from(fleetPolicies).where(and(eq(fleetPolicies.id, id), eq(fleetPolicies.operator_id, operatorId)));
+    if (!row) throw new NotFoundError('Fleet policy', id);
   }
 
   async list(operatorId: string) {
@@ -88,6 +91,27 @@ export class FleetRepository {
   async rootForAgent(agentId: string) {
     const [row] = await this.db.select().from(fleetPolicies).where(eq(fleetPolicies.root_agent_id, agentId));
     return row;
+  }
+
+  /** Which of these agents is the root of a policy: one read for a whole list (`rootForAgent` is the read for one). */
+  async rootAgentIds(agentIds: readonly string[]): Promise<Set<string>> {
+    if (agentIds.length === 0) return new Set();
+    const rows = await this.db.select({ id: fleetPolicies.root_agent_id }).from(fleetPolicies).where(inArray(fleetPolicies.root_agent_id, [...agentIds]));
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /**
+   * What the check that an agent is an ordinary one (not a fleet's root, not a fleet member) needs, in one statement:
+   * whether the operator owns the agent, whether a policy is rooted in it and whether it has a membership. Each is an
+   * EXISTS over an indexed column, so a Passport verification that reads the three one after another reads them once.
+   */
+  async externalStanding(operatorId: string, agentId: string): Promise<{ owned: boolean; isRoot: boolean; isMember: boolean }> {
+    const rows = await this.db.execute<{ owned: boolean; is_root: boolean; is_member: boolean }>(sql`select
+      exists (select 1 from agents where id = ${agentId} and operator_id = ${operatorId}) as owned,
+      exists (select 1 from fleet_policies where root_agent_id = ${agentId}) as is_root,
+      exists (select 1 from fleet_memberships where agent_id = ${agentId} and operator_id = ${operatorId}) as is_member`);
+    const row = rows[0];
+    return { owned: row?.owned === true, isRoot: row?.is_root === true, isMember: row?.is_member === true };
   }
 
   async membership(operatorId: string, agentId: string, tx: FleetTransaction | Database = this.db) {

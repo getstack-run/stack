@@ -17,6 +17,8 @@ import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { auditCtx } from '../middleware/audit.js';
 import { requireControls } from '../middleware/require-controls.js';
+import { denyAgentContexts } from '../middleware/require-platform.js';
+import { ForbiddenError, NotFoundError } from '@stack/shared';
 
 const ListQuery = z.object({
   /**
@@ -78,6 +80,14 @@ export function registerEvidencePacksRoutes(app: FastifyInstance, services: Serv
   app.post('/v1/evidence-packs', { preHandler: [auth, controls] }, async (request, reply) => {
     const body = ExportBody.parse(request.body);
     const start = Date.now();
+    // An agent may export the record of a Mission it works on; a month or session of the whole account is the owner's.
+    if (request.agentId) {
+      if (body.scope.kind !== 'mission') {
+        throw new ForbiddenError('An agent can export the record of its own Mission only (scope kind mission). A period or session of the account belongs to its owner to export.');
+      }
+      const mission = await services.mission.findById(body.scope.ref, { operatorId: request.operatorId, agentId: request.agentId });
+      if (!mission || mission.operator_id !== request.operatorId) throw new NotFoundError('Mission', body.scope.ref);
+    }
     // Signed evidence exports are an enterprise feature of a self-managed install.
     services.features.require('evidence_exports');
 
@@ -120,7 +130,7 @@ export function registerEvidencePacksRoutes(app: FastifyInstance, services: Serv
   });
 
   // GET /v1/evidence-packs?scope=mission:<id>
-  app.get('/v1/evidence-packs', { preHandler: [auth, controls] }, async (request, reply) => {
+  app.get('/v1/evidence-packs', { preHandler: [auth, denyAgentContexts, controls] }, async (request, reply) => {
     const query = ListQuery.parse(request.query ?? {});
 
     const conditions = [
@@ -190,7 +200,7 @@ export function registerEvidencePacksRoutes(app: FastifyInstance, services: Serv
   // the claim receipt route for backward compatibility.
   app.get<{ Params: { pack_id: string } }>(
     '/v1/evidence-packs/:pack_id/download',
-    { preHandler: [auth, controls] },
+    { preHandler: [auth, denyAgentContexts, controls] },
     async (request, reply) => {
       const packId = PackId.parse(request.params.pack_id);
       const artifact = await services.evidencePack.getStoredManifest(
@@ -210,7 +220,7 @@ export function registerEvidencePacksRoutes(app: FastifyInstance, services: Serv
   // GET /v1/evidence-packs/:pack_id
   app.get<{ Params: { pack_id: string } }>(
     '/v1/evidence-packs/:pack_id',
-    { preHandler: [auth, controls] },
+    { preHandler: [auth, denyAgentContexts, controls] },
     async (request, reply) => {
       const row = await services.db.query.passportClaims.findFirst({
         where: and(

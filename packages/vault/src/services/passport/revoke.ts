@@ -82,7 +82,11 @@ async function announceAfterFlags(
 /** What a single revoke did, for the audit rows its caller writes. */
 export interface PassportRevokeOutcome {
   operator_id: string;
+  /** The agent the revoked Passport was issued to, so the audit row is filed under the agent the revoke is about. */
+  agent_id?: string;
   cascaded: string[];
+  /** The agent of each cascaded Passport, by jti. */
+  cascaded_agent_ids?: Record<string, string>;
   revoked_claims: { claim_id: string; claim_hash: string }[];
 }
 
@@ -205,7 +209,9 @@ export async function revokePassport(
   );
   const outcome: PassportRevokeOutcome = {
     operator_id: record.operator_id,
+    agent_id: record.agent_id,
     cascaded: cascadeResult.passports,
+    cascaded_agent_ids: cascadeResult.agents,
     revoked_claims: [...revokedClaims, ...cascadeResult.claims],
   };
   try {
@@ -282,7 +288,9 @@ async function cascadeRevokeChildren(
   passports: string[];
   claims: { claim_id: string; claim_hash: string }[];
   rows: { jti: string; expires_at: Date }[];
+  agents: Record<string, string>;
 }> {
+  const agents: Record<string, string> = {};
   const revokedPassports: string[] = [];
   const revokedClaims: { claim_id: string; claim_hash: string }[] = [];
   const rows: { jti: string; expires_at: Date }[] = [];
@@ -299,6 +307,7 @@ async function cascadeRevokeChildren(
       seen.add(child.jti);
       await ctx.passportRepo.revoke(child.jti, `${reason} (cascade from ${rootJti})`, transaction);
       rows.push(child);
+      if (child.agent_id) agents[child.jti] = child.agent_id;
       // Also revoke attached claims for the cascaded child.
       const childClaims = await ctx.passportClaimsRepo.markAllRevokedByPassportId(
         child.jti,
@@ -312,7 +321,7 @@ async function cascadeRevokeChildren(
     }
   }
 
-  return { passports: revokedPassports, claims: revokedClaims, rows };
+  return { passports: revokedPassports, claims: revokedClaims, rows, agents };
 }
 
 /**

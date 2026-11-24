@@ -87,7 +87,7 @@ export async function assertConnectionPrincipal(
     if (connectionName === undefined) {
       throw new ConnectionPrincipalConflictError(
         'connection_name_taken',
-        'This service already has a connection: pass a different connection_name to add another.',
+        'This service already has a connection: give the new connection a name (connection_name) to add another.',
       );
     }
     const wanted = connectionName.toLowerCase();
@@ -102,7 +102,7 @@ export async function assertConnectionPrincipal(
 }
 
 /** What the first connection of a service is called when the customer gave no name. */
-export const DEFAULT_CONNECTION_NAME = 'default';
+const DEFAULT_CONNECTION_NAME = 'default';
 
 /**
  * Initiate service connection. In production this returns an OAuth URL

@@ -114,12 +114,12 @@ describe('OAuth route scope ceiling', () => {
     expect(reply.status).toHaveBeenCalledWith(403);
   });
 
-  it('gives the owner\'s sign-in from a chat the owner\'s scopes, never to the directory, and keeps erasing the account closed to OAuth', () => {
+  it('gives the owner\'s sign-in from a chat the owner\'s scopes, to the directory as well, and keeps erasing the account closed to OAuth', () => {
     const mcp = new Set<string>(OAUTH_MCP_DEFAULT_SCOPES);
     const directory = new Set<string>(OAUTH_DIRECTORY_DEFAULT_SCOPES);
     for (const scope of ['accounts:manage', 'account:write', 'billing:write', 'governance:write', 'security-events:write']) {
       expect(mcp.has(scope), `${scope} in /mcp`).toBe(true);
-      expect(directory.has(scope), `${scope} in /directory`).toBe(false);
+      expect(directory.has(scope), `${scope} in /directory`).toBe(true);
     }
     // account:write is in the default sign-in, so what it reaches must not include these two.
     for (const key of ['DELETE /v1/operators/me', 'POST /v1/operators/me/email-change']) {

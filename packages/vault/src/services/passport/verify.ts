@@ -7,12 +7,7 @@ import {
 } from '@stack/shared';
 import type { PassportRepository } from '../../repositories/passport-repo.js';
 import { verifyCarriedAuthorityRefs } from './authority-refs.js';
-import {
-  isRevoked,
-  loadPassportLineage,
-  requireActiveAgent,
-  withActiveOperatorLock,
-} from './context.js';
+import { isFlaggedRevoked, loadPassportLineage, withReadSnapshot } from './context.js';
 import { validateFleet } from './fleet.js';
 import { assertServiceIdentityRequirements, identityClaimIsExpired } from './identity-requirements.js';
 import { revokePassport } from './revoke.js';
@@ -22,6 +17,12 @@ export interface VerifyOptions {
   enforce_identity?: boolean;
   service_id?: string;
   check_freshness?: boolean;
+  /**
+   * An operator the caller has already read and found active on this same request (its own authentication did).
+   * When it is the Passport's operator, verification does not read the row a second time. Never set from anything
+   * a client sent: it names an operator the server authenticated.
+   */
+  operator_checked_active?: string;
 }
 
 export function passportServiceGrantIsFresh(
@@ -59,9 +60,8 @@ export async function verifyPassportCore(
   options?: VerifyOptions,
   allowInternalRoot = false,
 ) {
-  // The Passport's own row, kept from whichever lineage read ran last so
-  // verifyDetailed does not read it again. The read under the operator lock
-  // runs after the unlocked one, so it wins when both run.
+  // The Passport's own row, kept from the one lineage read so verifyDetailed
+  // does not read it again.
   // (Asserted, not annotated: it is assigned inside a callback, which
   // control-flow narrowing does not follow.)
   let record = null as NonNullable<Awaited<ReturnType<PassportRepository['findByJti']>>> | null;
@@ -70,29 +70,35 @@ export async function verifyPassportCore(
 
   // The signed token is not sufficient for online verification. The owner
   // must still be live. Use the opaque revoked error for every dead state.
-  const operator = await ctx.operatorRepo.findById(claims.stk.operator_id);
-  if (!operator || operator.status !== 'active') {
-    throw new PassportRevokedError();
+  // A caller that authenticated this operator as active on this request says
+  // so, and the row is not read again.
+  if (options?.operator_checked_active !== claims.stk.operator_id) {
+    const operator = await ctx.operatorRepo.findById(claims.stk.operator_id);
+    if (!operator || operator.status !== 'active') {
+      throw new PassportRevokedError();
+    }
   }
 
-  // Check revocation: Redis first (fast), then DB.
-  const revoked = await isRevoked(ctx, claims.jti);
-  if (revoked) throw new PassportRevokedError();
+  // Check revocation: the Redis flag first (fast). The database's own flag is
+  // read with the Passport's row below, in the same read that checks the
+  // lineage, so it is checked on every call and read once.
+  if (await isFlaggedRevoked(ctx, claims.jti)) throw new PassportRevokedError();
 
-  // Inbound authentication can omit connection freshness, but must never
-  // authenticate a blocked agent or a delegated token with a dead ancestor.
-  await requireActiveAgent(ctx, claims.stk.operator_id, claims.stk.agent_id);
-  if (claims.stk.parent_passport_id)
-    record = (await loadPassportLineage(ctx, claims))[0] ?? null;
-
+  // One read of the chain: each Passport's row (revoked, expired, the session,
+  // the depth, the operator) and each one's agent (active, not blocked, the
+  // operator's). Inbound authentication can omit connection freshness, but
+  // must never authenticate a blocked agent or a delegated token with a dead
+  // ancestor.
+  //
   // Grant freshness is a security boundary, not an optional expensive
   // trust-chain check. It runs even when a caller disables the additional
-  // identity/authority freshness checks. The shared operator lock orders
-  // this read against atomic grant replacement and revocation.
+  // identity/authority freshness checks. It reads the chain and the grants on
+  // one snapshot, so the pair is one consistent state against an atomic grant
+  // replacement or revocation (no lock: see `withReadSnapshot`).
   const staleGrantReason =
     claims.stk.services.length === 0
-      ? null
-      : await withActiveOperatorLock(ctx, claims.stk.operator_id, async (tx) => {
+      ? ((record = (await loadPassportLineage(ctx, claims))[0] ?? null), null)
+      : await withReadSnapshot(ctx, async (tx) => {
           const lineage = await loadPassportLineage(ctx, claims, tx);
           record = lineage[0] ?? null;
           const grantOwner = lineage[lineage.length - 1]!.agent_id;

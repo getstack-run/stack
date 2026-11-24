@@ -4,7 +4,8 @@
 // Schema files passed via --schema must be a path to a JSON file; the
 // CLI reads + parses it before POSTing.
 
-import { stdout, stderr, exit } from 'node:process';
+import { stdout, stderr } from 'node:process';
+import { exit } from './exit.js';
 import { readFile } from 'node:fs/promises';
 import { api, takeFlag, resolveAgentId } from './api.js';
 import { invokeHint } from './auth.js';

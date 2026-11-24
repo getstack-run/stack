@@ -15,6 +15,7 @@ function fixture(options: {
   effectFails?: boolean;
   claimFails?: boolean;
   auditFailsOnce?: boolean;
+  agentEnded?: (operatorId: string) => Promise<void>;
 } = {}) {
   const checkouts = options.checkouts ?? [{
     id: 'cout_one',
@@ -52,6 +53,7 @@ function fixture(options: {
         applyCheckoutEffect: async () => {
           if (options.effectFails) throw new Error('effect failed');
           pendingEffects += 1;
+          return [];
         },
         applySecurityEventEffect: async () => { pendingEffects += 1; },
         create: async (row: Record<string, unknown>) => {
@@ -75,6 +77,7 @@ function fixture(options: {
     claimRegistry: { registerClaim } as never,
     claimVerifier: { verifyClaim: vi.fn() } as never,
     audit: { write: auditWrite } as never,
+    ...(options.agentEnded ? { agentEnded: options.agentEnded } : {}),
     now: () => 1_766_000_000_000,
     generateId: () => 'odec_one',
   });
@@ -115,7 +118,8 @@ describe('OperatorDecisionService', () => {
     }), expect.any(Object));
   });
 
-  it.each([
+  // A loop with a template title, not `it.each` with `$name`: the two runners quote a string in a title differently.
+  for (const { name, rows, error } of [
     {
       name: 'foreign source',
       rows: [{ id: 'cout_one', operator_id: 'op_foreign', mission_id: 'ms_one', agent_id: 'agt_one', review_status: 'flagged' }],
@@ -134,7 +138,7 @@ describe('OperatorDecisionService', () => {
       ],
       error: ForbiddenError,
     },
-  ])('fails closed for $name', async ({ rows, error }) => {
+  ]) it(`fails closed for ${name}`, async () => {
     const { service, registerClaim, committed } = fixture({ checkouts: rows });
     await expect(service.decide({
       operatorId: 'op_one',
@@ -263,5 +267,21 @@ describe('OperatorDecisionService', () => {
     await expect(service.decide(request as never)).resolves.toBeDefined();
     expect(committed.effects).toBe(1);
     expect(auditWrite).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('an agent blocked by a signed decision is announced', () => {
+  it('tells the service beside the API after the commit, even when the agent had no Passport to revoke, and not when the decision fails or blocks nothing', async () => {
+    const agentEnded = vi.fn(async (_operatorId: string) => undefined);
+    const ok = fixture({ agentEnded });
+    await ok.service.decide({ operatorId: 'op_one', authoredBy: owner, action: 'checkout_blocked', sourceIds: ['cout_one'] });
+    expect(agentEnded).toHaveBeenCalledExactlyOnceWith('op_one');
+    agentEnded.mockClear();
+    const failed = fixture({ agentEnded, effectFails: true });
+    await expect(failed.service.decide({ operatorId: 'op_one', authoredBy: owner, action: 'checkout_blocked', sourceIds: ['cout_one'] })).rejects.toThrow('effect failed');
+    expect(agentEnded).not.toHaveBeenCalled();
+    const approved = fixture({ agentEnded });
+    await approved.service.decide({ operatorId: 'op_one', authoredBy: owner, action: 'checkout_approved', sourceIds: ['cout_one'] });
+    expect(agentEnded).not.toHaveBeenCalled();
   });
 });

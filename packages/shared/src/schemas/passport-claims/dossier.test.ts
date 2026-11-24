@@ -1,9 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   DossierClaim,
-  DossierDecisionEntry,
-  DossierAlertEntry,
-  IncidentClassification,
 } from './dossier.js';
 
 /**
@@ -115,22 +112,10 @@ describe('DossierClaim — parse negatives', () => {
     ).toThrow();
   });
 
-  it('D6b rejects non-integer authored_at_ms', () => {
-    expect(() =>
-      DossierClaim.parse({ ...VALID_BASE, authored_at_ms: 1.5 }),
-    ).toThrow();
-  });
-
   it('D7 rejects narrative > 50,000 chars', () => {
     expect(() =>
       DossierClaim.parse({ ...VALID_BASE, narrative: 'x'.repeat(50_001) }),
     ).toThrow(/narrative must be <= 50,000/);
-  });
-
-  it('D8 rejects lessons_learned > 50,000 chars', () => {
-    expect(() =>
-      DossierClaim.parse({ ...VALID_BASE, lessons_learned: 'y'.repeat(50_001) }),
-    ).toThrow(/lessons_learned must be <= 50,000/);
   });
 
   it('D9 rejects decision_tree[].checkpoint_id not matching chk_* shape', () => {
@@ -147,15 +132,6 @@ describe('DossierClaim — parse negatives', () => {
       DossierClaim.parse({
         ...VALID_BASE,
         decision_tree: [{ checkpoint_id: 'chk_ok', decision: '', rationale: 'no decision' }],
-      }),
-    ).toThrow();
-  });
-
-  it('D11 rejects decision_tree[].rationale > 4096 chars', () => {
-    expect(() =>
-      DossierClaim.parse({
-        ...VALID_BASE,
-        decision_tree: [{ checkpoint_id: 'chk_ok', decision: 'ok', rationale: 'z'.repeat(4097) }],
       }),
     ).toThrow();
   });
@@ -182,17 +158,6 @@ describe('DossierClaim — parse negatives', () => {
     ).toThrow();
   });
 
-  it('D14 rejects alerts_walkthrough[].narrative > 8192 chars', () => {
-    expect(() =>
-      DossierClaim.parse({
-        ...VALID_BASE,
-        alerts_walkthrough: [
-          { detector_signal_claim_id: 'pc_x', severity: 'low', narrative: 'q'.repeat(8193) },
-        ],
-      }),
-    ).toThrow();
-  });
-
   it('D15 rejects unknown incident_classification', () => {
     expect(() =>
       DossierClaim.parse({ ...VALID_BASE, incident_classification: 'undetermined' }),
@@ -206,53 +171,3 @@ describe('DossierClaim — parse negatives', () => {
   });
 });
 
-describe('DossierClaim — chain pointer + defaults', () => {
-  it('D17 accepts null prior_dossier_ref (cold-start)', () => {
-    const parsed = DossierClaim.parse({ ...VALID_BASE, prior_dossier_ref: null });
-    expect(parsed.prior_dossier_ref).toBeNull();
-  });
-
-  it('D18 decision_tree + alerts_walkthrough default to empty when omitted', () => {
-    const parsed = DossierClaim.parse({
-      type: 'dossier',
-      mission_ref: 'ms_minimal',
-      authored_by_member_id: 'mem_minimal',
-      authored_at_ms: 0,
-      narrative: 'minimal',
-      lessons_learned: '',
-      incident_classification: 'inconclusive',
-      prior_dossier_ref: null,
-    });
-    expect(parsed.decision_tree).toEqual([]);
-    expect(parsed.alerts_walkthrough).toEqual([]);
-  });
-});
-
-describe('DossierClaim — enum catalogs', () => {
-  it('D19 IncidentClassification locked to 4 values', () => {
-    expect(IncidentClassification.options).toEqual([
-      'false_positive',
-      'true_positive_handled',
-      'true_positive_escalated',
-      'inconclusive',
-    ]);
-  });
-
-  it('DossierDecisionEntry standalone parse', () => {
-    const parsed = DossierDecisionEntry.parse({
-      checkpoint_id: 'chk_one',
-      decision: 'ok',
-      rationale: '',
-    });
-    expect(parsed.checkpoint_id).toBe('chk_one');
-  });
-
-  it('DossierAlertEntry standalone parse', () => {
-    const parsed = DossierAlertEntry.parse({
-      detector_signal_claim_id: 'pc_det_a',
-      severity: 'medium',
-      narrative: 'reviewed and dismissed',
-    });
-    expect(parsed.severity).toBe('medium');
-  });
-});

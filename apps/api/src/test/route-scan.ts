@@ -125,7 +125,7 @@ export const engineRoutes: RouteScanner = makeScanner('engine');
 export const hostedRoutes: RouteScanner = makeScanner('hosted');
 
 /** `apps/api/src`-relative path, forward slashes. */
-export const relativeToApiSrc = (absolute: string): string => relative(API_SRC, absolute).replace(/\\/g, '/');
+const relativeToApiSrc = (absolute: string): string => relative(API_SRC, absolute).replace(/\\/g, '/');
 
 // ─── Which file registers a route ───────────────────────────────────
 

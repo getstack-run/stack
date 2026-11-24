@@ -11,7 +11,8 @@
 // "N now · +M new" — current active count plus created-in-window — because
 // "how many agents existed last week" is not a real number.
 
-import { stdout, stderr, exit } from 'node:process';
+import { stdout, stderr } from 'node:process';
+import { exit } from './exit.js';
 import { api, takeFlag } from './api.js';
 import { printJson, fmt } from './format.js';
 

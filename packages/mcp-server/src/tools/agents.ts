@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AccessAlternative, Constraint, IntentRef } from '@stack/shared';
+import { AccessAlternative, AGENT_LIST_MAX_LIMIT, Constraint, IntentRef, pageAgentList } from '@stack/shared';
 import type { ToolContext, ToolRegistrar } from './context.js';
 import { toolJson, approvalFlow } from './shared.js';
 import { hint, type StackToolAnnotation } from '../tool-annotations.js';
@@ -18,22 +18,31 @@ export const AGENTS_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>> =
   stack_dismiss_agent_warnings: hint.destructive('Dismiss agent warnings'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const AGENTS_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_setup_agent:
-    'Gives a new agent grants on the account\'s connections and changes where their credentials may be sent, in one approval. The directory profile serves registration and the single grant tools, not this combined one.',
-  stack_retire_agent: 'Retires an agent for good, or closes its agent account. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_dismiss_agent_warnings: 'Resolves an agent\'s open warnings and hides repeats of them for a day, after the person confirms it. Kept out of the directory profile, whose reviewed tool set does not change.',
-};
+
+/** What stack_update_agent changes: exactly the fields its input offers, so an empty call names only those. */
+export const UPDATE_AGENT_TOOL_FIELDS = [
+  'name',
+  'description',
+  'status',
+  'accountability_mode',
+  'on_warning',
+  'on_critical',
+  'credential_access',
+  'skill_access_mode',
+  'allowed_skills',
+  'llm_inject_system_prompt',
+  'llm_redact_pii',
+  'eval_traffic',
+] as const;
 
 /** Agent registration, updates, unblocking and per-agent skill allow lists. */
 export function registerAgentsTools(server: ToolRegistrar, ctx: ToolContext): void {
-  const { api } = ctx;
+  const { api, apiRaw } = ctx;
   server.tool(
     'stack_register_agent',
     `Register a new agent with STACK and return its record. Registering an agent needs no approval: it names a principal that has no access to any connected service yet, and giving it access (a grant, the hosts a credential may go to, a signing key) is asked of the person separately, whatever settings the agent starts with. Agents never receive raw credentials; credential_access only controls proxy posture. accountability_mode controls monitoring, skill access defaults to none, and key_mode selects the signing-key model.`,
     {
-      name: z.string().describe('Agent name (lowercase, letters/digits/hyphens/underscores)'),
+      name: z.string().describe('Agent name: 2 to 64 characters of lowercase letters, digits, hyphens or underscores, not starting or ending with a hyphen'),
       description: z.string().optional().describe('Optional description'),
       profile: z
         .enum(['proxied-llm-bot'])
@@ -136,9 +145,21 @@ export function registerAgentsTools(server: ToolRegistrar, ctx: ToolContext): vo
 
   server.tool(
     'stack_update_agent',
-    `Update a registered agent. Tightening controls or suspending the agent applies immediately. Reactivation, added authority, or weaker safeguards (turning eval_traffic on included) require human approval; changing which skills the agent may use does not. ${approvalFlow} Agents never receive raw credentials. key_mode cannot be changed after registration.`,
+    `Update a registered agent: rename it (name), change its description, or change its settings. Renaming and re-describing change no authority and need no approval; a name must be free among your agents that are not retired (a taken name is refused with 409). Tightening controls or suspending the agent applies immediately. Reactivation, added authority, or weaker safeguards (turning eval_traffic on included) require human approval; changing which skills the agent may use does not. ${approvalFlow} Agents never receive raw credentials. key_mode cannot be changed after registration.`,
     {
       agent_id: z.string().describe('The agent id (agt_*) to update'),
+      name: z
+        .string()
+        .optional()
+        .describe(
+          'New name for the agent: 2 to 64 characters of lowercase letters, digits, hyphens or underscores, not starting or ending with a hyphen. Must be free among the agents that are not retired.',
+        ),
+      description: z
+        .string()
+        .max(256)
+        .nullable()
+        .optional()
+        .describe('New description, up to 256 characters; null clears it'),
       status: z
         .enum(['active', 'suspended'])
         .optional()
@@ -186,6 +207,9 @@ export function registerAgentsTools(server: ToolRegistrar, ctx: ToolContext): vo
       ),
     },
     async ({ agent_id, governance_approval_id, ...patch }) => {
+      if (Object.values(patch).every((value) => value === undefined)) {
+        throw new Error(`Nothing to change: give at least one of ${UPDATE_AGENT_TOOL_FIELDS.join(', ')}.`);
+      }
       const result = await api(
         'PATCH',
         `/v1/agents/${encodeURIComponent(agent_id)}`,
@@ -198,15 +222,22 @@ export function registerAgentsTools(server: ToolRegistrar, ctx: ToolContext): vo
 
   server.tool(
     'stack_unblock_agent',
-    `Clear an agent's passport_blocked state so Passports can be issued to it again. STACK blocks an agent automatically when a critical security event fires while its on_critical policy is 'block'. A blocked agent cannot unblock itself. Calls from MCP and API-key sessions require human approval. ${approvalFlow}`,
+    `Clear an agent's passport_blocked state so Passports can be issued to it again. STACK blocks an agent automatically when a critical security event fires while its on_critical policy is 'block'. A blocked agent cannot unblock itself. Calls from MCP and API-key sessions require human approval, and an agent that is not blocked is answered at once with was_blocked false and no approval. ${approvalFlow}`,
     {
       agent_id: z.string().describe('The agent id (agt_*) to unblock'),
       governance_approval_id: z
         .string()
         .optional()
-        .describe('Approval id (gvr_*) from a prior 403, after human approval in the dashboard'),
+        .describe('Approval id (gvr_*) from the earlier GOVERNANCE_APPROVAL_REQUIRED answer, once the person has approved it at its approval_url. Omit on the first call.'),
     },
     async ({ agent_id, governance_approval_id }) => {
+      // An agent that is not blocked has nothing to clear, so nobody is asked: the agent is read first, and only an answer
+      // that says plainly it is not blocked ends the call here. Any other answer, a failed read included, goes on to the
+      // unblock, whose own answer the person gets. The API's route always asks (it is the step-up a REST client is tested
+      // against). The read goes without the approval hook: it is never an approval.
+      const read = await apiRaw('GET', `/v1/agents/${encodeURIComponent(agent_id)}`).catch(() => null);
+      const agent = read?.ok && read.format === 'json' ? (read.body as { passport_blocked?: unknown } | null) : null;
+      if (agent?.passport_blocked === false) return toolJson({ unblocked: true, agent_id, was_blocked: false });
       const result = await api(
         'POST',
         `/v1/agents/${encodeURIComponent(agent_id)}/unblock`,
@@ -250,16 +281,41 @@ export function registerAgentsTools(server: ToolRegistrar, ctx: ToolContext): vo
     },
   );
 
-  server.tool('stack_list_agents', 'List the registered agents of the account.', {}, async () => {
-    const result = await api('GET', '/v1/agents');
-    return toolJson(result);
-  });
+  // A model needs who an agent is, whether it is usable and how it is held, not its 35 fields: the standard profile answers a page
+  // of summaries (`GET /v1/agents?view=summary`), the full records on request. The directory profile keeps its reviewed text,
+  // arguments and answer (the whole list), so its handler never pages.
+  server.tool(
+    'stack_list_agents',
+    'List the registered agents of the account, 50 to a page, each with its id, name, status, accountability_mode, passport_blocked and a short description, in name order. next_cursor is set when there are more: pass it as cursor for the next page. limit sets the page size (1 to 200). full: true returns every field of each agent.',
+    {
+      limit: z.number().int().min(1).max(AGENT_LIST_MAX_LIMIT).optional().describe('Agents to return (default 50, at most 200)'),
+      cursor: z.string().optional().describe('The next_cursor of the previous page'),
+      full: z.boolean().optional().describe('Return every field of each agent (default: the summary)'),
+    },
+    async ({ limit, cursor, full }) => {
+      if (ctx.directoryClient !== undefined) return toolJson(await api('GET', '/v1/agents'));
+      const query = new URLSearchParams({ view: full ? 'full' : 'summary' });
+      if (limit !== undefined) query.set('limit', String(limit));
+      if (cursor !== undefined) query.set('after', cursor);
+      const result = await api('GET', `/v1/agents?${query.toString()}`);
+      // An API that does not page yet answers the whole list: page it here the same way.
+      if (Array.isArray(result)) {
+        return toolJson(pageAgentList(result as Array<{ id: string; name: string } & Record<string, unknown>>, {
+          ...(limit !== undefined ? { limit } : {}),
+          ...(cursor !== undefined ? { after: cursor } : {}),
+          view: full ? 'full' : 'summary',
+        }));
+      }
+      return toolJson(result);
+    },
+    { forDirectory: { description: 'List the registered agents of the account.', shape: {} } },
+  );
 
   server.tool(
     'stack_setup_agent',
     `Set an agent up in one step: register it, give it its first grants on connections the account already holds, and declare the hosts those connections' credentials may be sent to. All of it is one human approval whose card lists every part, instead of one approval for each grant and one for each host list. The person confirms it in the chat, and the confirmation lists every part. ${approvalFlow} Use stack_register_agent to register an agent alone and stack_grant_agent_access to change a grant later. The service connections must already exist (stack_list_connected_services). A setup that cannot succeed, for example a scope the connection does not hold or an agent name already in use, is refused before anyone is asked. Returns the agent, the grants made and the host lists set.`,
     {
-      name: z.string().describe('Agent name (lowercase, letters/digits/hyphens/underscores)'),
+      name: z.string().describe('Agent name: 2 to 64 characters of lowercase letters, digits, hyphens or underscores, not starting or ending with a hyphen'),
       description: z.string().optional().describe('Optional description'),
       accountability_mode: z
         .enum(['enforced', 'logged', 'standard'])

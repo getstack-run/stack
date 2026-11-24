@@ -125,10 +125,11 @@ describe('ProxyService.forward body encoding (Finding 5)', () => {
     expect(JSON.stringify(result)).not.toContain('fixture-secret');
   });
 
-  it.each([
+  // A loop with a template title, not `it.each` with `$name`: the two runners quote a string in a title differently.
+  for (const { direction, status, message } of [
     { direction: 'request' as const, status: 413, message: 'Request too large' },
     { direction: 'response' as const, status: 502, message: 'Response too large' },
-  ])('reports $direction size failures accurately', async ({ direction, status, message }) => {
+  ]) it(`reports ${direction} size failures accurately`, async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new PublicFetchLimitError('Size limit', direction, 30)));
     const result = await new ProxyService().forward({ service: 'openrouter', method: 'POST', body: 'fixture' } as ProxyRequestInput,
       {}, UPSTREAM, ['api.openrouter.ai']);

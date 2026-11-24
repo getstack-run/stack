@@ -22,13 +22,6 @@ export const FLEETS_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>> =
   stack_renew_mission: hint.write('Renew Mission Passport'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const FLEETS_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_start_mission: 'Returns a Passport bearer token into the conversation.',
-  stack_renew_mission: 'Agent-principal only and returns a Passport bearer token. A directory OAuth session is never an agent.',
-  stack_fleet_enrollment_challenge: 'Agent-principal only. A directory OAuth session is never an agent.',
-  stack_enroll_fleet_agent: 'Agent-principal only. A directory OAuth session is never an agent.',
-};
 
 /** Fleet policies, fleet membership and enrollment, and the fleet-agent Mission start and renew calls. */
 export function registerFleetsTools(server: ToolRegistrar, ctx: ToolContext): void {

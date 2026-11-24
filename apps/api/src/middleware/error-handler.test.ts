@@ -1,3 +1,4 @@
+import { provideSentry } from '../lib/sentry.js';
 import { describe, it, expect, vi } from 'vitest';
 import {
   CmekRevokedError,
@@ -213,6 +214,8 @@ params: ${CANARY}`), {
     process.env['SENTRY_DSN'] = 'https://public@example.invalid/1';
     sentryCapture.tags.length = 0;
     sentryCapture.errors.length = 0;
+    // The process has loaded Sentry (as the server entry does at boot): a report is made inline.
+    provideSentry(await import('@sentry/node'));
     const app = Fastify({ logger: false });
     app.addHook('onRoute', (routeOptions) => registerSafeRouteTemplate(routeOptions.url));
     app.setErrorHandler(createErrorHandler());
@@ -257,6 +260,7 @@ params: ${CANARY}`), {
     } finally {
       await app.close();
       errorSpy.mockRestore();
+      provideSentry(null);
       if (previousDsn === undefined) delete process.env['SENTRY_DSN'];
       else process.env['SENTRY_DSN'] = previousDsn;
     }
@@ -279,6 +283,33 @@ describe('createErrorHandler — Zod validation errors', () => {
     const response = await respondTo(() => z.object({ n: z.number() }).parse({ n: 'x' }));
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('says in words which field is wrong and how, never the raw issue list', async () => {
+    const schema = z.object({ runId: z.string().regex(/^atr_[\w-]{8,64}$/), limit: z.number(), kind: z.enum(['a', 'b']), mail: z.string().email() }).strict();
+    const response = await respondTo(() => schema.parse({ runId: 'nope', limit: 'x', kind: 'c', mail: 'q', extra: 1 }));
+    const error = response.json().error as { code: string; message: string; details: { issues: Array<{ field: string; problem: string }> } };
+    expect(response.statusCode).toBe(400);
+    expect(error.message).not.toContain('"validation"');
+    expect(error.message).not.toContain('invalid_string');
+    expect(error.message).toContain('runId is not in the expected form');
+    expect(error.message).toContain('limit must be a number, not text');
+    expect(error.message).toContain('kind must be one of "a", "b"');
+    expect(error.message).toContain('mail must be a valid email');
+    expect(error.details.issues.map((issue) => issue.field)).toEqual(expect.arrayContaining(['runId', 'limit', 'kind', 'mail']));
+  });
+
+  it('says what to send for a number that is not one, a whole-body refusal and an empty name, each once', async () => {
+    const nan = await respondTo(() => z.object({ limit: z.coerce.number().int().optional() }).parse({ limit: 'abc' }));
+    expect(nan.json().error.message).toBe('limit must be a number, but what was sent is not one: send digits only.');
+    expect(nan.json().error.message).not.toContain('nan');
+    const body = await respondTo(() => z.object({ a: z.string() }).strict().parse({ a: 'x', b: 1 }));
+    expect(body.json().error.message).toBe('Unknown field "b": remove it.');
+    const sentenceAtRoot = await respondTo(() => z.object({ a: z.string().optional() }).refine(() => false, 'Give either a or b, not both').parse({}));
+    expect(sentenceAtRoot.json().error.message).toBe('Give either a or b, not both.');
+    expect(sentenceAtRoot.json().error.message).not.toContain('The request');
+    const empty = await respondTo(() => z.object({ name: z.string().min(1).regex(/^[a-z]+$/, 'Name must be lowercase letters only') }).parse({ name: '' }));
+    expect(empty.json().error.message).toBe('name must not be empty: send at least one character.');
   });
 
   it('does not treat a plain error that only carries the name ZodError as validation', async () => {
@@ -343,5 +374,34 @@ describe('createErrorHandler - service unavailable', () => {
     const response = await send(() => new CmekRevokedError('op_x'));
     expect(response.statusCode).toBe(503);
     expect(response.headers['retry-after']).toBeUndefined();
+  });
+});
+
+describe('createErrorHandler: a body over the route\'s limit', () => {
+  async function post(url: string, bodyLimit: number) {
+    const app = Fastify();
+    app.setErrorHandler(createErrorHandler());
+    app.post(url, { bodyLimit }, async () => ({ ok: true }));
+    const response = await app.inject({ method: 'POST', url, payload: { text: 'x'.repeat(bodyLimit + 10) } });
+    await app.close();
+    return response;
+  }
+
+  it('answers 413 and names the limit it was held to', async () => {
+    const response = await post('/v1/other', 2 * 1024 * 1024);
+    expect(response.statusCode).toBe(413);
+    const { error } = response.json() as { error: { code: string; message: string; details: { limit_bytes: number } } };
+    expect(error.code).toBe('REQUEST_TOO_LARGE');
+    expect(error.message).toContain('2 MiB');
+    expect(error.message).not.toContain('stack_drive_upload_link');
+    expect(error.details.limit_bytes).toBe(2 * 1024 * 1024);
+  });
+
+  it('points a drive upload to the upload link', async () => {
+    const response = await post('/v1/drive/files', 1024);
+    expect(response.statusCode).toBe(413);
+    const { error } = response.json() as { error: { message: string } };
+    expect(error.message).toContain('1024 bytes');
+    expect(error.message).toContain('stack_drive_upload_link');
   });
 });

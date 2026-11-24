@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Google Sheets API v4 — https://developers.google.com/sheets/api.
 // All operations live at sheets.googleapis.com/v4/spreadsheets/{id}…;
@@ -8,7 +9,6 @@ import { defineIntent } from './types.js';
 
 const idList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 
 function sheetAlt(ids: IdList): string {
   const list = toList(ids);

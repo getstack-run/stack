@@ -39,20 +39,6 @@ beforeEach(() => {
 });
 
 describe('policies CLI wire contract', () => {
-  it('lists and reads without an approval flow', async () => {
-    await cmdPolicies(['list']);
-    await cmdPolicies(['get', 'default']);
-    await cmdPolicies(['get', AGENT]);
-    await cmdPolicies(['revisions', 'cpl_abc']);
-    expect(vi.mocked(api).mock.calls).toEqual([
-      ['GET', '/v1/control-policies'],
-      ['GET', '/v1/control-policies/default'],
-      ['GET', `/v1/control-policies/agents/${AGENT}`],
-      ['GET', '/v1/control-policies/cpl_abc/revisions'],
-    ]);
-    expect(governedApi).not.toHaveBeenCalled();
-  });
-
   it('creates through the approval flow without an expected revision, and revises with one', async () => {
     const path = file('definition.json', definition);
     await cmdPolicies(['set', 'default', '--file', path]);

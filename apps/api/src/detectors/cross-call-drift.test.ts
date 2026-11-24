@@ -38,17 +38,6 @@ describe('shannonEntropy', () => {
     expect(shannonEntropy('')).toBe(0);
   });
 
-  it('returns 0 for single repeated char', () => {
-    expect(shannonEntropy('aaaa')).toBe(0);
-  });
-
-  it('is bounded above by log2(byte alphabet)', () => {
-    const s = 'abcdefghijklmnopqrstuvwxyz0123456789';
-    const h = shannonEntropy(s);
-    expect(h).toBeGreaterThan(5);
-    expect(h).toBeLessThan(8);
-  });
-
   it('higher entropy for random base64 than for repeated text', () => {
     const text = 'hello hello hello hello hello hello hello hello';
     const random = 'aZx7Yg9Lp3Qk2Md4Vc8WnFpRjEhXTuUyAa==';

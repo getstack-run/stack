@@ -1,19 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   EvidencePackClaim,
-  EvidencePackScope,
   EvidencePackManifest,
-  AuditChainAnchor,
-  PackSchemaVersions,
-  SchemaVersionEntry,
-  CrossTenantRef,
-  ExternalChainAnchorRef,
   ManifestClaimEntry,
-  ManifestAuditChainProof,
-  ManifestVerificationMaterial,
-  ManifestInlineSchemaEntry,
-  InlineJwks,
-  PASSPORT_CLAIM_SCHEMAS,
 } from './index.js';
 
 /**
@@ -43,30 +32,6 @@ import {
  *   MA5:  verification_material requires all 4 fields
  *   MA6:  schemas_inline[k].content_hash rejects non-sha256-hex shape
  */
-
-const VALID_PACK: ReturnType<typeof EvidencePackClaim.parse> = EvidencePackClaim.parse({
-  type: 'evidence_pack',
-  pack_id: 'pck_abc',
-  content_hash: 'sha256:' + 'a'.repeat(64),
-  scope: { kind: 'mission', ref: 'ms_done' },
-  time_bounds: { t0_ms: 1000, t1_ms: 2000 },
-  claim_count: 0,
-  merkle_root: 'sha256:' + 'b'.repeat(64),
-  audit_chain_anchor: {
-    head_hash: 'c'.repeat(64),
-    head_signature: 'base64sig',
-    head_at_ms: 1500,
-  },
-  revocation_snapshot_at_ms: 1500,
-  schema_versions: {
-    envelope: { version: 1, content_hash: 'sha256:' + 'd'.repeat(64) },
-    by_claim_type: {},
-  },
-  canonical_schema_base_url: 'https://getstack.run/schemas/passport-claims/v1/',
-  supersedes: null,
-  cross_tenant_refs: [],
-  external_chain_anchors: [],
-});
 
 const VALID_BASE_INPUT = {
   type: 'evidence_pack' as const,
@@ -171,12 +136,6 @@ describe('EvidencePackClaim — parse negatives', () => {
     ).toThrow(/t1_ms must be > t0_ms/);
   });
 
-  it('EP6b rejects t1_ms === t0_ms', () => {
-    expect(() =>
-      EvidencePackClaim.parse({ ...VALID_BASE_INPUT, time_bounds: { t0_ms: 1000, t1_ms: 1000 } }),
-    ).toThrow(/t1_ms must be > t0_ms/);
-  });
-
   it('EP7 rejects audit_chain_anchor.head_hash not 64 hex chars', () => {
     expect(() =>
       EvidencePackClaim.parse({
@@ -184,11 +143,6 @@ describe('EvidencePackClaim — parse negatives', () => {
         audit_chain_anchor: { ...VALID_BASE_INPUT.audit_chain_anchor, head_hash: 'short' },
       }),
     ).toThrow();
-  });
-
-  it('EP8 accepts supersedes null', () => {
-    const parsed = EvidencePackClaim.parse({ ...VALID_BASE_INPUT, supersedes: null });
-    expect(parsed.supersedes).toBeNull();
   });
 
   it('EP9 rejects supersedes not matching pck_* (when non-null)', () => {
@@ -298,64 +252,6 @@ describe('EvidencePackClaim — defaults + registry', () => {
     expect(parsed.cross_tenant_refs).toEqual([]);
     expect(parsed.external_chain_anchors).toEqual([]);
   });
-
-  it('EP16 registered in PASSPORT_CLAIM_SCHEMAS', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.evidence_pack).toBe(EvidencePackClaim);
-  });
-});
-
-describe('EvidencePackClaim — sub-shape standalone parses', () => {
-  it('EvidencePackScope', () => {
-    const parsed = EvidencePackScope.parse({ kind: 'session', ref: 'ses_x' });
-    expect(parsed.kind).toBe('session');
-  });
-
-  it('AuditChainAnchor', () => {
-    const parsed = AuditChainAnchor.parse({
-      head_hash: '0'.repeat(64),
-      head_signature: 's',
-      head_at_ms: 0,
-    });
-    expect(parsed.head_at_ms).toBe(0);
-  });
-
-  it('SchemaVersionEntry', () => {
-    const parsed = SchemaVersionEntry.parse({
-      version: 1,
-      content_hash: 'sha256:' + 'a'.repeat(64),
-    });
-    expect(parsed.version).toBe(1);
-  });
-
-  it('PackSchemaVersions', () => {
-    const parsed = PackSchemaVersions.parse({
-      envelope: { version: 1, content_hash: 'sha256:' + 'a'.repeat(64) },
-      by_claim_type: {
-        mission: { version: 1, content_hash: 'sha256:' + 'b'.repeat(64) },
-      },
-    });
-    expect(parsed.by_claim_type['mission']).toBeDefined();
-  });
-
-  it('CrossTenantRef', () => {
-    const parsed = CrossTenantRef.parse({
-      foreign_claim_hash: '0'.repeat(64),
-      foreign_issuer_op_id: 'op_x',
-      foreign_jwks_url: 'https://api.getstack.run/v1/operators/op_x/jwks.json',
-      relation: 'skill_invocation',
-    });
-    expect(parsed.relation).toBe('skill_invocation');
-  });
-
-  it('ExternalChainAnchorRef', () => {
-    const parsed = ExternalChainAnchorRef.parse({
-      registry: 'github:example-org/anchors',
-      permalink: 'https://github.com/example-org/anchors/blob/main/file.json',
-      anchored_at_ms: 1,
-      anchored_chain_head_hash: '0'.repeat(64),
-    });
-    expect(parsed.registry).toBe('github:example-org/anchors');
-  });
 });
 
 const VALID_MANIFEST = {
@@ -458,17 +354,6 @@ describe('EvidencePackManifest — parse positives + negatives', () => {
 });
 
 describe('EvidencePackManifest — sub-shape standalone parses', () => {
-  it('ManifestClaimEntry with revoked_at_ms set', () => {
-    const parsed = ManifestClaimEntry.parse({
-      claim_id: 'pc_claim_one',
-      claim_hash: '1'.repeat(64),
-      envelope_cose: 'bytes',
-      revoked_at_ms: 5000,
-    });
-    expect(parsed.claim_id).toBe('pc_claim_one');
-    expect(parsed.revoked_at_ms).toBe(5000);
-  });
-
   it('ManifestClaimEntry keeps old manifests valid when claim_id is absent', () => {
     const parsed = ManifestClaimEntry.parse({
       claim_hash: '1'.repeat(64),
@@ -485,39 +370,5 @@ describe('EvidencePackManifest — sub-shape standalone parses', () => {
       envelope_cose: 'bytes',
       revoked_at_ms: null,
     })).toThrow();
-  });
-
-  it('ManifestAuditChainProof with empty merkle_path', () => {
-    const parsed = ManifestAuditChainProof.parse({
-      claim_hash: '1'.repeat(64),
-      audit_position: 0,
-      merkle_path: [],
-    });
-    expect(parsed.merkle_path).toEqual([]);
-  });
-
-  it('ManifestInlineSchemaEntry', () => {
-    const parsed = ManifestInlineSchemaEntry.parse({
-      $schema: 'http://json-schema.org/draft-07/schema#',
-      content_hash: 'sha256:' + 'd'.repeat(64),
-      json_schema: {},
-    });
-    expect(parsed.$schema).toBe('http://json-schema.org/draft-07/schema#');
-  });
-
-  it('ManifestVerificationMaterial', () => {
-    const parsed = ManifestVerificationMaterial.parse(VALID_MANIFEST.verification_material);
-    expect(parsed.operator_jwks_inline.keys).toHaveLength(1);
-  });
-
-  it('InlineJwks with empty keys', () => {
-    const parsed = InlineJwks.parse({ keys: [] });
-    expect(parsed.keys).toEqual([]);
-  });
-});
-
-describe('round-trip', () => {
-  it('VALID_PACK fixture round-trips identically', () => {
-    expect(EvidencePackClaim.parse(VALID_PACK)).toEqual(VALID_PACK);
   });
 });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Netlify API — https://api.netlify.com/api/v1. Most resources live under
 // /api/v1/sites/{site_id}/…. Intents bind method + pathname to the declared
@@ -13,7 +14,6 @@ const siteFmt = z
   .regex(/^[A-Za-z0-9._-]+$/, 'site_id must be alphanumeric');
 const siteList = z.union([siteFmt, z.array(siteFmt).min(1)]);
 type SiteList = z.infer<typeof siteList>;
-const toList = (v: SiteList): string[] => (Array.isArray(v) ? v : [v]);
 
 function sitePathPrefixConstraint(site: SiteList, suffix: string): Constraint {
   const list = toList(site);

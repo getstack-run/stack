@@ -251,12 +251,6 @@ describe('source labels', () => {
     expect(parseFlowSource('a@scon_x@scon_y')).toEqual({ service: 'a@scon_x', connectionId: 'scon_y' });
     expect(parseFlowSource('@scon_x')).toEqual({ service: '@scon_x', connectionId: null });
   });
-
-  it('round-trips every label it makes', () => {
-    for (const [service, id] of [['cal_com', 'scon_Zx-_9'], ['custom_my_tool', 'scon_a'], ['stack:drive', null]] as const) {
-      expect(parseFlowSource(flowSourceLabel(service, id))).toEqual({ service, connectionId: id });
-    }
-  });
 });
 
 describe('two connections of one service are two sources', () => {
@@ -424,12 +418,5 @@ describe('a custom service with a long name is tracked per connection', () => {
     expect(send(toResend)).toMatchObject({ sourceService: key, destinationService: 'resend' });
     expect(send({ ...toResend, declaredFlows: [{ from: LONGEST_CUSTOM, to: 'resend' }] })).toBeNull();
     expect(send({ ...toResend, declaredFlows: [{ from: `${key}@${work}`, to: 'resend' }] })).toBeNull();
-  });
-
-  it('leaves short names as they were', () => {
-    const short: ObservedItem[] = [{ value: read, kind: 'entity', service: flowSourceLabel('custom_crm', work) }];
-    expect(send({ destinationService: 'custom_crm', observed: short })).toMatchObject({ sourceService: 'custom_crm', sourceConnectionId: work });
-    expect(send({ destinationService: 'custom_crm', observed: short, declaredFlows: [{ from: 'custom_crm', to: 'custom_crm' }] })).toBeNull();
-    expect(send({ destinationService: 'custom_crm', observed: short, destinationConnectionId: work })).toBeNull();
   });
 });

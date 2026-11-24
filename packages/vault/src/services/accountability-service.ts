@@ -43,7 +43,7 @@ import {
   type ReviewPassport,
 } from './accountability/review-rules.js';
 
-export type { IntentDeviationGrader, IntentDeviationInput } from './accountability/intent-deviation.js';
+export type { IntentDeviationGrader,  } from './accountability/intent-deviation.js';
 
 export class AccountabilityService {
   private intentDeviation: IntentDeviationGrader = NO_INTENT_DEVIATION_GRADER;

@@ -121,8 +121,10 @@ export interface DismissWarningsResult {
 }
 
 export interface UpdateAgentInput {
+  /** A new name: lowercase letters, digits, hyphens or underscores. Free among the account's agents that are not retired (409 otherwise). Changes no authority and needs no approval. */
   name?: string;
-  description?: string;
+  /** A new description, up to 256 characters; `null` clears it. */
+  description?: string | null;
   status?: 'active' | 'suspended';
   accountability_mode?: AccountabilityMode;
   credential_access?: CredentialAccess;
@@ -283,6 +285,60 @@ export interface ConnectServiceInput {
   connection_name?: string;
 }
 
+/** An agent that holds a grant on a connection, so loses access when the connection is disconnected. */
+export interface AgentLosingAccess {
+  agent_id: string;
+  /** Null when the agent's name could not be read. */
+  agent_name: string | null;
+}
+
+/** The answer of a disconnect: the connection as it is now, and the agents whose grants ended with it. */
+export type DisconnectedConnection = ServiceConnection & {
+  agents_losing_access: AgentLosingAccess[];
+};
+
+/**
+ * The new key of an existing connection, as field names and values the way a connect takes them (a key service has one
+ * field, `api_key`). 1 to 20 fields, each value up to 8,192 characters.
+ */
+export type ReplacementCredential = Record<string, string>;
+
+/** How a list route reads its answer: the full list as ever, or a page of summaries or full records with a cursor. */
+export type ListView = 'summary' | 'full';
+
+/** The query of a paged list: `limit` (1 to 200, 50 when not given), the `next_cursor` of the page before as `after`, and the `view`. */
+export interface PageQuery {
+  limit?: number;
+  after?: string;
+  /** `summary` (the default) keeps what is needed to choose an item; `full` answers every field. */
+  view?: ListView;
+}
+
+export interface ServiceListQuery extends PageQuery {
+  /** Only services whose provider, name or description contains this text (case-insensitive). */
+  q?: string;
+}
+
+/** One page of the service catalogue. */
+export interface ServiceListPage {
+  /** Summaries (`id`, `provider`, `name`, a short `description`) or, with `view: 'full'`, every field. */
+  services: Array<Record<string, unknown>>;
+  /** Pass as `after` for the next page; null on the last. */
+  next_cursor: string | null;
+  /** How many services match `q`, whatever the page. */
+  total: number;
+}
+
+/** One page of the active Passports, newest first. */
+export interface ActivePassportPage {
+  /** Summaries (`jti`, `agent_id`, `session_id`, `delegation_depth`, `expires_at`, a short `intent_summary`) or, with `view: 'full'`, every field. */
+  passports: Array<Record<string, unknown>>;
+  /** Pass as `after` for the next page; null on the last. */
+  next_cursor: string | null;
+  /** How many Passports are active, whatever the page. */
+  total: number;
+}
+
 export type ConnectLinkMethod = 'oauth' | 'key';
 export type ConnectLinkStatus = 'pending' | 'connected' | 'expired';
 
@@ -323,6 +379,13 @@ export type CreateConnectLinkInput =
      * Owner or admin only.
      */
     connect: ConnectKeyTarget;
+  }
+  | {
+    /**
+     * A connection the account already holds (`scon_*`). The link replaces that connection's key: the person enters the
+     * new key on the page, and the connection keeps its id, name and every agent's grant. Owner or admin only.
+     */
+    connection_id: string;
   };
 
 /** What a key link is for. Names the key's use only, never the key. */
@@ -343,6 +406,8 @@ export interface ConnectLink {
   status: ConnectLinkStatus;
   /** The connection the link made, once `status` is `connected`. */
   connection_id: string | null;
+  /** The connection whose key the link replaces; null (or absent) for a link that makes a connection. */
+  replaces_connection_id?: string | null;
   expires_at: string;
   created_at: string;
   completed_at: string | null;
@@ -538,6 +603,18 @@ export interface InvokeSkillInput {
 export interface SkillRequest {
   id: string;
   operator_id: string;
+  description: string;
+  desired_input_schema: Record<string, unknown> | null;
+  desired_output_schema: Record<string, unknown> | null;
+  max_price_cents: number | null;
+  tags: string[];
+  status: string;
+  created_at: string;
+}
+
+/** An open request as the board shows it: nothing says who asked. */
+export interface SkillRequestBoardItem {
+  id: string;
   description: string;
   desired_input_schema: Record<string, unknown> | null;
   desired_output_schema: Record<string, unknown> | null;

@@ -12,7 +12,7 @@ import { fmt, printJson, printTable } from './format.js';
 // data: it is printed, never followed, and anything that could drive the
 // terminal (escape sequences and other control characters) is stripped first.
 
-export const CATALOGUE_KINDS = ['model', 'tool', 'service', 'skill', 'account', 'mcp_tool'] as const;
+const CATALOGUE_KINDS = ['model', 'tool', 'service', 'skill', 'account', 'mcp_tool'] as const;
 
 interface CatalogueEntry {
   id: string;

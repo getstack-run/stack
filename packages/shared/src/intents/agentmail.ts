@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { escapeRegex, toList } from './support/constraint-helpers.js';
 
 // AgentMail API — https://docs.agentmail.to. Base: api.agentmail.to/v0/….
 // Auth via Authorization Bearer header (the API key) — proxy injects this
@@ -14,11 +15,6 @@ import { defineIntent } from './types.js';
 const idString = z.string().min(1).max(256);
 const idList = z.union([idString, z.array(idString).min(1)]);
 type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.\\+*?()|[\]{}^$]/g, (m) => `\\${m}`);
-}
 
 function pathEqOrAlt(template: (id: string) => string, ids: IdList): Constraint {
   const list = toList(ids);

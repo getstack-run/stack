@@ -6,6 +6,8 @@ import {
 } from '@stack/shared';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
+import { requestActor } from '../middleware/audit.js';
+import { announceAccessRevoked } from '@stack/vault';
 
 /** The address typed back to confirm deletion; the erasure service compares it to the account email. */
 const DeleteAccountBody = z.object({ confirm_email: z.string() });
@@ -22,10 +24,18 @@ export interface EffectiveAuthContext {
    * it to keep /mcp and /directory tokens on their own paths.
    */
   oauth_resource?: string;
+  /**
+   * The OAuth client id of an OAuth access token. The MCP transport reads it to tell which client a /directory
+   * session is (ChatGPT lists no tool that moves money).
+   */
+  oauth_client_id?: string;
 }
 
 export function getEffectiveAuthContext(request: FastifyRequest): EffectiveAuthContext {
-  const resource = request.oauthResource ? { oauth_resource: request.oauthResource } : {};
+  const resource = {
+    ...(request.oauthResource ? { oauth_resource: request.oauthResource } : {}),
+    ...(request.oauthResource && request.oauthClientId ? { oauth_client_id: request.oauthClientId } : {}),
+  };
   if (request.agentId) {
     return {
       principal: { type: 'agent', id: request.agentId },
@@ -42,9 +52,16 @@ export function getEffectiveAuthContext(request: FastifyRequest): EffectiveAuthC
   }
   return {
     principal: { type: 'operator', id: request.operatorId },
-    is_platform_staff: request.isPlatformStaff === true,
+    // An OAuth token reaches a platform-staff route only with the `admin` scope (the route ceiling, `oauth-scope.ts`), which a
+    // sign-in never gets by default, so for such a token the staff flag is false and the MCP server lists no staff tool it cannot call.
+    is_platform_staff: request.isPlatformStaff === true && tokenMayReachStaffRoutes(request),
     ...resource,
   };
+}
+
+function tokenMayReachStaffRoutes(request: FastifyRequest): boolean {
+  if (request.oauthScope === undefined) return true;
+  return request.oauthScope.split(/\s+/).includes('admin');
 }
 
 export function registerOperatorRoutes(app: FastifyInstance, services: Services) {
@@ -57,7 +74,7 @@ export function registerOperatorRoutes(app: FastifyInstance, services: Services)
   });
 
   // Authenticated — get current operator profile
-  app.get('/v1/operators/me', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/v1/operators/me', { preHandler: [authenticate, denyAgentContexts] }, async (request, reply) => {
     const start = Date.now();
 
     const operator = await services.operator.getById(request.operatorId);
@@ -70,6 +87,7 @@ export function registerOperatorRoutes(app: FastifyInstance, services: Services)
         operator_id: operator.id,
         agent_id: 'system',
         passport_jti: 'none',
+        actor: requestActor(request),
       },
       layer: 'vault',
       action: 'operator.profile',
@@ -95,7 +113,7 @@ export function registerOperatorRoutes(app: FastifyInstance, services: Services)
   });
 
   // Get identity settings
-  app.get('/v1/operators/me/identity-settings', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/v1/operators/me/identity-settings', { preHandler: [authenticate, denyAgentContexts] }, async (request, reply) => {
     const settings = await services.operator.getIdentitySettings(request.operatorId);
     return reply.send(settings);
   });
@@ -116,6 +134,7 @@ export function registerOperatorRoutes(app: FastifyInstance, services: Services)
         operator_id: request.operatorId,
         agent_id: 'system',
         passport_jti: 'none',
+        actor: requestActor(request),
       },
       layer: 'vault',
       action: 'operator.identity_settings.update',
@@ -133,7 +152,7 @@ export function registerOperatorRoutes(app: FastifyInstance, services: Services)
   // partition is hard-enforced in OperatorService.listMcpSessions.
   app.get(
     '/v1/operators/me/mcp-sessions',
-    { preHandler: authenticate },
+    { preHandler: [authenticate, denyAgentContexts] },
     async (request, reply) => {
       const sessions = await services.operator.listMcpSessions(
         request.operatorId,
@@ -172,6 +191,7 @@ export function registerOperatorRoutes(app: FastifyInstance, services: Services)
         // Keep this log static. Family ids and bearer values are sensitive.
         console.error('[operators] MCP session Redis revocation write failed');
       }
+      await announceAccessRevoked(services.redis, { operatorId: request.operatorId, kind: 'mcp_session' });
 
       await services.audit.write({
         ctx: {
@@ -180,6 +200,7 @@ export function registerOperatorRoutes(app: FastifyInstance, services: Services)
           operator_id: request.operatorId,
           agent_id: 'system',
           passport_jti: 'none',
+          actor: requestActor(request),
         },
         layer: 'vault',
         action: 'mcp_session.revoke',

@@ -127,6 +127,7 @@ describe.runIf(enabled)('the engine exporter against the siem-exporter conforman
                 prev_entry_hash: 'prev_conformance',
                 entry_hash: record.fields['entry_hash'] as string,
                 claim_binding_status: 'not_applicable',
+                hash_version: 3,
                 // The columns the export does not carry, each with the planted value.
                 payload_hash: config.canary,
                 error_message: config.canary,

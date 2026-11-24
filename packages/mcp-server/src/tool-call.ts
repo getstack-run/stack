@@ -1,4 +1,6 @@
+import type { IssueLike } from '@stack/shared';
 import type { ApiFn } from './api-client.js';
+import { refusalText } from './tool-arguments.js';
 import { runInToolCall, type ToolCallExtra } from './elicitation.js';
 import {
   TOOL_PROGRESS_INTERVAL_MS,
@@ -6,6 +8,7 @@ import {
   TOOL_RESULT_WITHOUT_HANDOFF_MAX_BYTES,
   runWithCallScope,
   toolDeadlineMs,
+  toolInlineResultMaxBytes,
 } from './tool-deadlines.js';
 
 /** A progress notification of a call, as the MCP specification names it. */
@@ -64,20 +67,30 @@ const mb = (bytes: number): string => `${(bytes / 1_000_000).toFixed(1)} MB`;
 
 const errorResult = (text: string): ToolResult => ({ isError: true, content: [{ type: 'text', text }] });
 
+const hasWords = (text: unknown): boolean => typeof text === 'string' && text.trim() !== '';
+
+const errorText = (error: unknown): string | undefined => (error instanceof Error ? error.message : typeof error === 'string' ? error : undefined);
+
+/** What the model reads when a tool failed and the failure carried no message: the tool, and the kind of failure when known. */
+function emptyErrorText(tool: string, error: unknown): string {
+  const kind = error instanceof Error && error.name && error.name !== 'Error' ? ` (${error.name})` : '';
+  return `${tool} failed${kind} and STACK has no further detail. It is not a problem with your request or your credential that you can fix; try again, and if it keeps failing say so.`;
+}
+
 function secondsOf(ms: number): string {
   const seconds = Math.round(ms / 1000);
   return `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
 }
 
 /** What the model reads when a call passed its deadline. Only this call ends; the session and its other calls carry on. */
-export function deadlineResult(tool: string, deadlineMs: number): ToolResult {
+function deadlineResult(tool: string, deadlineMs: number): ToolResult {
   return errorResult(
     `${tool} did not finish within ${secondsOf(deadlineMs)}, so STACK stopped waiting for it. It may have finished or still be running: read its state before running it again.`,
   );
 }
 
 /** The bytes a result takes on the wire, once its message is escaped. Only measured when it could be near the limit. */
-export function resultBytes(result: ToolResult): number {
+function resultBytes(result: ToolResult): number {
   let chars = 0;
   for (const block of result.content) {
     chars += (block.text?.length ?? 0) + (block.data?.length ?? 0);
@@ -113,9 +126,10 @@ export interface ToolCallRunnerOptions {
 export function createToolCallRunner(options: ToolCallRunnerOptions) {
   async function limit(tool: string, args: unknown, result: ToolResult): Promise<ToolResult> {
     const size = resultBytes(result);
-    if (size <= TOOL_RESULT_MAX_BYTES) return result;
+    const cap = toolInlineResultMaxBytes(tool);
+    if (size <= cap) return result;
     const sizeText = mb(size);
-    const limitText = mb(TOOL_RESULT_MAX_BYTES);
+    const limitText = mb(cap);
     if (result.isError) {
       return errorResult(`${tool} failed with an error message of ${sizeText}, more than this connection can return (${limitText}).`);
     }
@@ -182,7 +196,21 @@ export function createToolCallRunner(options: ToolCallRunnerOptions) {
       // The hand-off of a large result runs inside the same deadline as the call: one clock covers both.
       const work = Promise.resolve(
         runWithCallScope({ signal: controller.signal, deadlineMs }, async () => {
-          const result = (await runInToolCall(extra, () => handler(args, extra))) as ToolResult;
+          let result: ToolResult;
+          try {
+            result = (await runInToolCall(extra, () => handler(args, extra))) as ToolResult;
+          } catch (error) {
+            // A schema a tool parses inside its own handler refuses with Zod's raw list of issues: word it like any refusal.
+            if (error instanceof Error && error.name === 'ZodError' && Array.isArray((error as { issues?: unknown }).issues)) {
+              return errorResult(refusalText(tool, (error as unknown as { issues: IssueLike[] }).issues));
+            }
+            // An error that carries no words would reach the model as an empty error: say what failed instead.
+            if (hasWords(errorText(error))) throw error;
+            return errorResult(emptyErrorText(tool, error));
+          }
+          if (result?.isError && !result.content?.some((block) => hasWords(block.text))) {
+            return errorResult(emptyErrorText(tool, undefined));
+          }
           return limit(tool, args, result);
         }),
       ) as Promise<ToolResult>;

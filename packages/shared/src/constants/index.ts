@@ -100,6 +100,13 @@ export const OAUTH_RESOURCE_MCP = 'https://mcp.getstack.run/mcp';
 // `resource` claim and the MCP transport serves /directory only to tokens bound
 // to this exact resource, and /mcp never to them.
 export const OAUTH_RESOURCE_MCP_DIRECTORY = 'https://mcp.getstack.run/directory';
+/**
+ * The header the hosted MCP server puts on every API call it makes for a /directory session. It can only tighten: the
+ * API holds a money action for a person's approval when it is present (or when the bearer is a directory token), so a
+ * caller that sets it on its own calls only makes itself ask.
+ */
+export const MCP_SURFACE_HEADER = 'x-stack-mcp-surface';
+export const MCP_SURFACE_DIRECTORY = 'directory';
 /** OAuth scopes used by the API's exact, default-deny route map. */
 export const OAUTH_SCOPES = [
   'account:read', 'account:write',
@@ -147,53 +154,6 @@ export const OAUTH_SCOPES = [
   'admin',
 ] as const;
 export type OAuthScope = (typeof OAUTH_SCOPES)[number];
-/**
- * Scope ceiling for tokens bound to OAUTH_RESOURCE_MCP_DIRECTORY. The
- * authorization server intersects every requested scope with this list.
- * It withholds the scopes behind the tools the directory profile excludes
- * (proxy execution, wallet-charging skill invocation, credential connect and
- * retrieval, intent submission, team administration, identity and authority
- * configuration, marketplace publishing, partner administration, and an agent
- * account's outbound mail, texts, sandbox runs, browser and card checkout)
- * plus account deletion, billing and payout mutation, the do-not-contact list,
- * agent-account pause and message-erasure controls, OAuth-app and CMEK administration,
- * security-event resolution, LLM gateway calls and platform admin. A leaked
- * directory token therefore cannot reach those REST routes either. Every
- * remaining write is additive, a revocation, or gated by a human browser
- * approval when it loosens or expands authority. governance:decide joins the
- * ceiling so a person can confirm an approval in the chat: it approves only
- * with the hosted MCP server's attestation of that confirmation, never the
- * browser-only actions, and rejecting stays open.
- */
-export const OAUTH_DIRECTORY_SCOPES = [
-  'account:read',
-  'team:read',
-  'passports:read', 'passports:write',
-  'agents:read', 'agents:write',
-  'accounts:read', 'accounts:write',
-  'services:read', 'services:write',
-  'inbound-webhooks:read', 'inbound-webhooks:write',
-  'proxy:read',
-  'audit:read',
-  'billing:read',
-  'identity:read',
-  'authority:read',
-  'governance:read', 'governance:decide',
-  'intents:read',
-  'missions:read', 'missions:write',
-  'reviews:read', 'reviews:write',
-  'evidence:read', 'evidence:write',
-  'dropoffs:read', 'dropoffs:write',
-  'skills:read', 'skills:write',
-  'notifications:read', 'notifications:write',
-  'security-events:read',
-  'llm:read',
-  'scan:read', 'scan:write',
-  'detectors:read', 'detectors:write',
-  'pii:read', 'pii:write',
-  'partner:read',
-] as const satisfies readonly OAuthScope[];
-
 /**
  * Scopes an MCP client requests by default for /mcp: the protected-resource
  * metadata scopes_supported and the scope in the 401 challenge. It covers
@@ -251,13 +211,18 @@ export const OAUTH_MCP_DEFAULT_SCOPES = [
 ] as const satisfies readonly OAuthScope[];
 
 /**
- * Scopes a client requests by default for /directory, and the scope the
- * authorization server grants when a directory request names none. Every
- * entry is inside OAUTH_DIRECTORY_SCOPES and covers a directory tool.
+ * Scope ceiling for tokens bound to OAUTH_RESOURCE_MCP_DIRECTORY, and the scopes a client requests by default for
+ * /directory: the same list as OAUTH_MCP_DEFAULT_SCOPES. The directory profile serves every tool the standard profile
+ * does except the staff-only ones and, for a ChatGPT client, the tools that move money
+ * (`packages/mcp-server/src/directory-policy.ts`), so its token carries what a chat sign-in gets at /mcp and no more:
+ * the scopes that stay out of both (team, identity and authority writes, skill and partner publishing, OAuth-app and
+ * CMEK administration, payouts, platform admin) are explicit grants at /mcp too. The authorization server intersects
+ * every requested scope with this list. A token granted for /directory is still refused at /mcp (the transport
+ * compares the signed `resource` claim), and a money action from a directory session is held for a person's approval
+ * on every call whatever these scopes say (`apps/api/src/lib/directory-surface.ts`).
  */
-export const OAUTH_DIRECTORY_DEFAULT_SCOPES = OAUTH_MCP_DEFAULT_SCOPES.filter(
-  (scope) => (OAUTH_DIRECTORY_SCOPES as readonly string[]).includes(scope),
-);
+export const OAUTH_DIRECTORY_SCOPES: typeof OAUTH_MCP_DEFAULT_SCOPES = OAUTH_MCP_DEFAULT_SCOPES;
+export const OAUTH_DIRECTORY_DEFAULT_SCOPES: typeof OAUTH_MCP_DEFAULT_SCOPES = OAUTH_MCP_DEFAULT_SCOPES;
 export const OAUTH_DEFAULT_SCOPE = 'passports:read agents:read services:read audit:read';
 
 /**

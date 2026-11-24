@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { escapeRegex, toList } from './support/constraint-helpers.js';
 
 // Intercom API — https://developers.intercom.com/docs/references/rest-api/.
 // Base: api.intercom.io/…. Most resources are top-level collections with
@@ -12,11 +13,6 @@ const idList = z.union([
   z.array(z.string().min(1).max(64)).min(1),
 ]);
 type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.\\+*?()|[\]{}^$]/g, (m) => `\\${m}`);
-}
 
 function conversationPath(
   conversation_id: IdList,

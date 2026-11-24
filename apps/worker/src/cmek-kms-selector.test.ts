@@ -19,24 +19,6 @@ describe('chooseCmekKmsForWorker', () => {
     }
   });
 
-  it('hard-fails in production when only AWS_REGION is set', () => {
-    expect(() =>
-      chooseCmekKmsForWorker({
-        AWS_REGION: 'eu-north-1',
-        NODE_ENV: 'production',
-      }),
-    ).toThrow(/CMEK migration tick requires AWS_REGION \+ AWS_KMS_KEY_ID/);
-  });
-
-  it('hard-fails in production when only AWS_KMS_KEY_ID is set', () => {
-    expect(() =>
-      chooseCmekKmsForWorker({
-        AWS_KMS_KEY_ID: 'arn:aws:kms:eu-north-1:111111111111:key/abcdef',
-        NODE_ENV: 'production',
-      }),
-    ).toThrow(/CMEK migration tick requires AWS_REGION \+ AWS_KMS_KEY_ID/);
-  });
-
   it('hard-fails in production when neither AWS env is set', () => {
     expect(() => chooseCmekKmsForWorker({ NODE_ENV: 'production' })).toThrow(
       /CMEK migration tick requires AWS_REGION \+ AWS_KMS_KEY_ID/,

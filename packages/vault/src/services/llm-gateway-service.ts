@@ -246,7 +246,7 @@ export interface LlmGatewayStreamingResult {
 import type { LlmImageProvider, PiiScanOptions } from '@stack/shared';
 
 /** One complete SSE event block plus the assistant text it carries. */
-export interface LlmStreamEvent {
+interface LlmStreamEvent {
   /** Exact bytes to forward, separator included. */
   bytes: Uint8Array;
   /** Assistant text in this block; '' for usage/control/tool-only blocks. */

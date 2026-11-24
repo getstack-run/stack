@@ -1,13 +1,12 @@
 import { z } from 'zod';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Sanity — https://www.sanity.io/docs/http-api. Requests go to
 // {projectId}.api.sanity.io/v2024-01-01/…. The project lives on the
 // host; datasets live on the path and are allowlisted on write ops.
 
 const idList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
-type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 const esc = (s: string) => s.replace(/[.+*?^${}()|[\]\\]/g, '\\$&');
 const alt = (list: string[]) => (list.length === 1 ? esc(list[0]!) : `(${list.map(esc).join('|')})`);
 

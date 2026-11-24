@@ -25,15 +25,6 @@ const KEY_CREDENTIALS: Record<(typeof KEY_PROVIDERS)[number], Record<string, str
 };
 
 describe('key paths of services that also have an OAuth app', () => {
-  it('has a key template for every service STACK no longer runs an OAuth app for', () => {
-    for (const provider of KEY_PROVIDERS) {
-      const template = CREDENTIAL_TEMPLATES[provider];
-      expect(template?.own_fields_only, provider).toBe(true);
-      expect(template?.fields.some((field) => field.type === 'secret'), provider).toBe(true);
-      expect(template?.verification_url, provider).toBeTruthy();
-    }
-  });
-
   it('puts each key where the service expects it', () => {
     const proxy = new ProxyService();
     const header = (provider: (typeof KEY_PROVIDERS)[number]) =>

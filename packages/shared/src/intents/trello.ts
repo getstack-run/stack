@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Trello REST API — https://developer.atlassian.com/cloud/trello/rest/.
 // Base URL is api.trello.com/1/…. Resources identified by 24-char ObjectId
@@ -7,7 +8,6 @@ import { defineIntent } from './types.js';
 
 const idList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 
 function altRegex(ids: IdList): string {
   const list = toList(ids);

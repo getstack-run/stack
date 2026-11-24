@@ -6,9 +6,18 @@ import * as engineSchema from './schema/index.js';
 export { engineSchema };
 export type EngineSchema = typeof engineSchema;
 
+/**
+ * The most connections one handle opens: 20. A test run on one shared Postgres server sets STACK_DB_POOL_MAX lower, so that its many
+ * workers, each with several handles, stay under the server's connection limit instead of being refused ("too many connections").
+ */
+function poolMax(): number {
+  const wanted = Number(process.env['STACK_DB_POOL_MAX']);
+  return Number.isInteger(wanted) && wanted >= 1 ? wanted : 20;
+}
+
 function open<TSchema extends Record<string, unknown>>(connectionString: string, schema: TSchema) {
   const client = postgres(connectionString, {
-    max: 20,
+    max: poolMax(),
     idle_timeout: 30,
     connect_timeout: 10,
     // A managed Postgres service fronts the DB with pgbouncer in transaction-pooling

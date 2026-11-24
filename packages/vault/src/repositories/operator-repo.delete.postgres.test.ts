@@ -75,7 +75,7 @@ const DATABASE_URL = process.env.DATABASE_URL ?? process.env.STACK_TEST_DATABASE
 if (!DATABASE_URL) {
   // Loud, not silent: a skipped GDPR test reads like a passing one otherwise.
   console.warn(
-    '\n[operator-repo.delete.test] SKIPPED — no DATABASE_URL. ' +
+    '\n[operator-repo.delete.postgres.test] SKIPPED — no DATABASE_URL. ' +
       'This suite is the only proof that account deletion works; ' +
       'start the dev stack and re-run before trusting a green suite.\n',
   );

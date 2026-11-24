@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Supabase REST (PostgREST) — https://supabase.com/docs/guides/api.
 // Base: {project}.supabase.co/rest/v1/{table}. Host varies per project;
@@ -13,7 +14,6 @@ const tableList = z.union([
   z.array(z.string().min(1).max(128)).min(1),
 ]);
 type TableList = z.infer<typeof tableList>;
-const toList = (v: TableList): string[] => (Array.isArray(v) ? v : [v]);
 
 function pathConstraint(table: TableList): Constraint {
   const list = toList(table);

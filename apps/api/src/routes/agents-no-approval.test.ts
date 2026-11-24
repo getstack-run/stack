@@ -94,8 +94,6 @@ describe('POST /v1/agents/register with settings weaker than the defaults', () =
     ['weaker accountability', { accountability_mode: 'standard' }],
     ['looser credential access', { credential_access: 'direct' }],
     ['a weaker twin policy', { twin_policy: 'never' }],
-    ['several at once', { eval_traffic: true, is_synthetic: true, llm_redact_pii: false, accountability_mode: 'standard' }],
-    ['default settings', {}],
     ['skills', { skill_access_mode: 'all', allowed_skills: ['skl_1'] }],
   ])('registers %s without asking anyone', async (_name, extra) => {
     context.current = { operatorId: 'op_1', operatorTier: 'free' };
@@ -213,7 +211,16 @@ describe('the changes that still need a person', () => {
   it('unblocking an agent still asks (agent_unblock)', async () => {
     context.current = { operatorId: 'op_1' };
     const { server, services } = app();
-    Object.assign(services.agent, { getById: vi.fn(async () => AGENT) });
+    Object.assign(services.agent, { getById: vi.fn(async () => ({ ...AGENT, passport_blocked: true })) });
+    Object.assign(services, { accountability: { unblockAgent: vi.fn(async () => ({ unblocked: true })) } });
+    await server.inject({ method: 'POST', url: '/v1/agents/agt_1/unblock' });
+    expect(stepUp.inputs).toEqual([expect.objectContaining({ action: 'agent_unblock', resourceId: 'agt_1' })]);
+  });
+
+  it('unblocking an agent that is not blocked still asks: the route is the step-up conformance tests', async () => {
+    context.current = { operatorId: 'op_1' };
+    const { server, services } = app();
+    Object.assign(services.agent, { getById: vi.fn(async () => ({ ...AGENT, passport_blocked: false })) });
     Object.assign(services, { accountability: { unblockAgent: vi.fn(async () => ({ unblocked: true })) } });
     await server.inject({ method: 'POST', url: '/v1/agents/agt_1/unblock' });
     expect(stepUp.inputs).toEqual([expect.objectContaining({ action: 'agent_unblock', resourceId: 'agt_1' })]);

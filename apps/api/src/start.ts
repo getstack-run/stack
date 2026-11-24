@@ -1,6 +1,7 @@
 // Sentry init must happen BEFORE any other imports that might throw
 // on module load - otherwise their errors aren't captured.
 import * as Sentry from '@sentry/node';
+import { flushSentry, provideSentry } from './lib/sentry.js';
 import './secret-files.js';
 import { ZodError } from 'zod';
 import { API_HTTP_OPTIONS } from './lib/http-options.js';
@@ -10,8 +11,10 @@ import {
   safeErrorSummary,
   deployment,
   safeSentryRelease,
+  sentryEnvironment,
   sanitizeSentryEvent,
   type JobReport,
+  reportJob,
 } from '@stack/shared';
 
 installSafeConsoleTelemetry();
@@ -36,11 +39,13 @@ function isPostgresNullSocketWrite(err: unknown): boolean {
   return false;
 }
 
+// This process loads Sentry at boot, so every report from it (lib/sentry.ts) is made inline, before the reporting call returns.
+provideSentry(Sentry);
 const sentryDsn = process.env['SENTRY_DSN'];
 if (sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
-    environment: process.env['NODE_ENV'] ?? 'development',
+    environment: sentryEnvironment(),
     tracesSampleRate: 0,
     sendDefaultPii: false,
     // `stack-api@<40-hex>` from the deploy workflow's validated candidate
@@ -80,8 +85,8 @@ process.on('uncaughtException', (err) => {
     return;
   }
   console.error('Uncaught exception', safeErrorSummary(err));
-  // Re-raise: Node's default behavior + the platform's restart handles real bugs.
-  process.exit(1);
+  // Re-raise: Node's default behavior + the platform's restart handles real bugs. What Sentry has queued goes first (bounded).
+  void flushSentry(2_000).finally(() => process.exit(1));
 });
 
 process.on('unhandledRejection', (reason) => {
@@ -160,9 +165,8 @@ import {
   registerAuthorityReceiverRoutes,
   registerAuthorityRoutes,
 } from './routes/authority.js';
-import { startControlEventsRunner } from './config/control-events-runner.js';
-import { startSsoDomainRunner } from './config/sso-domain-runner.js';
-import { startDecisionEndsRunner } from './config/decision-ends-runner.js';
+import { startEngineRunners } from './config/runners.js';
+import { RunnerLeader } from './lib/runner-leader.js';
 import { memoiseHealth, type HealthAnswer } from './lib/health-probe.js';
 import { startArchiveStoreProbe } from './config/archive-store-probe.js';
 import { requireFeatureHook } from './config/licence-service.js';
@@ -266,7 +270,7 @@ export async function startApi<H extends object = object>(ext: ApiExtension<H> |
   // HMAC over the request bytes (payment and identity providers) verify the exact bytes they
   // sent, so stringify(parsed) won't round-trip. Keep rawBody on the request
   // for handlers that need it.
-  app.addContentTypeParser('application/json', { parseAs: 'string' }, jsonBodyParser);
+  app.addContentTypeParser('application/json', { parseAs: 'buffer' }, jsonBodyParser);
 
 
   // OAuth token + device endpoints — RATE-LIMIT EXCLUDED.
@@ -563,17 +567,19 @@ async function listenAndRun<H extends object = object>(
 
   const noop = (): void => {};
 
-  // The deployment's own background work, when it adds any.
-  const stopHostedRunners = ext ? ext.runners(services) : async () => {};
-  // The control socket's record: each customer's events, delivered signed and in order.
   // Each runner reports how its passes end through the deployment's seam; an install with no deployment records nothing.
   const observeJob = ext?.observeJob ? (report: JobReport): void => ext.observeJob!(services, report) : undefined;
-  const stopControlEvents = startControlEventsRunner(services, observeJob);
-  // The verified e-mail domains of single sign-on: their DNS records looked up again, lapsed ones released.
-  const stopSsoDomains = startSsoDomainRunner(services, observeJob);
-  // Pending items whose time ran out (approvals, held actions' reviews, authority requests, unresolved proxied writes)
-  // end, and the agent that waited on each is told.
-  const stopDecisionEnds = startDecisionEndsRunner(services, observeJob);
+  // One machine at a time runs each runner that works on shared rows (one lease for each); the others only keep the lease loop (lib/runner-leader.ts).
+  // A gated pass that hangs makes its machine hand that runner's lease over (the others are untouched), and says so as that runner's job going down (the name of a
+  // tracked pass is the id of its job).
+  const leader = new RunnerLeader(services.redis, {
+    onStuck: (job) => reportJob(observeJob, { job, state: 'down', code: 'pass_stuck' }),
+  });
+  leader.start();
+  // The deployment's own background work, when it adds any.
+  const stopHostedRunners = ext ? ext.runners(services, leader) : async () => {};
+  // The control socket's events, single sign-on's domains and the pending items whose time ran out.
+  const stopEngineRunners = startEngineRunners(services, observeJob, leader);
   // HeadBucket on the audit object store at boot and every ten minutes, for the admin health view.
   const stopArchiveStoreProbe = startArchiveStoreProbe(
     services,
@@ -591,9 +597,10 @@ async function listenAndRun<H extends object = object>(
   // Graceful shutdown
   const shutdown = async () => {
     console.log('Shutting down...');
-    stopControlEvents();
-    stopSsoDomains();
-    stopDecisionEnds();
+    // Hand the runner leases over first, before anything that waits: a drain that is cut short must not leave the runners only
+    // this machine held without a machine to run them until the lease expires.
+    await leader.stop();
+    await stopEngineRunners();
     stopArchiveStoreProbe();
     stopLicenceCheck();
     stopNetworkRules();
@@ -606,6 +613,7 @@ async function listenAndRun<H extends object = object>(
     const undrained = await services.detector.drainBackground(5_000);
     if (undrained > 0) console.error('[detector] deferred layer three verdicts not recorded before shutdown:', undrained);
     services.redis.disconnect();
+    await flushSentry(2_000);
     process.exit(0);
   };
 

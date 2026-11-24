@@ -3,6 +3,7 @@ import {
   RegisterAgentInput,
   AgentSetupInput,
   UpdateAgentInput,
+  UPDATE_AGENT_FIELDS,
   AgentEnrollInput,
   AGENT_ENROLLMENT_CHALLENGE_TTL_SECONDS,
   ENROLLMENT_TICKET_TTL_SECONDS,
@@ -11,10 +12,17 @@ import {
   operators,
   generateId,
   ConflictError,
+  AgentNotActiveError,
   ForbiddenError,
   ServiceUnavailableError,
   StackError,
+  InvalidRequestError,
+  AGENT_LIST_MAX_LIMIT,
+  AgentCursorError,
+  asksForAgentPage,
+  pageAgentList,
 } from '@stack/shared';
+import { z } from 'zod';
 import { createPublicKey, verify as cryptoVerify } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import type { Services } from '../config/services.js';
@@ -28,9 +36,11 @@ import {
 import { requireOperatorAdmin, denyAgentContexts } from '../middleware/require-platform.js';
 import { enforceGovernanceStepUp } from '../middleware/governance-stepup.js';
 import { auditCtx } from '../middleware/audit.js';
+import { assertCallerAgentOwns } from '../middleware/agent-scope.js';
 import { requireRole } from '../middleware/require-role.js';
 import { buildSetupPreview, setupSummary } from '../lib/setup-preview.js';
 import type { OperatorTier } from '@stack/shared';
+import { announceAccessRevoked } from '@stack/vault';
 
 /**
  * #10 — which key_modes may upload a customer public key via
@@ -240,12 +250,36 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
     },
   );
 
+  // An agent sees itself and its teammates by name and id, nothing else of the account's agent records (decision 1).
+  // With no query this answers the full list as ever (the SDK, the CLI and the Console read it). `limit`, `after` or `view` ask
+  // for a page of summaries (or full records) with a cursor, for a reader that cannot afford 120 whole records (the MCP tool).
+  const AgentListQueryInput = z.object({
+    limit: z.coerce.number().int().min(1).max(AGENT_LIST_MAX_LIMIT).optional(),
+    after: z.string().min(1).max(512).optional(),
+    view: z.enum(['summary', 'full']).optional(),
+    // `next_cursor` is read back as `after`; any other name (`cursor`) is refused, not ignored, so a client that pages with it cannot loop on page one.
+  }).strict();
   app.get('/v1/agents', { preHandler: auth }, async (request) => {
-    return services.agent.list(request.operatorId);
+    const query = AgentListQueryInput.parse(request.query);
+    const all = await services.agent.list(request.operatorId);
+    const visible = !request.agentId
+      ? all
+      : all
+        .filter((agent) => agent.id === request.agentId || agent.status !== 'revoked')
+        .map((agent) => agent.id === request.agentId ? agent : { id: agent.id, name: agent.name });
+    if (!asksForAgentPage(query)) return visible;
+    try {
+      return pageAgentList(visible as Array<{ id: string; name: string } & Record<string, unknown>>, query);
+    } catch (error) {
+      if (error instanceof AgentCursorError) throw new InvalidRequestError(error.message);
+      throw error;
+    }
   });
 
   app.get<{ Params: { id: string } }>('/v1/agents/:id', { preHandler: auth }, async (request) => {
-    return services.agent.getById(request.params.id, request.operatorId);
+    const agent = await services.agent.getById(request.params.id, request.operatorId);
+    if (request.agentId && request.agentId !== agent.id) return { id: agent.id, name: agent.name };
+    return agent;
   });
 
   // Lifetime counts for the agent overview's SETUP card. Returns
@@ -254,6 +288,7 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
   // this route additionally checks ownership via getById to fail
   // fast on cross-tenant id probing with a 404.
   app.get<{ Params: { id: string } }>('/v1/agents/:id/stats', { preHandler: auth }, async (request) => {
+    assertCallerAgentOwns(request, request.params.id);
     await services.agent.getById(request.params.id, request.operatorId);
     return services.audit.getAgentStats(request.params.id, request.operatorId);
   });
@@ -264,8 +299,16 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
     async (request, reply) => {
       const input = UpdateAgentInput.parse(request.body);
       if (Object.keys(input).length === 0) {
-        return reply.status(400).send({ error: { message: 'No fields to update' } });
+        return reply.status(400).send({
+          error: {
+            message: `No fields to update. Send at least one of: ${UPDATE_AGENT_FIELDS.join(', ')}.`,
+            details: { fields: UPDATE_AGENT_FIELDS },
+          },
+        });
       }
+      // Renaming or re-describing an agent changes no authority, so it asks no approval; it is the owner's or an
+      // admin member's to do.
+      if (input.name !== undefined || input.description !== undefined) requireRole(request, 'admin');
       if (input.status && !['active', 'suspended'].includes(input.status)) {
         return reply.status(400).send({ error: { message: 'status must be "active" or "suspended"' } });
       }
@@ -276,6 +319,8 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
       // member's token adding one) may not change them here, as on the additive route.
       if (input.allowed_skills !== undefined || input.skill_access_mode !== undefined) requireRole(request, 'standard');
       const target = await services.agent.getById(request.params.id, request.operatorId);
+      // A retired agent is refused in words before anyone is asked to approve a change to it.
+      if (target.status === 'revoked') throw new AgentNotActiveError(target.id, target.status);
       if (agentAuthorityWidens(target as unknown as AgentAuthorityState, input)) {
         await enforceGovernanceStepUp(services, request, {
           action: 'agent_authority_expand',
@@ -286,6 +331,11 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
       }
       const start = Date.now();
       const updated = await services.agent.update(request.params.id, request.operatorId, input);
+      // A suspended agent's own bearer is refused from here on: announce after the change, so a service that remembers a
+      // positive answer for a few seconds drops it.
+      if (input.status === 'suspended') {
+        await announceAccessRevoked(services.redis, { operatorId: request.operatorId, kind: 'agent' });
+      }
 
       await services.audit.write({
         ctx: auditCtx(request, { agent_id: request.params.id }),
@@ -305,6 +355,9 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
     '/v1/agents/:id/unblock',
     { preHandler: [auth, denyAgentContexts] },
     async (request) => {
+      // An unblock always asks, blocked or not: the route is the governance step-up the REST conformance suite exercises, and
+      // whether an agent is blocked is not this route's to reveal before the approval. The MCP tool answers a not-blocked
+      // agent without calling it (`stack_unblock_agent`).
       await services.agent.getById(request.params.id, request.operatorId);
       await enforceGovernanceStepUp(services, request, {
         action: 'agent_unblock',
@@ -344,6 +397,7 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
         await requireOperatorAdmin(request, reply);
         const closed = await services.agentAccounts.close({ operatorId: request.operatorId, accountId: account.id });
         if (closed.transitioned) {
+          await announceAccessRevoked(services.redis, { operatorId: request.operatorId, kind: 'agent' });
           await services.audit.write({
             ctx: auditCtx(request, { agent_id: request.params.id }),
             layer: 'vault',

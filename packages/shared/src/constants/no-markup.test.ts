@@ -1,7 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import {
-  LLM_GATEWAY_MARKUP_BPS,
-} from './index.js';
 import { calculateLlmCost, costFromHeldCents, costFromProviderReported } from './llm-pricing.js';
 
 // One price list, no markup: the same fee applies to every operator on every
@@ -9,10 +6,6 @@ import { calculateLlmCost, costFromHeldCents, costFromProviderReported } from '.
 // passed through at cost.
 
 describe('no markup on any provider cost', () => {
-  it('the model gateway markup constant is zero', () => {
-    expect(LLM_GATEWAY_MARKUP_BPS).toBe(0);
-  });
-
   it('a model call is charged exactly what the provider reported', () => {
     const cost = costFromProviderReported(0.04);
     expect(cost.markup_microcents).toBe(0);

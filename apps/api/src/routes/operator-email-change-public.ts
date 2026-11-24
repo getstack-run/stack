@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { ids } from '@stack/shared';
 import type { Services } from '../config/services.js';
+import { announceAccessRevoked } from '@stack/vault';
 
 /**
  * Public half of the email transfer. Mounted OUTSIDE the authenticated scope:
@@ -21,6 +22,9 @@ export function registerOperatorEmailChangePublicRoutes(app: FastifyInstance, se
       startedAtMs: start,
     });
 
+    // The owner's OAuth grants ended and their sessions were rotated in the confirmation: services that remember a bearer drop it.
+    await announceAccessRevoked(services.redis, { operatorId: result.operatorId, kind: 'oauth_token' });
+    await announceAccessRevoked(services.redis, { operatorId: result.operatorId, kind: 'session' });
     return { email: result.email };
   });
 

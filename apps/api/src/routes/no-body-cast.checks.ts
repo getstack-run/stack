@@ -46,7 +46,7 @@ export function findRequestInputCasts(fileName: string, source: string): number[
   return lines;
 }
 
-export function routeSources(dir: string): string[] {
+function routeSources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return routeSources(path);

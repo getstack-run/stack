@@ -14,7 +14,7 @@ import { DETECTION_RULES_AUDIENCE, DETECTION_RULES_TYP, PASSPORT_ISSUER } from '
 /** Where STACK's public keys come from: its `jwks.json` URL, or the keys themselves (a test, an air-gapped check). */
 export type StatementKeySource = { jwksUrl: string } | { jwks: { keys: JWK[] } };
 
-export interface RulePack {
+interface RulePack {
   id: string;
   direction: 'input' | 'output';
   rules: Array<{ id: string; severity: string; pattern: string; flags: string }>;

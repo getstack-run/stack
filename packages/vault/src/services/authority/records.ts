@@ -10,7 +10,7 @@ export type AuthorityProofStatus =
   | 'replaced'
   | 'erased';
 
-export type AuthorityBindingStatus =
+type AuthorityBindingStatus =
   | 'draft'
   | 'pending_approval'
   | 'active'
@@ -164,7 +164,7 @@ export interface AuthorityBindingRecord {
   tombstone_claim_id: string | null;
 }
 
-export type AuthorityErasureTargetKind =
+type AuthorityErasureTargetKind =
   | 'principal'
   | 'binding'
   | 'proof'

@@ -1,7 +1,7 @@
 # STACK Record Format
 
 **Specification:** STACK Record Format
-**Version:** 1.0.0
+**Version:** 2.0.0
 **Status:** Stable
 **Licence:** Apache-2.0
 
@@ -32,7 +32,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RF
 This document defines:
 
 - the claim envelope and the COSE_Sign1 profile that signs it (Section 4);
-- the audit entry hash, versions 1 and 2, and the chain it forms (Section 5);
+- the audit entry hash, versions 1, 2 and 3, and the chain it forms (Section 5);
 - the Merkle rule that commits an evidence pack to its set of claims (Section 6);
 - the evidence pack manifest and pack claim (Section 7);
 - the verification procedure and its result (Section 8);
@@ -278,13 +278,13 @@ Only the pack claim carries co-signatures in a manifest. Inner claim entries hav
 
 `claim_type` is a lowercase identifier. A payload's JSON Schema is selected by `claim_type` and `claim_version`. The claim types defined by this version are listed, with their schema files, in Section 11. A claim type name that is reserved but has no schema MUST NOT be produced.
 
-**Additive-only rule.** For every wire version defined here (`envelope_version` 1, `claim_version` 1 of each claim type, `pack_version` 1, audit hash versions 1 and 2), for at least 24 months from the first release of that version:
+**Additive-only rule.** For every wire version defined here (`envelope_version` 1, `claim_version` 1 of each claim type, `pack_version` 1, audit hash versions 1, 2 and 3), for at least 24 months from the first release of that version:
 
 - only optional members may be added;
 - no member may be removed, renamed, retyped or given a different meaning;
 - no required member may be added.
 
-A breaking change after that period requires a new version number, a published migration window and the re-signing of affected historical claims. Verifiers MUST ignore members they do not recognise (subject to the hashing rules, which cover whole values). Because the signed bytes are immutable, a claim signed under a version stays verifiable under that version indefinitely; the definitions of audit hash versions 1 and 2 are frozen permanently.
+A breaking change after that period requires a new version number, a published migration window and the re-signing of affected historical claims. Verifiers MUST ignore members they do not recognise (subject to the hashing rules, which cover whole values). Because the signed bytes are immutable, a claim signed under a version stays verifiable under that version indefinitely; the definitions of audit hash versions 1, 2 and 3 are frozen permanently.
 
 New kinds of evidence are introduced as new claim types, never as changes to the pack format (Section 13).
 
@@ -315,7 +315,8 @@ The audit log records each action taken through the runtime. Each operator has i
 | `request_bytes`, `response_bytes` | integer or null | Body sizes. |
 | `request_entropy`, `response_entropy` | number or null | Shannon entropy, bits per byte, a double. |
 | `actor_grant_id`, `actor_partner_operator_id` | string or null | Set when a partner acted for the operator under a grant. |
-| `hash_version` | integer | `1` or `2`. Absent in legacy rows, which are version 1. |
+| `actor_kind`, `actor_id` | string or null | Who acted: `owner`, `member`, `agent` or `system`, and that principal's id. Absent or null in rows written before it was recorded. Part of the entry hash from version 3 (5.2), so changing it breaks the chain; versions 1 and 2 do not bind it. |
+| `hash_version` | integer | `1`, `2` or `3`. Absent in legacy rows, which are version 1. |
 | `claim_binding_status` | string | One of `legacy_unbound`, `not_applicable`, `no_active_claims`, `bound`. Absent in legacy rows, which are `legacy_unbound`. |
 
 The format in which entries are exchanged is outside this version. What is defined is how `entry_hash` is computed from the fields, so that any export of the fields above can be checked.
@@ -372,11 +373,18 @@ Version 1 does not bind `trace_id`, `span_id`, `parent_span_id`, `passport_jti`,
 24. `actor_grant_id`
 25. `actor_partner_operator_id`
 
-An entry whose `hash_version` is absent is version 1. A verifier that meets any other `hash_version` value MUST treat the entry as a hash mismatch. Every entry written under this specification is version 2, and a version 2 entry MUST carry `trace_id`, `span_id`, `passport_jti` and `claim_binding_status`.
+**Version 3.** Members, in this order. All 27 are always present: members 1 to 25 are those of version 2 with `hash_version` the integer `3`, followed by
+
+26. `actor_kind`
+27. `actor_id`
+
+A missing `actor_kind` or `actor_id` is written as `null`. Version 3 binds who acted, so an entry cannot be re-attributed to another principal without changing its hash and every later hash on the chain.
+
+An entry whose `hash_version` is absent is version 1. A verifier that meets any other `hash_version` value than 1, 2 or 3 MUST treat the entry as a hash mismatch. Every entry written under this version of the specification is version 3, and a version 2 or 3 entry MUST carry `trace_id`, `span_id`, `passport_jti` and `claim_binding_status`.
 
 `request_entropy` and `response_entropy` are the only non-integer numbers in the record. Writers and verifiers MUST serialise them as ECMAScript `Number::toString` does (the shortest decimal string that round-trips the double), and a store MUST keep them at double precision, because a narrower column changes the value being hashed.
 
-**Test vectors.** Both vectors were computed with the reference implementation.
+**Test vectors.** The vectors were computed with the reference implementation.
 
 Version 1, using `prev_entry_hash` equal to the genesis value (5.3):
 
@@ -394,6 +402,14 @@ Version 2 (the entry used in Section 12), whose `passport_claims_at_event` holds
 
 `entry_hash` = `5eb86cc984a6f26a21fb079f9f2013ade24f46f10eed45a515666c24cf253338`
 
+Version 3, the same entry as version 2 with an actor:
+
+```
+{"hash_version":3,"entry_id":"aud_example1","trace_id":"tr_example1","span_id":"sp_example1","parent_span_id":null,"timestamp":1792487100000,"operator_id":"op_example","agent_id":"agt_example","passport_jti":"ppt_example","layer":"vault","action":"passport.issue","outcome":"success","duration_ms":12,"payload_hash":null,"error_code":null,"error_message":null,"prev_entry_hash":"0000000000000000000000000000000000000000000000000000000000000000","claim_binding_status":"bound","passport_claims_at_event":["ff8830c039e250b817fb49c9519538833f26be1ce937f30e82b7d332d8a0b860"],"request_bytes":null,"response_bytes":null,"request_entropy":null,"response_entropy":null,"actor_grant_id":null,"actor_partner_operator_id":null,"actor_kind":"agent","actor_id":"agt_example"}
+```
+
+`entry_hash` = `a6847d4925ab7df9952bb5f7b8f51f08d4e8bf39bcae94bbb3644f0fbebcdb32`
+
 ### 5.3 Genesis and linkage
 
 The **genesis value** is 64 zero characters: `0000000000000000000000000000000000000000000000000000000000000000`. The first entry of an operator's chain has `prev_entry_hash` equal to the genesis value. Every later entry has `prev_entry_hash` equal to the `entry_hash` of the entry before it in the same operator's chain. Entries therefore form a single linked list per operator.
@@ -402,7 +418,7 @@ Chain order is `timestamp` ascending, ties broken by `entry_id` ascending. Becau
 
 ### 5.4 Binding claims into the chain
 
-When an entry is written, `passport_claims_at_event` records the `claim_hash` of each claim active on the Passport at that moment. In version 2 the array, and the `claim_binding_status` that says whether the array is complete (`bound`), empty because there were none (`no_active_claims`), not applicable (`not_applicable`) or not recorded (`legacy_unbound`), are part of the hash. Changing the set of claims bound to an entry therefore changes that entry's hash and every later hash on the chain. A `claim_hash` found in an entry shows the claim existed, with exactly those signed bytes, when the entry was written.
+When an entry is written, `passport_claims_at_event` records the `claim_hash` of each claim active on the Passport at that moment. In versions 2 and 3 the array, and the `claim_binding_status` that says whether the array is complete (`bound`), empty because there were none (`no_active_claims`), not applicable (`not_applicable`) or not recorded (`legacy_unbound`), are part of the hash. Changing the set of claims bound to an entry therefore changes that entry's hash and every later hash on the chain. A `claim_hash` found in an entry shows the claim existed, with exactly those signed bytes, when the entry was written.
 
 ### 5.5 Chain head and signed head
 

@@ -1,6 +1,7 @@
 // identity subcommands.
 
-import { stdout, stderr, exit } from 'node:process';
+import { stdout, stderr } from 'node:process';
+import { exit } from './exit.js';
 import { api, takeFlag } from './api.js';
 import { invokeHint } from './auth.js';
 import { governedApi } from './governance.js';

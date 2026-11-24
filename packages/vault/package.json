@@ -14,7 +14,7 @@
     "build": "node --max-old-space-size=4096 ./node_modules/typescript/bin/tsc && node ../../tooling/build-stamp.mjs",
     "dev": "tsc --watch",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "node --max-old-space-size=4096 ./node_modules/typescript/bin/tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-native/bin/tsc --noEmit",
     "test": "vitest run",
     "clean": "rm -rf dist .turbo"
   },

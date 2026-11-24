@@ -5,13 +5,14 @@
  * parse exception.
  */
 
+import { MCP_SURFACE_HEADER } from '@stack/shared';
 import { FETCH_WAIT_CEILING_MS, longRequest } from './long-request.js';
 import { currentCallScope } from './tool-deadlines.js';
 
 const nativeFetch = globalThis.fetch;
 
 /** How the response body decoded: valid JSON, no body at all, or something else. */
-export type ApiBodyFormat = 'json' | 'empty' | 'text';
+type ApiBodyFormat = 'json' | 'empty' | 'text';
 
 export interface ApiResponse {
   status: number;
@@ -29,7 +30,7 @@ export interface ApiResponse {
 }
 
 /** The wait, in seconds, a 503 names when neither the header nor the body gives one. */
-export const UNAVAILABLE_RETRY_DEFAULT_SECONDS = 5;
+const UNAVAILABLE_RETRY_DEFAULT_SECONDS = 5;
 const UNAVAILABLE_RETRY_MIN_SECONDS = 1;
 const UNAVAILABLE_RETRY_MAX_SECONDS = 300;
 
@@ -116,18 +117,74 @@ const RETRIABLE_503_CODES: ReadonlySet<string> = new Set([
  * temporary-outage text, otherwise the API's own error message when the body
  * carries one, otherwise the status code.
  */
-export function apiErrorMessage(response: ApiResponse): string {
+export function apiErrorMessage(response: ApiResponse, call?: string): string {
   if (response.status === 503) {
     const code = errorBodyOf(response)?.code;
     if (code === undefined || RETRIABLE_503_CODES.has(code)) {
       return temporarilyUnavailableMessage(retryAfterSeconds(response.retryAfter, response.body));
     }
   }
-  return errorBodyOf(response)?.message ?? `API error: ${response.status}`;
+  const error = errorBodyOf(response);
+  // A message that is empty or only blank says nothing: `??` would keep it and the model would read an empty error.
+  if (typeof error?.message === 'string' && error.message.trim() !== '') {
+    return response.status === 404 && call !== undefined ? namingWhatWasNotFound(error.message, call) : error.message;
+  }
+  const flat = flatOAuthErrorMessage(response);
+  if (flat !== undefined) return flat;
+  // A refusal that says nothing at least names what was refused, so the model can tell the person.
+  if (response.status === 403 && call !== undefined) return `API error: 403. STACK refused ${call} and gave no reason: the signed-in account or its permissions do not allow it.`;
+  return error?.code ? `API error: ${response.status} ${error.code}` : `API error: ${response.status}`;
+}
+
+/** The id of a thing STACK makes: a short prefix, an underscore and the identifier (agt_..., acct_..., drv_...). */
+const PREFIXED_ID = /^[a-z]{2,8}_[A-Za-z0-9_-]{6,}$/;
+
+/**
+ * A not-found answer names what was not found. When the API's message does not carry the id the call asked for (it says
+ * "Approval not found"), the ids in the call's path are added, so the caller can tell which one it got wrong.
+ */
+function namingWhatWasNotFound(message: string, call: string): string {
+  const path = call.split(' ')[1]?.split('?')[0] ?? '';
+  const ids = path.split('/').map((segment) => {
+    try { return decodeURIComponent(segment); } catch { return segment; }
+  }).filter((segment) => PREFIXED_ID.test(segment));
+  const missing = ids.filter((id) => !message.includes(id));
+  if (missing.length === 0 || ids.length === 0) return message;
+  return `${message.replace(/[.\s]+$/, '')} (id sent: ${missing.join(', ')}).`;
+}
+
+/**
+ * The words of an answer in the flat OAuth shape (`{ error, error_description, scope }`), which the scope ceiling answers
+ * with and which carries no envelope message: without this a refusal for a missing scope read as a bare `API error: 403`.
+ */
+function flatOAuthErrorMessage(response: ApiResponse): string | undefined {
+  if (response.format !== 'json' || response.body === null || typeof response.body !== 'object') return undefined;
+  const { error, error_description: description, scope } = response.body as { error?: unknown; error_description?: unknown; scope?: unknown };
+  if (typeof description !== 'string' || description === '') return typeof error === 'string' && error !== '' ? `${error} (HTTP ${response.status})` : undefined;
+  const missing = typeof scope === 'string' && scope !== '' ? ` Sign in again and grant the ${scope} scope, or use a credential that has it.` : '';
+  return `${description}${missing}`;
+}
+
+/**
+ * What the model does next for a governance answer. The API's own message names an HTTP header, which a tool call has no way
+ * to send: through a tool the approval goes in the call's governance_approval_id argument.
+ */
+function approvalNextStep(code: string, approvalId: string | undefined, askedInChat = false): string {
+  const id = approvalId ?? 'the approval id';
+  switch (code) {
+    case 'GOVERNANCE_APPROVAL_REQUIRED':
+      return `${askedInChat ? 'It was not approved in the chat, so nothing was applied; the approval is still open. ' : ''}A person has to approve this change. Give them approval_url to open and approve it. When they say they have, call this same tool again with the same arguments and governance_approval_id set to ${id}. Do not retry before then.${askedInChat ? ' The person can also reject it on that page.' : ''}`;
+    case 'GOVERNANCE_APPROVAL_PENDING':
+      return `The person has not decided ${id} yet. Ask them to open the approval link and decide, then call this tool again with the same arguments and governance_approval_id ${id}.`;
+    case 'GOVERNANCE_APPROVAL_REJECTED':
+      return 'The person declined this change. Do not retry it unless they ask you to; calling again without governance_approval_id asks for a new approval.';
+    default:
+      return `The approval ${id} ran out. Call this tool again without governance_approval_id to ask for a new approval, and give the person its link.`;
+  }
 }
 
 /** Throws the Error a handler surfaces for a response that is not 2xx. */
-export function throwApiError(response: ApiResponse): never {
+export function throwApiError(response: ApiResponse, call?: string, askedInChat = false): never {
   const err = errorBodyOf(response);
   if (err?.code === 'GOVERNANCE_APPROVAL_REQUIRED') {
     throw new Error(JSON.stringify({
@@ -135,6 +192,7 @@ export function throwApiError(response: ApiResponse): never {
       message: err.message,
       approval_id: err.details?.approval_id,
       approval_url: err.details?.approval_url,
+      next_step: approvalNextStep(err.code, err.details?.approval_id, askedInChat),
     }));
   }
   // An approval a retry named that cannot be used: pending (wait for the person), rejected or expired (ask again).
@@ -143,6 +201,7 @@ export function throwApiError(response: ApiResponse): never {
       code: err.code,
       message: err.message,
       approval_id: err.details?.approval_id,
+      next_step: approvalNextStep(err.code, err.details?.approval_id),
     }));
   }
   // A service with several connections and a call that named none: the names the caller may pass as `connection`.
@@ -153,7 +212,12 @@ export function throwApiError(response: ApiResponse): never {
       connections: Array.isArray(err.details?.['connections']) ? err.details['connections'] : [],
     }));
   }
-  throw new Error(apiErrorMessage(response));
+  throw new Error(apiErrorMessage(response, call));
+}
+
+/** What a refused call was, for a refusal that gives no reason: the method and the path without its query. */
+function callLabel(method: string, path: string): string {
+  return `${method} ${path.split('?')[0]}`;
 }
 
 /**
@@ -189,8 +253,9 @@ async function readResponse(res: Response): Promise<ApiResponse> {
  * Asks the person, in the chat, to decide a pending approval. It receives a
  * client without this hook, so a confirmation never asks for a confirmation.
  * 'approved' means the person approved this exact change and the call is
- * retried with the approval; 'rejected' stops the call; 'unavailable' returns
- * the approval link to the caller. The approval itself is never decided here
+ * retried with the approval; 'rejected' (the person's own Reject) stops the call;
+ * 'unanswered' (the prompt got no yes and no Reject) and 'unavailable' return the
+ * approval link to the caller, 'unanswered' saying it was not approved in the chat. The approval itself is never decided here
  * by the model: only the person's answer, relayed with the MCP server's
  * attestation, can approve.
  */
@@ -198,7 +263,7 @@ export type ConfirmApproval = (
   approvalId: string,
   approvalUrl: string | undefined,
   api: ApiFn,
-) => Promise<'approved' | 'rejected' | 'unavailable'>;
+) => Promise<'approved' | 'rejected' | 'unanswered' | 'unavailable'>;
 
 /**
  * The value of the `x-stack-forwarded-client` header for the call being made now, or undefined to send none. It is asked
@@ -212,7 +277,7 @@ export const FORWARDED_CLIENT_HEADER = 'x-stack-forwarded-client';
 export function createApiClient(
   apiBaseUrl: string,
   apiKey: string,
-  hooks: { confirmApproval?: ConfirmApproval; forwardedClient?: ForwardedClientHeader } = {},
+  hooks: { confirmApproval?: ConfirmApproval; forwardedClient?: ForwardedClientHeader; surface?: string } = {},
 ): { api: ApiFn; apiRaw: ApiRawFn } {
   const apiRaw: ApiRawFn = async (method, path, body, extraHeaders) => {
     // Inside a tool call the request stops when the call's deadline passes, and one that may run past what `fetch` waits
@@ -225,6 +290,9 @@ export function createApiClient(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
       ...(forwardedClient ? { [FORWARDED_CLIENT_HEADER]: forwardedClient } : {}),
+      // Which surface the session is on, so the API can hold a money action for a person on the directory's. It is set
+      // before the tool's own headers and a tool never sets it, and the API only ever reads it to ask for more.
+      ...(hooks.surface ? { [MCP_SURFACE_HEADER]: hooks.surface } : {}),
       ...extraHeaders,
     };
     const payload = body ? JSON.stringify(body) : undefined;
@@ -238,7 +306,7 @@ export function createApiClient(
   // The client confirmations use: no confirmation hook.
   const apiPlain: ApiFn = async (method, path, body, extraHeaders) => {
     const response = await apiRaw(method, path, body, extraHeaders);
-    if (!response.ok) throwApiError(response);
+    if (!response.ok) throwApiError(response, callLabel(method, path));
     return apiSuccessValue(response);
   };
 
@@ -247,20 +315,22 @@ export function createApiClient(
     if (!response.ok) {
       const err = errorBodyOf(response);
       const approvalId = err?.details?.approval_id;
+      let askedInChat = false;
       if (hooks.confirmApproval && err?.code === 'GOVERNANCE_APPROVAL_REQUIRED' && approvalId) {
         const outcome = await hooks.confirmApproval(approvalId, err.details?.approval_url, apiPlain);
         if (outcome === 'approved') {
           // The person approved this exact payload. Apply it with the
           // approval, and never ask a second time.
           const retried = await apiRaw(method, path, body, { ...extraHeaders, 'X-Governance-Approval': approvalId });
-          if (!retried.ok) throwApiError(retried);
+          if (!retried.ok) throwApiError(retried, callLabel(method, path));
           return apiSuccessValue(retried);
         }
+        askedInChat = outcome === 'unanswered';
         if (outcome === 'rejected') {
           throw new Error('The change was rejected in the chat, so STACK did not apply it.');
         }
       }
-      throwApiError(response);
+      throwApiError(response, callLabel(method, path), askedInChat);
     }
     return apiSuccessValue(response);
   };

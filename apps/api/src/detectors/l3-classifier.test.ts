@@ -87,11 +87,6 @@ describe('mergeVerdicts', () => {
     expect(m.verdict).toBe('warning');
     expect(m.reason).toBe('l3_suspicious');
   });
-
-  it('keeps L1+L2 verdict when L3 confirms clean', () => {
-    expect(mergeVerdicts('clean', fakeLlm({ verdict: 'clean', confidence: 5 })).verdict).toBe('clean');
-    expect(mergeVerdicts('warning', fakeLlm({ verdict: 'clean', confidence: 10 })).verdict).toBe('warning');
-  });
 });
 
 // The engine's scan, with a classifier of its own

@@ -33,10 +33,10 @@
 import { publicFetch } from '@stack/shared';
 import { isAllowedRedirectUri } from '../routes/oauth-helpers.js';
 
-export const CIMD_MAX_DOCUMENT_BYTES = 5 * 1024;
-export const CIMD_FETCH_TIMEOUT_MS = 5_000;
-export const CIMD_CACHE_TTL_MS = 5 * 60 * 1000;
-export const CIMD_CACHE_MAX_ENTRIES = 500;
+const CIMD_MAX_DOCUMENT_BYTES = 5 * 1024;
+const CIMD_FETCH_TIMEOUT_MS = 5_000;
+const CIMD_CACHE_TTL_MS = 5 * 60 * 1000;
+const CIMD_CACHE_MAX_ENTRIES = 500;
 const MAX_CLIENT_ID_LENGTH = 1024;
 const MAX_REDIRECT_URIS = 20;
 const ALLOWED_GRANT_TYPES = new Set(['authorization_code', 'refresh_token']);

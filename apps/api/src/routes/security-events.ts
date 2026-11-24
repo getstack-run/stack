@@ -3,7 +3,7 @@ import { auditCtx } from '../middleware/audit.js';
 import { denyAgentContexts } from '../middleware/require-platform.js';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
-import { NotFoundError, ForbiddenError } from '@stack/shared';
+import { NotFoundError, ForbiddenError, InvalidRequestError, summarizeSecurityEventsAnswer } from '@stack/shared';
 
 export function registerSecurityEventRoutes(app: FastifyInstance, services: Services) {
   const auth = createAuthMiddleware(services);
@@ -22,6 +22,7 @@ export function registerSecurityEventRoutes(app: FastifyInstance, services: Serv
       page?: string;
       limit?: string;
       include_synthetic?: string;
+      view?: string;
     };
   }>(
     '/v1/security-events',
@@ -29,8 +30,13 @@ export function registerSecurityEventRoutes(app: FastifyInstance, services: Serv
     async (request) => {
       // Only an operator principal; member sessions and member OAuth are denied.
       if (request.memberId) {
-        throw new ForbiddenError('Security events require operator access');
+        throw new ForbiddenError('Security events can be read by the account owner only: this sign-in is a team member\'s. Ask the account owner.');
       }
+
+      // `view=summary` answers each event as a summary (id, agent, signal, severity, a short message, when); no view, or `full`,
+      // answers every field as ever.
+      const view = request.query.view;
+      if (view !== undefined && view !== 'summary' && view !== 'full') throw new InvalidRequestError('view must be summary or full');
 
       const page = Math.max(1, parseInt(request.query.page ?? '1', 10));
       // Cap 500, raised from 100: the console folds identical events into
@@ -42,6 +48,10 @@ export function registerSecurityEventRoutes(app: FastifyInstance, services: Serv
       const includeSynthetic =
         request.query.include_synthetic === 'true' || request.query.include_synthetic === '1';
       const excludeSynthetic = !includeSynthetic;
+
+      // An agent id that is not one of this account's agents is refused by name; answering an empty list beside the whole
+      // account's count would read as "this agent has events, and 381 are open".
+      if (request.query.agent_id) await services.agent.getById(request.query.agent_id, request.operatorId);
 
       const events = await services.securityEvent.getUnresolved(request.operatorId, {
         agentId: request.query.agent_id,
@@ -55,12 +65,13 @@ export function registerSecurityEventRoutes(app: FastifyInstance, services: Serv
         { excludeSynthetic },
       );
 
-      return {
+      const answer = {
         events,
         unresolved_count: unresolvedCount,
         page,
         limit,
       };
+      return view === 'summary' ? summarizeSecurityEventsAnswer(answer) : answer;
     },
   );
 

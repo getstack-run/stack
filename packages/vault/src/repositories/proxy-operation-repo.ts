@@ -33,13 +33,11 @@ export {
   type DispatchClaimResult,
   type FencedDispatch,
   type InsertAdmittedResult,
-  type ProxyAccountingProjection,
   type ProxyAccountingReceipt,
   type ProxyOperationInsert,
   type ProxyOperationReplacementAcknowledgement,
   type ProxyOperationRow,
   type ProxyOperationTransaction,
-  type ProxyPostResponseStep,
 } from './proxy-operation/types.js';
 
 /** The arguments of a module function after its leading database handle. */

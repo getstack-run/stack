@@ -44,11 +44,22 @@ export interface SessionEntry {
 export interface SessionToolSet {
   controller: ToolSetController;
   /** The operator the list was made for, once the pieces have been read (a Redis message names an operator). */
-  operatorId: string | undefined;
-  /** When the pieces were last read, in the server's clock; zero when never. */
-  readAt: number;
-  /** Reads which pieces are on again and updates the list (one notice when it changed). Never throws, and one read at a time. */
+  readonly operatorId: string | undefined;
+  /** When the pieces of the session's principal were last read on this process, in the server's clock; zero when never. */
+  readonly readAt: number;
+  /** True once the API refused the session's bearer when it read the pieces: the session cannot read again and is ended. */
+  readonly rejected: boolean;
+  /**
+   * Reads which pieces are on again and updates the list of every session of the principal (one notice each when it
+   * changed). Never throws, and one read at a time for the principal.
+   */
   refresh(): Promise<void>;
+  /** Whether a `tools/list` at this time reads the pieces again first. */
+  listIsStale(now: number): boolean;
+  /** Whether a request body that calls tools reads the pieces again before the call is dispatched. */
+  callNeedsReread(body: unknown, now: number): boolean;
+  /** The session has ended: it no longer receives the principal's readings. */
+  detach(): void;
 }
 
 export interface ValidAuthContext {
@@ -57,15 +68,27 @@ export interface ValidAuthContext {
   isPlatformStaff: boolean;
   /** Exact resource signed into an OAuth MCP token; undefined otherwise. */
   oauthResource?: string;
+  /** The OAuth client id signed into an OAuth MCP token; undefined otherwise. */
+  oauthClientId?: string;
 }
 
-export interface InvalidAuthContext {
+interface InvalidAuthContext {
   status: 'invalid';
 }
 
 /** STACK could not prove the credential valid or invalid; the caller retries after the wait. */
-export interface UnavailableAuthContext {
+interface UnavailableAuthContext {
   status: 'unavailable';
+  /** Whole seconds, 1 through 300, from the API's Retry-After or a default. */
+  retryAfterSeconds: number;
+}
+
+/**
+ * The API's request allowance for this client is used up (a 429): the credential was not looked at, and nothing is wrong
+ * with STACK. The caller is told to slow down for the wait the API named, which is not an outage and not a refused credential.
+ */
+interface RateLimitedAuthContext {
+  status: 'rate_limited';
   /** Whole seconds, 1 through 300, from the API's Retry-After or a default. */
   retryAfterSeconds: number;
 }
@@ -74,7 +97,7 @@ export interface UnavailableAuthContext {
  * The credential is good but its account has no platform subscription: the API answered 402
  * `PLATFORM_SUBSCRIPTION_REQUIRED`, and the session is refused with that same answer.
  */
-export interface SubscriptionRequiredAuthContext {
+interface SubscriptionRequiredAuthContext {
   status: 'subscription_required';
   /** The API's own error body, passed on as it is (the message and `details.subscribe` say how to start one). */
   body: unknown;
@@ -84,6 +107,7 @@ export type AuthContext =
   | ValidAuthContext
   | InvalidAuthContext
   | UnavailableAuthContext
+  | RateLimitedAuthContext
   | SubscriptionRequiredAuthContext;
 
 export interface StackMcpHttpServerOptions {
@@ -133,8 +157,14 @@ export interface StackMcpHttpServerOptions {
   noindex?: boolean;
   sseKeepaliveMs?: number;
   /**
+   * List a session of the standard profile by tool group (a small core, then the groups the session switches on), when the
+   * deployment names groups (`McpServeExtension.toolGroups`). Default on; `MCP_TOOL_GROUPS=off` (or `false`, `0`) turns it off, and
+   * every tool the rules list is listed at once, as before. The directory profile never lists by group.
+   */
+  toolGroups?: boolean;
+  /**
    * Where wake-ups for an agent's open sessions arrive (the API publishes them): a Redis URL.
-   * Default REDIS_URL. Unset: the server runs without them, and the API's other channels carry the wake.
+   * Default REDIS_URL. Unset or empty: the server runs without them, and the API's other channels carry the wake.
    */
   redisUrl?: string;
   logger?: Pick<Console, 'error'>;

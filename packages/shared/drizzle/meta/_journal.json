@@ -141,6 +141,34 @@
       "when": 1790421500000,
       "tag": "0019_remove_retired_identity_providers",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1790594300000,
+      "tag": "0020_key_connections_all_scopes",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1790680700000,
+      "tag": "0021_audit_actor",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1790681000000,
+      "tag": "0022_audit_hash_v3",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1790681100000,
+      "tag": "0023_connect_link_replaces_connection",
+      "breakpoints": true
     }
   ]
 }

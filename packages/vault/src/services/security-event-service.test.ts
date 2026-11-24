@@ -102,6 +102,13 @@ describe('SecurityEventService — eval_traffic quiet routing', () => {
     expect(blocks).toEqual([]);
   });
 
+  it('quiet note: recorded with the others and never sent to a notification rule', async () => {
+    const { svc, created, notifications } = makeService();
+    const event = await svc.record({ ...base, quiet: true });
+    expect(event?.id).toBe(created[0]!['id']);
+    expect(notifications).toHaveLength(0);
+  });
+
   it('agent lookup failure fails OPEN: recorded loud (unresolved + notified)', async () => {
     const { svc, created, notifications } = makeService({ evalTraffic: true, agentLookupFails: true });
     await svc.record(base);

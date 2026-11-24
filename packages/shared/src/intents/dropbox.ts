@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Dropbox API v2 — https://www.dropbox.com/developers/documentation/http/documentation.
 // Metadata/mutation RPCs live at api.dropboxapi.com/2/{namespace}/{verb};
@@ -11,8 +12,6 @@ const pathList = z.union([
   z.string().min(1).max(1024),
   z.array(z.string().min(1).max(1024)).min(1),
 ]);
-type PathList = z.infer<typeof pathList>;
-const toList = (v: PathList): string[] => (Array.isArray(v) ? v : [v]);
 
 export const dropboxIntents = [
   defineIntent({

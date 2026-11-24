@@ -1,6 +1,7 @@
-import { ForbiddenError, evidenceAction, evidenceIntentClaim, evidenceUrl, safeErrorSummary, type IntentClaim } from '@stack/shared';
+import { ForbiddenError, evidenceIntentClaim, safeErrorSummary, type IntentClaim } from '@stack/shared';
 import type { Services } from '../../config/services.js';
 import { compareApprovedShape } from '../../lib/approval-shape.js';
+import { proxyIntentClaim } from './signed-claims.js';
 import { denialDedup, hostnameOf, pathnameOf } from '../../lib/denial-dedup.js';
 import type {
   AdmittedGate,
@@ -82,22 +83,13 @@ export async function checkApprovalGate(
     // use it; otherwise synthesise from the request shape.
     // Either way the denial is a signed record: the URL in it is where the
     // call went, never its query string (evidenceUrl).
-    const attemptedIntent: IntentClaim = checkedGate.intentClaim ? evidenceIntentClaim(checkedGate.intentClaim) : {
-      type: 'intent_claim',
-      intent_type: 'http_call',
-      agent_id: agentId,
-      named_intent: `${input.service}:http:proxy`,
-      target: input.service,
-      action: evidenceAction(input.method, input.url),
-      parameters: { service: input.service, method: input.method, url: evidenceUrl(input.url) },
-      estimated_cost: { wallet_cents: 0, tokens: null, gas_gwei: null },
+    const attemptedIntent: IntentClaim = checkedGate.intentClaim ? evidenceIntentClaim(checkedGate.intentClaim) : proxyIntentClaim({
+      agentId,
+      input,
       accountability: (mode as 'enforced' | 'logged' | 'standard' | undefined) ?? 'standard',
-      reason: null,
-      requires: [],
-      user_subject: null,
-      mission_ref: missionRef,
-      submitted_at: Date.now(),
-    };
+      missionRef,
+      submittedAt: Date.now(),
+    });
     try {
       await services.claimRegistry.recordIntentDenial({
         operatorId,

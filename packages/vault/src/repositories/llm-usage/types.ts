@@ -60,10 +60,9 @@ export type LlmUsageProviderPayer =
 
 export type LlmUsageFeePayer = 'stack_plan' | 'stack_wallet' | 'stack_comped' | 'none';
 
-export interface ListArgs {
+/** What a usage query narrows to: one operator's calls, filtered by any of these. */
+export interface UsageFilters {
   operatorId: string;
-  limit: number;
-  cursor?: string;
   provider?: LlmProvider;
   passportJti?: string;
   missionId?: string;
@@ -75,18 +74,13 @@ export interface ListArgs {
   until?: string;
 }
 
-export interface SummaryArgs {
-  operatorId: string;
+export interface ListArgs extends UsageFilters {
+  limit: number;
+  cursor?: string;
+}
+
+export interface SummaryArgs extends UsageFilters {
   groupByModel: boolean;
-  provider?: LlmProvider;
-  passportJti?: string;
-  missionId?: string;
-  agentId?: string;
-  surface?: LlmUsageSurface;
-  providerPayer?: LlmUsageProviderPayer;
-  stackFeePayer?: LlmUsageFeePayer;
-  since?: string;
-  until?: string;
 }
 
 export interface SummaryBucket {

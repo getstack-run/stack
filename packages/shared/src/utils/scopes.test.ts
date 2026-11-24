@@ -26,6 +26,11 @@ describe('invalidChildScopes', () => {
     expect(invalidChildScopes([], [])).toEqual([]);
   });
 
+  it("a key connection that holds '*' takes the grant quickstart makes, and one that holds [] takes none", () => {
+    expect(invalidChildScopes(['*'], ['*'])).toEqual([]);
+    expect(invalidChildScopes(['*'], [])).toEqual(['*']);
+  });
+
   it("a child asking for '*' against a non-wildcard parent is rejected", () => {
     expect(invalidChildScopes(['*'], ['read', 'write'])).toEqual(['*']);
   });

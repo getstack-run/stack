@@ -20,17 +20,6 @@ export const PROXY_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>> = 
   stack_decide_intent: hint.destructive('Approve or reject intent'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const PROXY_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_proxy_request: 'Generic executor: sends any HTTP method to any URL of a connected provider.',
-  stack_get_proxy_operation: 'Returns stored responses of the excluded proxy executor and requires a Passport bearer token as input.',
-  stack_service_tools: 'Reaches a connected service through the excluded proxy executor and requires a Passport bearer token as input.',
-  stack_service_call_tool: 'Calls any tool of a connected service through the excluded proxy executor: it can spend money and message people. Requires a Passport bearer token as input.',
-  stack_simulate_intent: 'Requires a Passport bearer token as input.',
-  stack_submit_intent: 'Requires a Passport bearer token as input.',
-  stack_list_pending_intents: 'Owner side of intent approval. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_decide_intent: 'Needs governance:write, withheld from directory tokens: it releases a held agent action.',
-};
 
 /** The credential proxy executor and the intent simulate, submit and approval tools. */
 export function registerProxyTools(server: ToolRegistrar, ctx: ToolContext): void {

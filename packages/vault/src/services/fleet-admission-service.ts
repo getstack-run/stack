@@ -17,7 +17,7 @@ const FLEET_REVIEW_MESSAGES: Record<'pending' | 'rejected' | 'used' | 'expired',
   expired: 'The review of this request expired before it was used. Send it again with the same operation key to ask again.',
 };
 
-export type FleetProducer = 'proxy' | 'llm' | 'skill' | 'a2a' | 'dropoff';
+type FleetProducer = 'proxy' | 'llm' | 'skill' | 'a2a' | 'dropoff';
 export interface FleetPolicyAuthorization {
   origin: 'fleet_policy';
   operatorId: string;

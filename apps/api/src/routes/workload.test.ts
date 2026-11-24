@@ -296,14 +296,29 @@ describeWithDb('SPIFFE consumer integration (P2)', () => {
     const token = await signTestSvid();
     const { signed } = await mintWorkloadPassport(provider, token);
 
+    const original = await services.db
+      .select({ entry_id: auditLog.entry_id, passport_claims_at_event: auditLog.passport_claims_at_event })
+      .from(auditLog)
+      .where(eq(auditLog.passport_jti, signed.jti));
     await services.db
       .update(auditLog)
       .set({ passport_claims_at_event: ['0'.repeat(64)] })
       .where(eq(auditLog.passport_jti, signed.jti));
 
-    const result = await services.audit.verifyChain(TEST_OPERATOR_ID);
-    expect(result.valid).toBe(false);
-    expect(result.first_break?.reason).toBe('hash_mismatch');
+    try {
+      const result = await services.audit.verifyChain(TEST_OPERATOR_ID);
+      expect(result.valid).toBe(false);
+      expect(result.first_break?.reason).toBe('hash_mismatch');
+    } finally {
+      // The tampered row belongs to the operator's one chain, which the other tests verify: put it back, so the
+      // tests pass in any order.
+      for (const row of original) {
+        await services.db
+          .update(auditLog)
+          .set({ passport_claims_at_event: row.passport_claims_at_event })
+          .where(eq(auditLog.entry_id, row.entry_id));
+      }
+    }
   });
 
  it('cascade revoking the passport marks the attached claim revoked + writes claim.revoke audit row', async () => {

@@ -155,6 +155,24 @@ class AgentService:
         data = self._client.get("/v1/agents")
         return [_to_agent(a) for a in data]
 
+    def list_page(
+        self, *, limit: int | None = None, after: str | None = None, view: str | None = None
+    ) -> dict[str, Any]:
+        """One page of the account's agents, sorted by name: ``{"agents": [...], "next_cursor": ...}``.
+
+        ``view`` is ``"summary"`` (the default: ``id``, ``name``, ``status``, ``accountability_mode``,
+        ``passport_blocked`` and a short ``description``) or ``"full"`` (every record, as dicts). ``limit`` is 1 to
+        200 (50 when not given); pass ``next_cursor`` back as ``after``. ``list()`` is the whole list, unchanged.
+        """
+        params: dict[str, Any] = {}
+        if limit is not None:
+            params["limit"] = limit
+        if after is not None:
+            params["after"] = after
+        if view is not None:
+            params["view"] = view
+        return cast("dict[str, Any]", self._client.get("/v1/agents", params=params))
+
     def overview(self, *, limit: int | None = None, cursor: str | None = None) -> dict[str, Any]:
         """One page of every agent of the account with what the Console's Agents table shows.
 
@@ -176,7 +194,9 @@ class AgentService:
         return cast("dict[str, Any]", self._client.get("/v1/agents/overview", params=params or None))
 
     def update(self, agent_id: str, **kwargs: Any) -> Agent:
-        """PATCH mutable agent fields, passed through as-is. The
+        """PATCH mutable agent fields, passed through as-is. ``name`` renames the agent (it must be free among the
+        account's agents that are not retired, else a 409) and ``description`` re-describes it (``None`` clears it);
+        neither changes any authority and neither needs approval. The
         LLM gateway toggles (``llm_inject_system_prompt``,
         ``llm_redact_pii``) ride here too — see :meth:`register` for
         semantics (``llm_inject_system_prompt`` has no effect); ``llm_redact_pii=False`` sends user PII to the LLM

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Bitbucket Cloud REST 2.0 — https://api.bitbucket.org/2.0. Most resources
 // live under /2.0/repositories/{workspace}/{repo_slug}/…. Intents bind
@@ -13,7 +14,6 @@ const repoFmt = z
   .regex(/^[^/]+\/[^/]+$/, 'repo must be "workspace/repo_slug"');
 const repoList = z.union([repoFmt, z.array(repoFmt).min(1)]);
 type RepoList = z.infer<typeof repoList>;
-const toList = (v: RepoList): string[] => (Array.isArray(v) ? v : [v]);
 
 function repoPathPrefixConstraint(repo: RepoList, suffix: string): Constraint {
   const list = toList(repo);

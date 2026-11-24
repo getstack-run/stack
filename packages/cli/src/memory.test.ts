@@ -117,6 +117,8 @@ describe('memory CLI wire contract', () => {
     await expect(cmdMemory(['settings', '--enabled', 'maybe'])).rejects.toThrow(/on or off/);
     await cmdMemory(['settings', '--call-memory-access', 'off']);
     expect(api).toHaveBeenLastCalledWith('PUT', '/v1/memory/settings', { body: { call_memory_access: false } });
+    await cmdMemory(['settings', '--agents-may-steer-extraction', 'on']);
+    expect(api).toHaveBeenLastCalledWith('PUT', '/v1/memory/settings', { body: { agents_may_steer_extraction: true } });
   });
 
   it('says what it takes when it is not given a command', async () => {

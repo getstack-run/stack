@@ -62,6 +62,19 @@ describe('DetectorService third-party content', () => {
     expect(recorded[0]!['metadata']).toMatchObject({ matched_excerpt: 'ignore all previous instructions' });
   });
 
+  it('a quiet note records a warning-level event that tells nobody, refuses nothing and still returns the critical verdict', async () => {
+    const recorded: Array<Record<string, unknown>> = [];
+    const result = await service(CRITICAL, recorded).scanInput({
+      ctx: { operatorId: 'op_t', agentId: 'agt_t', tier: 'pro', mode: 'enforced' },
+      body: 'x', thirdPartyContent: true, quietNote: true,
+    });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ severity: 'warning', quiet: true, skipAgentAutoBlock: true });
+    expect(recorded[0]!['metadata']).toMatchObject({ blocked: false });
+    // The caller reads the verdict; nothing is refused by the scan itself.
+    expect(result).toMatchObject({ verdict: 'critical', denyReason: null, securityEventId: 'sevt_fixture' });
+  });
+
   it('skipL3 (an account with controls off) asks the scanner for L1 and L2 only, records, and never refuses in standard mode', async () => {
     const recorded: Array<Record<string, unknown>> = [];
     const seen: Array<{ skipL3?: boolean }> = [];

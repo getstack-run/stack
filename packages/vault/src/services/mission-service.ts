@@ -65,17 +65,15 @@ export {
 export { MissionRecipientPinReader, type MissionRecipients } from './mission/recipient-pins.js';
 export { missionReviewId } from './mission/caps.js';
 export { coverageWindowStart } from './mission/gate.js';
-export { PassportLineageReader, type PassportLineageRow, type PassportLineageSource } from './mission/passport-lineage.js';
+export { PassportLineageReader,   } from './mission/passport-lineage.js';
 export type {
   CompleteInput,
   CompleteResult,
   ExtendInput,
-  ExtendResult,
   GateReason,
   GateVerdict,
   MissionListItem,
   MissionListResult,
-  MissionAuditInput,
   MissionPausedEvent,
   ReviewInput,
   ReviewResult,

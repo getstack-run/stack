@@ -1,21 +1,12 @@
 import { z } from 'zod';
-import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { eqOrIn } from './support/constraint-helpers.js';
 
 // TikTok API — both TikTok API for Business (business-api.tiktok.com) and
 // the Content Posting API (open.tiktokapis.com). Intents gate on host +
 // pathname + body/query advertiser/user allowlists where applicable.
 
 const idList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
-type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
-
-function eqOrIn(path: string, ids: IdList): Constraint {
-  const list = toList(ids);
-  return list.length === 1
-    ? { path, op: 'eq', value: list[0]! }
-    : { path, op: 'in', value: list };
-}
 
 export const tiktokIntents = [
   defineIntent({

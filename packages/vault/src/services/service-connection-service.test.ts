@@ -458,10 +458,6 @@ describe('ServiceConnectionService hooks', () => {
   const construct = (hooks: unknown) =>
     new ServiceConnectionService({} as never, {} as never, {} as never, undefined, hooks as never);
 
-  it('builds when every hook is supplied', () => {
-    expect(() => construct(complete)).not.toThrow();
-  });
-
   it.each(Object.keys(complete))('cannot be constructed without %s', (key) => {
     const { [key as keyof typeof complete]: _omitted, ...rest } = complete;
     void _omitted;

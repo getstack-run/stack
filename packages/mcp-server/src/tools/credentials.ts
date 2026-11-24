@@ -9,10 +9,6 @@ export const CREDENTIALS_ANNOTATIONS: Readonly<Record<string, StackToolAnnotatio
   stack_verify_connection: hint.write('Verify service connection', true),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const CREDENTIALS_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_list_credential_templates: 'Lists the secret fields a custom connection needs, which invites pasting credentials into the conversation.',
-};
 
 /** Credential templates and connection verification. */
 export function registerCredentialsTools(server: ToolRegistrar, ctx: ToolContext): void {

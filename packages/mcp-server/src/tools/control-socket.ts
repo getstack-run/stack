@@ -66,21 +66,6 @@ export const CONTROL_SOCKET_ANNOTATIONS: Readonly<Record<string, StackToolAnnota
   stack_get_control_decision: hint.read('Get control decision'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const CONTROL_SOCKET_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_get_control_socket: "Needs accounts:manage, withheld from directory tokens: it shows where the account's agents' actions are decided and their record is sent.",
-  stack_set_control_decision_address: "Needs accounts:manage, withheld from directory tokens: it moves where the account's agents' actions are decided.",
-  stack_set_control_events_address: "Needs accounts:manage, withheld from directory tokens: it moves where the account's agents' record is sent.",
-  stack_clear_control_address: "Needs accounts:manage, withheld from directory tokens: it removes a decision or events address and can loosen the controls.",
-  stack_verify_control_address: "Needs accounts:manage, withheld from directory tokens: it puts a decision or events address into use.",
-  stack_test_control_address: "Needs accounts:manage, withheld from directory tokens: it sends a signed test request to the customer's own server.",
-  stack_rotate_control_secret: "Needs accounts:manage, withheld from directory tokens: it replaces the signing secret the customer's own server verifies with, and mints a link to read the new one in the Console.",
-  stack_set_control_mode: "Needs accounts:manage, withheld from directory tokens: it can turn the account's controls off.",
-  stack_set_control_checked_types: "Needs accounts:manage, withheld from directory tokens: it can leave action kinds unchecked.",
-  stack_set_control_on_unavailable: "Needs accounts:manage, withheld from directory tokens: it can let actions through when the customer's own decision server does not answer.",
-  stack_list_control_decisions: "Needs accounts:manage, withheld from directory tokens: decisions carry the targets of agent actions.",
-  stack_get_control_decision: "Needs accounts:manage, withheld from directory tokens: a decision carries the target of an agent action.",
-};
 
 /**
  * The control socket: where the customer's agents' actions are decided and

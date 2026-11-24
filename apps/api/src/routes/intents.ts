@@ -29,6 +29,7 @@ import { ForbiddenError, INTENT_APPROVAL_MAX_TTL_SECONDS, IntentClaim, IntentSim
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { auditCtx } from '../middleware/audit.js';
+import { scopeToCallerAgent } from '../middleware/agent-scope.js';
 import { meterAction } from '../middleware/meter.js';
 import { enforceGovernanceStepUp } from '../middleware/governance-stepup.js';
 import { requireRole } from '../middleware/require-role.js';
@@ -184,7 +185,8 @@ export function registerIntentsRoutes(app: FastifyInstance, services: Services) 
       // findById returns null for both not-found and cross-tenant; we
       // map both to 404 here so cross-tenant existence stays hidden.
       const row = await services.intentApproval.findById(request.params.id, request.operatorId);
-      if (!row) {
+      // An agent reads its own intents only: another agent's read as not found, as another account's do.
+      if (!row || (request.agentId && row.agent_id !== request.agentId)) {
         return reply.status(404).send({
           error: { code: 'NOT_FOUND', message: `intent_approval ${request.params.id} not found` },
         });
@@ -237,7 +239,9 @@ export function registerIntentsRoutes(app: FastifyInstance, services: Services) 
   );
 
   app.get('/v1/intents/pending', { preHandler: [auth, requireControls(services, 'intent_checks')] }, async (request) => {
-    const query = PendingQuery.parse(request.query);
+    const parsedQuery = PendingQuery.parse(request.query);
+    const scopedAgent = scopeToCallerAgent(request, parsedQuery.agent_id);
+    const query = { ...parsedQuery, ...(scopedAgent ? { agent_id: scopedAgent } : {}) };
     if (query.agent_id) await services.agent.getById(query.agent_id, request.operatorId);
     const { items, ...pagination } = await services.intentApproval.listPending(request.operatorId, {
       ...(query.agent_id !== undefined ? { agentId: query.agent_id } : {}),

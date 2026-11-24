@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Airtable API — https://airtable.com/developers/web/api/introduction.
 // Base is api.airtable.com/v0/{baseId}/{tableIdOrName}. Intents scope on
@@ -10,7 +11,6 @@ const idRe = /^[A-Za-z0-9_]+$/;
 const idToken = z.string().min(1).max(128).regex(idRe, 'must be alphanumeric/underscore');
 const idList = z.union([idToken, z.array(idToken).min(1)]);
 type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 
 function alt(ids: IdList): string {
   const list = toList(ids);

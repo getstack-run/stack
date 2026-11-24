@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Coinbase Advanced Trade API — https://docs.cdp.coinbase.com/advanced-trade/docs/welcome.
 // Base: api.coinbase.com/api/v3/brokerage. Trading calls MUST be scoped
@@ -15,7 +16,6 @@ const productFmt = z
   .regex(/^[A-Z0-9]+-[A-Z0-9]+$/, 'product_id must look like BTC-USD');
 const productList = z.union([productFmt, z.array(productFmt).min(1)]);
 type ProductList = z.infer<typeof productList>;
-const toList = (v: ProductList): string[] => (Array.isArray(v) ? v : [v]);
 
 function productBody(product: ProductList): Constraint {
   const list = toList(product);

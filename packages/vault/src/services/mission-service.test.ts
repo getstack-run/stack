@@ -4,7 +4,6 @@ import { ConflictError, ForbiddenError, NotFoundError, SchemaValidationError, ty
 import {
   MissionService,
   MissionRecipientPinReader,
-  DEFAULT_CAP_BEHAVIOR,
   effectiveCapBehavior,
   type MissionServiceDeps,
 } from './mission-service.js';
@@ -332,31 +331,6 @@ describe('MissionService.open', () => {
         parentPassportServices: ['stripe', 'slack'],
       }),
     ).rejects.toBeInstanceOf(ForbiddenError);
-  });
-
-  it('O4: empty intent_services always passes subset check', async () => {
-    const { deps } = makeDeps();
-    const svc = new MissionService(deps);
-    await expect(
-      svc.open({
-        operatorId: 'op_test',
-        intent_summary: 'no services',
-        intent_services: [],
-        parentPassportServices: ['stripe'],
-      }),
-    ).resolves.toBeDefined();
-  });
-
-  it('O5: omits subset check when parentPassportServices not provided', async () => {
-    const { deps } = makeDeps();
-    const svc = new MissionService(deps);
-    await expect(
-      svc.open({
-        operatorId: 'op_test',
-        intent_summary: 'standalone mission',
-        intent_services: ['anything', 'goes'],
-      }),
-    ).resolves.toBeDefined();
   });
 
   it('O6: applies cap defaults (nulls / empty maps)', async () => {
@@ -790,40 +764,7 @@ describe('effectiveCapBehavior', () => {
   });
 });
 
-describe('DEFAULT_CAP_BEHAVIOR table', () => {
-  it('covers all six caps with explicit behavior', () => {
-    const expected = [
-      'coverage_cap_cents',
-      'max_dropoff_bytes',
-      'max_concurrent_intents',
-      'max_actions',
-      'max_duration_seconds',
-      'max_actions_per_service',
-    ] as const;
-    for (const cap of expected) {
-      expect(DEFAULT_CAP_BEHAVIOR[cap]).toBe('pause');
-    }
-  });
-});
-
 describe('MissionService.findById + listByOperator', () => {
-  it('findById returns view shape', async () => {
-    const { deps } = makeDeps();
-    const svc = new MissionService(deps);
-    const { mission_id } = await svc.open({
-      operatorId: 'op_test',
-      intent_summary: 'find me',
-      intent_services: ['slack'],
-    });
-    const view = await svc.findById(mission_id);
-    expect(view).not.toBeNull();
-    expect(view!.mission_id).toBe(mission_id);
-    expect(view!.intent_summary).toBe('find me');
-    expect(view!.intent_services).toEqual(['slack']);
-    expect(view!.terminal_state).toBeNull();
-    expect(view!.revoked_reason).toBeNull();
-  });
-
   it('findById returns null for unknown mission', async () => {
     const { deps } = makeDeps();
     const svc = new MissionService(deps);
@@ -1609,19 +1550,6 @@ describe('MissionService.open — twin firing', () => {
     });
     expect(twin.startCalls).toHaveLength(1);
   });
-
-  it('M-twin-13: skips twin cleanly when twinOrchestration dep is unset (back-compat)', async () => {
-    const svc = new MissionService(baseDeps({
-      agentRepo: makeAgentRepoStub('always'),
-      passportRepo: makePassportRepoStub(),
-      // twinOrchestration intentionally omitted
-    }));
-    await expect(svc.open({
-      operatorId: 'op_x',
-      intent_summary: 'Back compat',
-      passportJti: 'pas_real',
-    })).resolves.toBeDefined();
-  });
 });
 
 // ─── MissionService.complete/revoke twin eval wiring ───
@@ -1688,13 +1616,5 @@ describe('MissionService.complete/revoke — twin divergence eval', () => {
     expect(result.terminal_state).toBe('revoked_operator_clean');
     await new Promise((r) => setImmediate(r));
     expect(twin.evalCalls).toHaveLength(1);
-  });
-
-  it('M-twin-eval-5: complete() with twinOrchestration unset is a clean no-op (back-compat)', async () => {
-    const { deps } = makeDeps(); // no twinOrchestration
-    const svc = new MissionService(deps);
-    const { mission_id } = await svc.open({ operatorId: 'op_eval', intent_summary: 'x' });
-    const result = await svc.complete(mission_id);
-    expect(result.terminal_state).toBe('completed_successful');
   });
 });

@@ -184,7 +184,7 @@ export function withDerivedEmail<T extends NormalizedRequest>(normalized: T): T 
  * so content read from the account's inbox is recognised without the inbox's
  * addresses and names ever being stored.
  */
-export function outboundContent(normalized: NormalizedRequest, rawUrl: string): { entities: string[]; text: string[] } {
+function outboundContent(normalized: NormalizedRequest, rawUrl: string): { entities: string[]; text: string[] } {
   const email = derivedEmail(normalized);
   const emailText = email ? collectStrings([email['subject'], email['text']]) : [];
   const entities = extractEntities(

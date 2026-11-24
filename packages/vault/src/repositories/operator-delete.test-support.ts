@@ -94,7 +94,7 @@ import {
 import type { OperatorRepository } from './operator-repo.js';
 
 /**
- * What the GDPR erasure tests seed and check, for the engine's own tables. `operator-repo.delete.test.ts` runs it
+ * What the GDPR erasure tests seed and check, for the engine's own tables. `operator-repo.delete.postgres.test.ts` runs it
  * alone against the repository with no steps (what an install has); the hosted build's own test
  * seeds the hosted tables on top and runs the same deletion
  * with the hosted deployment's steps. Both seed a row in every table that references an operator, because the bug

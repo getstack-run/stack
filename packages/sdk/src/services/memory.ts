@@ -180,6 +180,8 @@ export interface MemorySettings {
   enabled: boolean;
   /** Whether STACK's model may search memory and the knowledge base during a call STACK holds. On by default. */
   call_memory_access: boolean;
+  /** Whether an agent may steer what memory extracts from its writes (the extraction instructions, retiring an entity type). The owner decides; off by default. */
+  agents_may_steer_extraction: boolean;
   updated_at: string | null;
 }
 
@@ -395,9 +397,10 @@ export class MemoryService {
    * Owner or admin only: turn memory on or off (off, new writes are refused and writes still waiting fail), and decide
    * whether STACK's model may search memory and the knowledge base during a call STACK holds (`call_memory_access`, on by
    * default; with it on, a caller can try to get the call's model to read out what is in memory or the brain). What is
-   * left out keeps its value.
+   * left out keeps its value. `agents_may_steer_extraction` lets an agent steer what memory extracts from its writes
+   * (off by default; an agent's attempt is refused with MEMORY_AGENT_STEERING_NOT_ALLOWED until the owner allows it).
    */
-  async updateSettings(input: { enabled?: boolean; call_memory_access?: boolean }): Promise<MemorySettings> {
+  async updateSettings(input: { enabled?: boolean; call_memory_access?: boolean; agents_may_steer_extraction?: boolean }): Promise<MemorySettings> {
     return this.client.put<MemorySettings>('/v1/memory/settings', input);
   }
 }

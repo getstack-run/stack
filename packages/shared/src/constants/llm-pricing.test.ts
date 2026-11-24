@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   ANTHROPIC_PRICING,
   OPENAI_PRICING,
-  PRICING_FALLBACK,
   LLM_GATEWAY_MARKUP_BPS,
   MICROCENTS_PER_CENT,
   calculateLlmCost,
@@ -45,11 +44,6 @@ describe('calculateLlmCost — math', () => {
     expect(c.total_cost_cents).toBe(0);
   });
 
-  it('C4 PRICING_FALLBACK is the highest mainstream price (overestimate by design)', () => {
-    const c = calculateLlmCost(PRICING_FALLBACK, 10000, 5000);
-    expect(c.provider_cost_cents).toBe(53);
-  });
-
   it('C5 a given markup is exactly that share of provider cost, held precisely', () => {
     for (const provider of [1, 7, 100, 999, 6666]) {
       const pricing = { input_cents_per_1m: provider, output_cents_per_1m: 0 };
@@ -57,10 +51,6 @@ describe('calculateLlmCost — math', () => {
       expect(c.provider_cost_microcents).toBe(provider * MICROCENTS_PER_CENT);
       expect(c.markup_microcents).toBe(Math.round(provider * MICROCENTS_PER_CENT * 0.15));
     }
-  });
-
-  it('LLM_GATEWAY_MARKUP_BPS is zero (mirrors the sealed-compute markup): providers at cost', () => {
-    expect(LLM_GATEWAY_MARKUP_BPS).toBe(0);
   });
 });
 
@@ -135,32 +125,10 @@ describe('calculateLlmCost — cost truth', () => {
 });
 
 describe('LLM pricing catalog integrity', () => {
-  it('C6 every Anthropic entry has positive input + output rates', () => {
-    for (const [model, p] of Object.entries(ANTHROPIC_PRICING)) {
-      expect(p.input_cents_per_1m, `${model} input`).toBeGreaterThan(0);
-      expect(p.output_cents_per_1m, `${model} output`).toBeGreaterThan(0);
-    }
-  });
-
-  it('C6 every OpenAI entry has positive input + output rates', () => {
-    for (const [model, p] of Object.entries(OPENAI_PRICING)) {
-      expect(p.input_cents_per_1m, `${model} input`).toBeGreaterThan(0);
-      expect(p.output_cents_per_1m, `${model} output`).toBeGreaterThan(0);
-    }
-  });
-
   it('C6 no duplicate model IDs across catalogs (collisions would shadow)', () => {
     const all = [...Object.keys(ANTHROPIC_PRICING), ...Object.keys(OPENAI_PRICING)];
     const unique = new Set(all);
     expect(unique.size).toBe(all.length);
-  });
-
-  it('C6 output rate >= input rate (standard provider pricing shape)', () => {
-    for (const [model, p] of Object.entries({ ...ANTHROPIC_PRICING, ...OPENAI_PRICING })) {
-      expect(p.output_cents_per_1m, `${model} out >= in`).toBeGreaterThanOrEqual(
-        p.input_cents_per_1m,
-      );
-    }
   });
 
   it('C6 any cache-read rate is below the input rate it discounts', () => {

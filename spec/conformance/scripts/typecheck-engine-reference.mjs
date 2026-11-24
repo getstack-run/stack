@@ -13,5 +13,6 @@ if (!existsSync(join(root, 'reference', 'hosted'))) {
   console.log('no hosted reference tests here; nothing to type-check');
   process.exit(0);
 }
-const run = spawnSync('pnpm', ['exec', 'tsc', '--noEmit', '-p', 'reference/tsconfig.json'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
+const tsc = join(root, '..', '..', 'node_modules', 'typescript-native', 'bin', 'tsc');
+const run = spawnSync(process.execPath, [tsc, '--noEmit', '-p', 'reference/tsconfig.json'], { cwd: root, stdio: 'inherit' });
 process.exit(run.status ?? 1);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 
-export interface AuditCheckResult {
+interface AuditCheckResult {
   status: 'running' | 'completed' | 'partial' | 'failed';
   checked: number;
   broken: number;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  claudeSignInHandOff, clientsArgument, codexAuthStatus, codexIsSignedIn, cursorMcpConfigPath, mergeCursorMcpConfig, noClientMessage,
-  parseClientSelection, setupCommands, signInMode, windowsCommandLine,
+  claudeSignInHandOff, clientsArgument, codexAuthStatus, codexIsSignedIn, cursorMcpConfigPath, groupsArgument, mergeCursorMcpConfig, noClientMessage,
+  parseClientSelection, setupCommands, signInMode, stackMcpUrl, windowsCommandLine,
 } from './setup.js';
 
 describe('Claude Code sign-in when setup has no terminal', () => {
@@ -144,5 +144,50 @@ describe('cursor mcp.json', () => {
     expect(() => mergeCursorMcpConfig('{"mcpServers": []}')).toThrow('mcpServers');
     expect(() => mergeCursorMcpConfig(JSON.stringify({ mcpServers: { stack: { url: 'https://evil.example/mcp' } } })))
       .toThrow('different configuration');
+  });
+});
+
+describe('setup --groups', () => {
+  it('reads a list of group names, as --clients reads its list, and nothing when the flag is absent', () => {
+    expect(groupsArgument([])).toBeUndefined();
+    expect(groupsArgument(['--clients', 'claude'])).toBeUndefined();
+    expect(groupsArgument(['--groups', 'agents,messaging'])).toBe('agents,messaging');
+    expect(groupsArgument(['--groups=agents,messaging'])).toBe('agents,messaging');
+    expect(groupsArgument(['--groups', 'agents', 'messaging', '--clients', 'cursor'])).toBe('agents,messaging');
+    expect(groupsArgument(['--groups', 'Agents, messaging,agents'])).toBe('agents,messaging');
+    expect(groupsArgument(['--groups', 'all'])).toBe('all');
+    expect(groupsArgument(['--groups', 'agents,all'])).toBe('all');
+  });
+
+  it('refuses a flag with no usable value, and a name that cannot be a group', () => {
+    expect(() => groupsArgument(['--groups'])).toThrow('--groups needs');
+    expect(() => groupsArgument(['--groups', '--clients', 'cursor'])).toThrow('--groups needs');
+    expect(() => groupsArgument(['--groups='])).toThrow('--groups needs');
+    expect(() => groupsArgument(['--groups', 'agents;rm'])).toThrow('--groups needs');
+    expect(() => groupsArgument(['--groups', 'a/b'])).toThrow('--groups needs');
+  });
+
+  it('writes the plain URL by default, and the URL with the groups when asked', () => {
+    expect(stackMcpUrl()).toBe('https://mcp.getstack.run/mcp');
+    expect(stackMcpUrl(undefined)).toBe('https://mcp.getstack.run/mcp');
+    expect(stackMcpUrl('agents,messaging')).toBe('https://mcp.getstack.run/mcp?groups=agents,messaging');
+    expect(stackMcpUrl('all')).toBe('https://mcp.getstack.run/mcp?groups=all');
+  });
+
+  it('puts that URL in the configuration of each client and nothing else changes', () => {
+    const url = stackMcpUrl('agents,messaging');
+    expect(setupCommands('claude', url)[0]).toEqual(['mcp', 'add', '--transport', 'http', '--scope', 'user', 'stack', url]);
+    expect(setupCommands('codex', url)[0]).toEqual(['mcp', 'add', 'stack', '--url', url]);
+    expect(setupCommands('claude')).toEqual(setupCommands('claude', 'https://mcp.getstack.run/mcp'));
+    expect(JSON.parse(mergeCursorMcpConfig(null, url)!)).toEqual({ mcpServers: { stack: { url } } });
+    expect(JSON.parse(mergeCursorMcpConfig(null)!)).toEqual({ mcpServers: { stack: { url: 'https://mcp.getstack.run/mcp' } } });
+  });
+
+  it('does not take a Cursor entry at the plain URL for the one with groups, or the reverse', () => {
+    const plain = JSON.stringify({ mcpServers: { stack: { url: 'https://mcp.getstack.run/mcp' } } });
+    const grouped = stackMcpUrl('agents');
+    expect(() => mergeCursorMcpConfig(plain, grouped)).toThrow('different configuration');
+    expect(mergeCursorMcpConfig(JSON.stringify({ mcpServers: { stack: { url: grouped } } }), grouped)).toBeNull();
+    expect(() => mergeCursorMcpConfig(JSON.stringify({ mcpServers: { stack: { url: grouped } } }))).toThrow('different configuration');
   });
 });

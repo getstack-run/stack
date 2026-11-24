@@ -64,12 +64,12 @@ const DELIVERY_CLAIM_LEASE_MS = 5 * 60_000;
 const DELIVERY_RETRY_BASE_MS = 30_000;
 const DELIVERY_RETRY_MAX_MS = 60 * 60_000;
 
-export interface RateLimitStore {
+interface RateLimitStore {
   incr(key: string): Promise<number>;
   expire(key: string, seconds: number): Promise<unknown>;
 }
 
-export interface EmailSender {
+interface EmailSender {
   sendEmail(
     to: string,
     subject: string,

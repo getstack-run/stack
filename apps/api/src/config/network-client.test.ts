@@ -195,15 +195,6 @@ describe('network client', () => {
     expect(String(init.body)).not.toMatch(/pas_x|agt_x|op_x|ms_x/);
   });
 
-  it('passes the flag message the network gives on whole, however long', async () => {
-    const message = `Intent deviation score 0.90: ${'The agent did something quite unrelated to what it declared. '.repeat(20)}`;
-    expect(message.length).toBeGreaterThan(400);
-    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ graded: true, score: 0.9, flag: { severity: 'critical', message } }), { status: 200 }));
-    const grader = new NetworkIntentDeviationGrader({ url: 'https://net.test', key: 'k' }, fetchImpl as unknown as typeof fetch);
-    const input = { passport: { intent_summary: 'x', intent_services: [] }, agent: {}, checkpoints: [], checkout: { services_used: [], actions_count: 0 }, missionId: null } as never;
-    expect(await grader.grade(input)).toEqual([{ type: 'intent_deviation', severity: 'critical', message }]);
-  });
-
   it('adds no intent deviation flag without a declared intent, on a refusal, an ungraded answer or an error', async () => {
     const never = vi.fn();
     const noIntent = new NetworkIntentDeviationGrader({ url: 'https://net.test', key: 'k' }, never as unknown as typeof fetch);

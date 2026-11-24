@@ -12,18 +12,15 @@
 
 import { z } from 'zod';
 
-/** The surfaces the engine records model usage on. A deployment records its own beside them. */
-export const ENGINE_LLM_USAGE_SURFACES = ['gateway', 'sealed_execution', 'prompt_injection_l3', 'intent_deviation'] as const;
-
 /** A lowercase name: the engine's (above) or one a deployment adds. */
-export const LlmUsageSurface = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
-export const LlmUsageProviderPayer = z.enum([
+const LlmUsageSurface = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
+const LlmUsageProviderPayer = z.enum([
   'customer_provider',
   'stack_plan',
   'stack_wallet',
   'stack_comped',
 ]);
-export const LlmUsageFeePayer = z.enum([
+const LlmUsageFeePayer = z.enum([
   'stack_plan',
   'stack_wallet',
   'stack_comped',

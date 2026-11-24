@@ -1,6 +1,6 @@
 {
   "name": "@getstackrun/cli",
-  "version": "2.6.0",
+  "version": "2.8.0",
   "description": "STACK from your terminal. Issue passports, register agents, grant credentials, revoke in one call, and tail the live audit log. The operator CLI for every STACK surface.",
   "type": "module",
   "bin": {
@@ -36,7 +36,7 @@
     "dev": "tsc --watch",
     "test": "vitest run",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-native/bin/tsc --noEmit",
     "clean": "rm -rf dist .turbo",
     "prepublishOnly": "npm run build"
   },

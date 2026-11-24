@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { defaultConnectionScopes } from '../utils/constraints.js';
 import { engineSeedRows, grantable } from './catalogue-connection-scopes.checks.js';
@@ -25,11 +24,5 @@ describe('connections made from the engine seed have grantable scopes', () => {
   it('a service that lists scopes keeps them, and a list the caller names is never replaced', () => {
     expect(defaultConnectionScopes(['read', 'write'])).toEqual(['read', 'write']);
     expect(defaultConnectionScopes([])).toEqual(['*']);
-  });
-
-  it('the connect path stores the default, not the bare catalogue list', () => {
-    const connect = readFileSync(new URL('../../../vault/src/services/service-connection/connect.ts', import.meta.url), 'utf8');
-    expect(connect).toContain('input.scopes ?? defaultConnectionScopes(service.scopes_available)');
-    expect(connect).not.toMatch(/input\.scopes \?\? service\.scopes_available/);
   });
 });

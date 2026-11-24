@@ -1,13 +1,12 @@
 import { z } from 'zod';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Contentful Content Management API — https://www.contentful.com/developers/docs/references/content-management-api/.
 // All calls go to api.contentful.com/spaces/{space_id}/environments/{env}/….
 // Space and environment IDs are allowlisted on the path.
 
 const idList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
-type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
 const esc = (s: string) => s.replace(/[.+*?^${}()|[\]\\]/g, '\\$&');
 const alt = (list: string[]) => (list.length === 1 ? esc(list[0]!) : `(${list.map(esc).join('|')})`);
 

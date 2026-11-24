@@ -2,13 +2,13 @@
 import Ajv, { type ValidateFunction } from 'ajv';
 import { ForbiddenError, canonicalize } from '@stack/shared';
 
-export const domainAjv = new (Ajv as unknown as typeof Ajv.default)({
+const domainAjv = new (Ajv as unknown as typeof Ajv.default)({
   allErrors: true,
   strict: true,
   validateSchema: true,
 });
 
-export const domainSchemaCache = new Map<string, ValidateFunction>();
+const domainSchemaCache = new Map<string, ValidateFunction>();
 
 export function compileDomainSchema(schemaValue: unknown): ValidateFunction {
   if (!schemaValue || typeof schemaValue !== 'object' || Array.isArray(schemaValue)) {

@@ -32,6 +32,14 @@ describe('dedicated Vault test database guard', () => {
     }
   });
 
+  it('accepts the throwaway server test-all starts on this machine (55434) on the same terms as the container, and no neighbouring port', () => {
+    expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:55434/stack_ci_t_s1')).toBe(true);
+    expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:55434/postgres')).toBe(false);
+    expect(isDedicatedVaultTestDatabase('postgresql://stack:test@db.example.com:55434/stack_a')).toBe(false);
+    expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:55435/stack_a')).toBe(false);
+    expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:55432/stack_a')).toBe(false);
+  });
+
   it('rejects names on 55433 outside that pattern, and the same names on other ports', () => {
     for (const name of [
       'stackx',

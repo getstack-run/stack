@@ -2,6 +2,12 @@
 
 This specification follows semantic versioning. A major version changes what a conforming verifier must accept or reject; a minor version adds optional claims, operators or endpoints that existing verifiers can ignore; a patch version corrects wording.
 
+## Unreleased
+
+A clarification of section 10.2, which changes nothing a conforming verifier must accept or reject.
+
+- The `bulk_operator` notice is also published, with `revoked_count` 0 and a `reason` beginning `access:`, when a credential of the operator other than a Passport ends (an OAuth token, an API key, an MCP session, a team member's access, the account). It revokes no Passport; a subscriber that treats every message of the channel as a hint to drop caches, as section 10.2 already requires, needs no change.
+
 ## 1.3.0 - 2026-11-01
 
 An operator-like constraint for a choice of rules.

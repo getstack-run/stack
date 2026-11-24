@@ -14,12 +14,6 @@ export const approvalFlow = 'When human approval is required and the chat client
 export const controlsFeature = (description: string): string =>
   `${description} A controls feature: with controls off the API answers 402 CONTROLS_REQUIRED, and the owner switches controls on in the Console, at the Billing page. A self-managed install has every controls feature.`;
 
-/**
- * The most text one tool result carries. The hosted transport ends a session whose response passes 4 MB, so a
- * download longer than this is refused with the way to read it in smaller parts, never cut short.
- */
-export const TOOL_RESULT_MAX_CHARS = 3 * 1024 * 1024;
-
 export const AuthorityRequestId = z.string()
   .regex(/^[A-Za-z0-9_-]{22,256}$/, 'must be 22-256 base64url characters');
 

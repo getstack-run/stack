@@ -8,7 +8,8 @@
 // A controls feature: the API answers 402 CONTROLS_REQUIRED without controls.
 
 import { writeFileSync } from 'node:fs';
-import { stderr, stdout, exit } from 'node:process';
+import { stderr, stdout } from 'node:process';
+import { exit } from './exit.js';
 import { api, takeFlag } from './api.js';
 import { invokeHint } from './auth.js';
 import { printJson, printTable, fmtTs } from './format.js';

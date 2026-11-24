@@ -493,13 +493,6 @@ describe('ProviderOAuthService app resolution', () => {
     expect(other.seen[0]).toEqual(slack.scopes_available);
   });
 
-  it('keeps the system operator\'s Slack app', async () => {
-    const slack = { ...catalogService, id: 'svc_slack', provider: 'slack' };
-    const h = appsHarness({ 'op_stack_system:slack': {} }, slack);
-    await h.service.authorize(principal, { provider: 'slack', returnTo: 'services' });
-    expect(h.signed()).toMatchObject({ oauth_app_owner_id: 'op_stack_system', oauth_app_provider: 'slack' });
-  });
-
   it('reports which services resolve, and which through an app of the customer\'s own', async () => {
     const h = appsHarness({ 'op_fixture:microsoft': {}, 'op_stack_system:google': {}, 'op_stack_system:github': {} }, gmailService);
     const result = await h.service.appAvailability('op_fixture', ['outlook', 'microsoft_teams', 'gmail', 'github', 'jira']);

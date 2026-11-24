@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { bootBuiltEngine, type BuiltEngine } from './test/built-engine.js';
+import { startEngine, type EngineHandle } from './test/engine-process.js';
 import { isDedicatedStackTestDatabase } from './test/dedicated-test-database.js';
 import { createOwnDatabase, type OwnDatabase } from './test/own-database.js';
 import { REPO_ROOT } from './test/route-scan.js';
@@ -25,7 +25,7 @@ const enabled = isDedicatedStackTestDatabase(databaseUrl) && Boolean(redisUrl);
 type Kit = { runRestApiSuite(options: Record<string, unknown>): Promise<{ results: Array<{ id: string; level: string; status: string; detail?: string }>; conforms: boolean }>; formatReport(report: unknown): string };
 
 describe.runIf(enabled)('the built engine against the rest-api conformance suite', { timeout: 300_000 }, () => {
-  let engine: BuiltEngine;
+  let engine: EngineHandle;
   let own: OwnDatabase;
   let kit: Kit;
 
@@ -42,7 +42,7 @@ describe.runIf(enabled)('the built engine against the rest-api conformance suite
   beforeAll(async () => {
     kit = (await import(pathToFileURL(join(REPO_ROOT, 'spec', 'conformance', 'src', 'index.mjs')).href)) as Kit;
     own = await createOwnDatabase(databaseUrl, 'restapi');
-    engine = await bootBuiltEngine(own.url, redisUrl!);
+    engine = await startEngine({ databaseUrl: own.url, redisUrl: redisUrl! });
   }, 280_000);
 
   afterAll(async () => {

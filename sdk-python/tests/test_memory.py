@@ -240,6 +240,8 @@ def test_settings_are_the_owners_and_take_no_passport() -> None:
 def test_settings_decide_whether_a_call_stack_holds_may_search_memory() -> None:
     calls = both(lambda m: [m.update_settings(call_memory_access=False)])
     assert calls[0][2] == {"call_memory_access": False}
+    steering = both(lambda m: [m.update_settings(agents_may_steer_extraction=True)])
+    assert steering[0][2] == {"agents_may_steer_extraction": True}
     with pytest.raises(ValueError):
         run_sync(lambda m: m.update_settings())
 

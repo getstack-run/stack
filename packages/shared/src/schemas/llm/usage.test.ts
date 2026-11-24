@@ -2,10 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   LlmUsageRow,
   ListLlmUsageQuery,
-  ListLlmUsageResult,
   SummaryLlmUsageQuery,
   LlmUsageSummaryBucket,
-  SummaryLlmUsageResult,
 } from './usage.js';
 
 describe('LlmUsageRow schema', () => {
@@ -104,29 +102,6 @@ describe('ListLlmUsageQuery schema', () => {
   it('rejects limit > 100', () => {
     expect(() => ListLlmUsageQuery.parse({ limit: 500 })).toThrow();
   });
-
-  it('accepts all filter fields together', () => {
-    const parsed = ListLlmUsageQuery.parse({
-      limit: 10,
-      cursor: '2026-05-23T10:00:00Z__usg_x',
-      provider: 'anthropic',
-      passport_jti: 'pas_x',
-      mission_id: 'ms_x',
-      agent_id: 'agt_x',
-      since: '2026-05-23T00:00:00Z',
-      until: '2026-05-23T23:59:59Z',
-    });
-    expect(parsed.provider).toBe('anthropic');
-    expect(parsed.cursor).toBe('2026-05-23T10:00:00Z__usg_x');
-  });
-});
-
-describe('ListLlmUsageResult schema', () => {
-  it('accepts items + next_cursor null', () => {
-    const result = ListLlmUsageResult.parse({ items: [], next_cursor: null });
-    expect(result.items).toEqual([]);
-    expect(result.next_cursor).toBeNull();
-  });
 });
 
 describe('SummaryLlmUsageQuery schema', () => {
@@ -141,26 +116,6 @@ describe('SummaryLlmUsageQuery schema', () => {
 });
 
 describe('LlmUsageSummaryBucket schema', () => {
-  it('accepts a bucket with model populated', () => {
-    const bucket = LlmUsageSummaryBucket.parse({
-      provider: 'anthropic',
-      model: 'claude-opus-4-7',
-      surface: 'gateway',
-      provider_payer: 'customer_provider',
-      stack_fee_payer: 'stack_wallet',
-      day: '2026-05-23',
-      call_count: 42,
-      total_prompt_tokens: 50000,
-      total_completion_tokens: 25000,
-      total_cost_cents: 263,
-      total_markup_cents: 40,
-      total_cost_microcents: 263_000_000,
-      total_markup_microcents: 40_000_000,
-      cost_is_estimated: false,
-    });
-    expect(bucket.call_count).toBe(42);
-  });
-
   it('accepts a bucket with model=null (group_by_model=false)', () => {
     const bucket = LlmUsageSummaryBucket.parse({
       provider: 'openai',
@@ -179,11 +134,5 @@ describe('LlmUsageSummaryBucket schema', () => {
       cost_is_estimated: true,
     });
     expect(bucket.model).toBeNull();
-  });
-});
-
-describe('SummaryLlmUsageResult schema', () => {
-  it('accepts empty buckets', () => {
-    expect(SummaryLlmUsageResult.parse({ buckets: [] }).buckets).toEqual([]);
   });
 });

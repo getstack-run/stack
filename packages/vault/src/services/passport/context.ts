@@ -137,11 +137,11 @@ export async function loadPassportLineage(
 }
 
 /**
- * Redis revocation flag first (fast), then the database. A Redis outage fails
- * closed and retriable: the flag is not readable, so the Passport is neither
- * accepted nor reported revoked, and the caller gets a 503 it can retry.
+ * The Redis revocation flag. A Redis outage fails closed and retriable: the
+ * flag is not readable, so the Passport is neither accepted nor reported
+ * revoked, and the caller gets a 503 it can retry.
  */
-export async function isRevoked(ctx: PassportContext, jti: string): Promise<boolean> {
+export async function isFlaggedRevoked(ctx: PassportContext, jti: string): Promise<boolean> {
   let cached: string | null;
   try {
     cached = await ctx.redis.get(`revoked:${jti}`);
@@ -151,6 +151,31 @@ export async function isRevoked(ctx: PassportContext, jti: string): Promise<bool
     }
     throw err;
   }
-  if (cached === '1') return true;
+  return cached === '1';
+}
+
+/** Redis revocation flag first (fast), then the database. */
+export async function isRevoked(ctx: PassportContext, jti: string): Promise<boolean> {
+  if (await isFlaggedRevoked(ctx, jti)) return true;
   return ctx.passportRepo.isRevoked(jti);
+}
+
+/**
+ * Run `work` in one read-only transaction on a single snapshot, and no lock.
+ *
+ * Verification only reads. What it needs is that the Passport's row, its
+ * ancestors, their agents and the grants are one consistent state, so a writer
+ * that revokes a Passport and replaces its grants in one transaction is seen
+ * either wholly or not at all. A repeatable-read snapshot gives that without
+ * the per-operator advisory lock the writers hold among themselves: the lock
+ * only made a verification wait behind an in-flight writer, and a verification
+ * that runs just before the writer commits is indistinguishable from one that
+ * finished a moment earlier. Taking the lock also made every verification of
+ * one operator wait for every other.
+ */
+export async function withReadSnapshot<T>(
+  ctx: PassportContext,
+  work: (tx: PassportAuthorityTransaction) => Promise<T>,
+): Promise<T> {
+  return ctx.db.transaction(work, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 }

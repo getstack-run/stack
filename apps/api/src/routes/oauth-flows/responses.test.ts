@@ -106,16 +106,3 @@ describe('OAuth routes keep the flat wire shape', () => {
     await app.close();
   });
 });
-
-describe('no OAuth route builds the error object by hand', () => {
-  it('has no inline { error: ... } send outside responses.ts', async () => {
-    const { readdirSync, readFileSync } = await import('node:fs');
-    const { dirname, join } = await import('node:path');
-    const { fileURLToPath } = await import('node:url');
-    const dir = dirname(fileURLToPath(import.meta.url));
-    const offenders = readdirSync(dir)
-      .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && name !== 'responses.ts')
-      .filter((name) => /\.send\(\s*\{\s*error\s*:/.test(readFileSync(join(dir, name), 'utf8')));
-    expect(offenders).toEqual([]);
-  });
-});

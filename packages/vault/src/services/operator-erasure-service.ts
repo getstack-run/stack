@@ -90,6 +90,11 @@ export interface OperatorErasureServiceDeps {
   archive: Pick<AuditArchiveService, 'eraseOperatorArchive'>;
   /** Steps on data outside the database, run first and in order; each fails closed. */
   before?: readonly ErasureStep[];
+  /**
+   * Told, once the transaction that made the account inaccessible has committed, that its credentials have ended, so a service
+   * that remembers a bearer for a few seconds drops it. Best effort: it must not throw, and a failure never stops the erasure.
+   */
+  announceInaccessible?: (operatorId: string) => Promise<void>;
 }
 
 const CLAIM_LEASE_MS = 5 * 60_000;
@@ -183,6 +188,12 @@ export class OperatorErasureService {
   }
 
   async attemptRequestedErasure(operatorId: string): Promise<OperatorErasureResult> {
+    // Every caller reaches this after the transaction that began the erasure committed: the account no longer opens.
+    try {
+      await this.deps.announceInaccessible?.(operatorId);
+    } catch {
+      // Announcing is a speed-up for subscribers; the erasure does not depend on it.
+    }
     const claim = await this.claimOperator(operatorId);
     if (!claim) return { status: 'pending' };
     return this.finalizeClaim(claim);

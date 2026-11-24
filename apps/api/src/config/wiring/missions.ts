@@ -8,6 +8,7 @@ import {
   MissionRepository,
   MissionService,
   createMissionPassportRevoker,
+  announceAccessRevoked,
   REVOCATION_CHANNEL,
   IntentSimulationService,
   IntentApprovalRepository,
@@ -262,12 +263,13 @@ type IntentApprovalHooks = Pick<
   'onSubmit' | 'onReject'
 >;
 
-function createIntentApprovalHooks(deps: {
+export function createIntentApprovalHooks(deps: {
   notification: NotificationService;
   passport: PassportService;
   agent: AgentService;
+  redis: Pick<RedisClient, 'publish'>;
 }): IntentApprovalHooks {
-  const { notification, passport, agent } = deps;
+  const { notification, passport, agent, redis } = deps;
   return {
     onSubmit: async (row) => {
       await notification.publishEvent({
@@ -294,6 +296,9 @@ function createIntentApprovalHooks(deps: {
       });
       if (row.block_future) {
         await agent.updateStatus(row.agent_id, 'blocked');
+        // The agent's own bearer is refused from now on: say so after the status is written, so a service that remembers a
+        // positive answer (the MCP server's few seconds) drops it, and the next answer it caches is the refusal.
+        await announceAccessRevoked(redis, { operatorId: row.operator_id, kind: 'agent' });
       }
     },
   };
@@ -322,6 +327,7 @@ export interface IntentGate {
 /** Intent simulation, approval, and the producer-side approval gate. */
 export function createIntentGate(deps: {
   db: Database;
+  redis: RedisClient;
   kms: KmsService;
   passportClaimsRepo: CoreRepositories['passportClaimsRepo'];
   passport: PassportService;
@@ -338,6 +344,7 @@ export function createIntentGate(deps: {
 }): IntentGate {
   const {
     db,
+    redis,
     kms,
     passportClaimsRepo,
     passport,
@@ -382,7 +389,7 @@ export function createIntentGate(deps: {
     passportService: passport,
     claimRegistry,
     intentSimulation,
-    ...createIntentApprovalHooks({ notification, passport, agent }),
+    ...createIntentApprovalHooks({ notification, passport, agent, redis }),
     ...(deps.onDecision ? { onDecision: deps.onDecision } : {}),
   });
 

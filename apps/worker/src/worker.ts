@@ -1,7 +1,7 @@
 // Sentry init must precede any other imports.
 import * as Sentry from '@sentry/node';
 import './secret-files.js';
-import { assertEngineEntryAllowed, installSafeConsoleTelemetry, safeSentryRelease, sanitizeSentryEvent, deployment, staging } from '@stack/shared';
+import { assertEngineEntryAllowed, installSafeConsoleTelemetry, safeSentryRelease, sanitizeSentryEvent, sentryEnvironment, deployment, staging } from '@stack/shared';
 import { pathToFileURL } from 'node:url';
 
 installSafeConsoleTelemetry();
@@ -9,7 +9,7 @@ const sentryDsn = process.env['SENTRY_DSN'];
 if (sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
-    environment: process.env['NODE_ENV'] ?? 'development',
+    environment: sentryEnvironment(),
     tracesSampleRate: 0,
     sendDefaultPii: false,
     // `stack-worker@<40-hex>` from the deploy workflow, or unset.
@@ -80,7 +80,7 @@ const NO_ANALYTICS: ProxyAnalytics = {
  * `POLL_INTERVAL_MS` after that. With no extension it runs the engine's jobs
  * alone; a deployment passes its own parts and jobs.
  */
-export async function startWorker<Parts extends object = object>(ext: WorkerExtension<Parts> | null): Promise<void> {
+async function startWorker<Parts extends object = object>(ext: WorkerExtension<Parts> | null): Promise<void> {
   console.log('STACK Worker starting...');
   if (!DATABASE_URL) throw new Error('[BOOT] DATABASE_URL is required');
   // A staging deployment with no allow-list, or an unreadable STACK_STAGING, refuses to start. Its email to anyone

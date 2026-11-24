@@ -27,24 +27,6 @@ export const IDENTITY_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>>
   stack_revoke_mcp_session: hint.destructive('Sign out chat session'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const IDENTITY_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_start_identity_verification: 'Needs identity:write, withheld from directory tokens: it also covers identity-provider, SPIFFE and WIMSE trust configuration.',
-  stack_get_identity_verification: 'Reads a verification session the directory profile cannot start. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_revoke_identity_claim: 'Needs identity:write, withheld from directory tokens: it also covers identity-provider, SPIFFE and WIMSE trust configuration.',
-  stack_list_sso_domains: 'Reads the single sign-on setup of the account, which only an owner or admin may: withheld from directory tokens with the tools that change it.',
-  stack_add_sso_domain: 'Needs identity:write, withheld from directory tokens: it changes which e-mail addresses the account\'s sign-in treats as verified.',
-  stack_verify_sso_domain: 'Needs identity:write, withheld from directory tokens: it changes which e-mail addresses the account\'s sign-in treats as verified.',
-  stack_remove_sso_domain: 'Needs identity:write, withheld from directory tokens: it changes which e-mail addresses the account\'s sign-in treats as verified.',
-  stack_set_identity_settings: 'Needs account:write, withheld from directory tokens: it changes how long identity proof lasts and who inherits it, and the same scope signs chat sessions out.',
-  stack_get_service_requirements: 'Owner administration of the account\'s identity requirements. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_set_service_requirement: 'Changes which identity proof an agent needs for a service. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_list_workload_identities: 'Lists the issuers that may obtain Passports for the account\'s agents. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_set_workload_identity: 'Needs identity:write, withheld from directory tokens: it decides which outside issuers may obtain Passports for the account\'s agents.',
-  stack_remove_workload_identity: 'Needs identity:write, withheld from directory tokens: it also covers identity-provider, SPIFFE and WIMSE trust configuration.',
-  stack_list_mcp_sessions: 'Lists the person\'s own signed-in chat clients. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_revoke_mcp_session: 'Needs account:write, withheld from directory tokens: the same scope changes the account\'s identity settings.',
-};
 
 /** Identity settings, providers, verification start and identity claims. */
 export function registerIdentityTools(server: ToolRegistrar, ctx: ToolContext): void {

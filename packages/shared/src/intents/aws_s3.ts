@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Amazon S3 REST — two URL styles:
 //   Virtual-hosted: https://{bucket}.s3.{region}.amazonaws.com/{key}
@@ -13,7 +14,6 @@ import { defineIntent } from './types.js';
 const bucketName = z.string().min(3).max(63).regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, 'invalid bucket name');
 const bucketList = z.union([bucketName, z.array(bucketName).min(1)]);
 type BucketList = z.infer<typeof bucketList>;
-const toList = (v: BucketList): string[] => (Array.isArray(v) ? v : [v]);
 
 function bucketHostOrPath(bucket: BucketList): Constraint {
   const list = toList(bucket);

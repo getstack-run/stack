@@ -99,26 +99,6 @@ const JWKS_REFETCH_COOLDOWN_SECONDS = SSO_JWKS_REFETCH_COOLDOWN_SECONDS;
 const OIDC_JWKS_KEY_PREFIX = 'oidc:jwks:';
 const OIDC_JWKS_REFETCH_KEY_PREFIX = 'oidc:jwks-refetch:';
 
-/**
- * Optional `assurance_map` key inside an operator's claim_mapping_policy_json.
- * It maps values of the ID token's `acr` claim (a string) and `amr` claim
- * (an array of strings) to the assurance level STACK records on the claims
- * minted from that token. Levels are 'low' | 'substantial' | 'high'; an
- * entry with any other level is ignored.
- *
- *   { "assurance_map": { "acr": { "urn:example:ial2": "high" },
- *                        "amr": { "hwk": "high", "otp": "substantial" } } }
- *
- * Conservative default: with no map, no matching acr/amr value, or no acr
- * and amr in the token, claims are 'low'. A successful login at the IdP,
- * including an email-and-password one, is not evidence of a stronger
- * assurance. When several values match, the highest level wins.
- */
-export interface OidcAssuranceMap {
-  acr?: Record<string, AssuranceLevel>;
-  amr?: Record<string, AssuranceLevel>;
-}
-
 const ASSURANCE_RANK: Record<AssuranceLevel, number> = { low: 0, substantial: 1, high: 2 };
 const LOWEST_ASSURANCE: AssuranceLevel = 'low';
 

@@ -8,6 +8,15 @@ import { invokeHint } from './auth.js';
 
 const STACK_MCP_URL = 'https://mcp.getstack.run/mcp';
 
+/**
+ * The URL a client is configured with. By default the plain one; `groups` (the value of `--groups`) adds the tool groups the
+ * session starts with, `https://mcp.getstack.run/mcp?groups=agents,messaging`, for a client that does not refresh its tool list
+ * when a model asks for more: the server lists those groups from the first list.
+ */
+export function stackMcpUrl(groups?: string): string {
+  return groups ? `${STACK_MCP_URL}?groups=${groups}` : STACK_MCP_URL;
+}
+
 export type SupportedMcpClient = 'claude' | 'codex' | 'cursor';
 
 interface DetectedClient {
@@ -107,6 +116,32 @@ export function clientsArgument(args: string[]): string | undefined {
   return values.join(',');
 }
 
+/**
+ * The value of `--groups`: group names after the flag up to the next flag, joined with commas (`--groups=a,b` works too),
+ * lower-cased and without repeats, or `all`. Only the form is checked here; the server refuses a name that is not a group, and
+ * lists the valid ones, when the client connects. Undefined when the flag is absent.
+ */
+export function groupsArgument(args: string[]): string | undefined {
+  const missing = '--groups needs group names made of letters, digits and hyphens, separated by commas, or all (for example --groups agents,messaging).';
+  const joined = args.find((arg) => arg.startsWith('--groups='));
+  let raw: string;
+  if (joined !== undefined) {
+    raw = joined.slice('--groups='.length);
+  } else {
+    const index = args.indexOf('--groups');
+    if (index === -1) return undefined;
+    const values: string[] = [];
+    for (const arg of args.slice(index + 1)) {
+      if (arg.startsWith('--')) break;
+      values.push(arg);
+    }
+    raw = values.join(',');
+  }
+  const names = [...new Set(raw.toLowerCase().split(/[\s,]+/).filter(Boolean))];
+  if (names.length === 0 || names.some((name) => !/^[a-z][a-z0-9-]*$/.test(name))) throw new Error(missing);
+  return names.includes('all') ? 'all' : names.join(',');
+}
+
 export function parseClientSelection(
   value: string,
   detected: ReadonlyArray<Pick<DetectedClient, 'id'>>,
@@ -130,17 +165,17 @@ export function parseClientSelection(
   return selected;
 }
 
-export function setupCommands(client: SupportedMcpClient): ReadonlyArray<ReadonlyArray<string>> {
+export function setupCommands(client: SupportedMcpClient, url: string = STACK_MCP_URL): ReadonlyArray<ReadonlyArray<string>> {
   if (client === 'claude') {
     return [
-      ['mcp', 'add', '--transport', 'http', '--scope', 'user', 'stack', STACK_MCP_URL],
+      ['mcp', 'add', '--transport', 'http', '--scope', 'user', 'stack', url],
       ['mcp', 'login', 'stack'],
       ['mcp', 'get', 'stack'],
     ];
   }
   if (client === 'codex') {
     return [
-      ['mcp', 'add', 'stack', '--url', STACK_MCP_URL],
+      ['mcp', 'add', 'stack', '--url', url],
       ['mcp', 'login', 'stack'],
       ['mcp', 'get', 'stack', '--json'],
     ];
@@ -162,7 +197,7 @@ export function cursorMcpConfigPath(home = homedir()): string {
  * touch a file it cannot parse, or a different server already named stack,
  * rather than overwriting the user's configuration.
  */
-export function mergeCursorMcpConfig(existing: string | null): string | null {
+export function mergeCursorMcpConfig(existing: string | null, url: string = STACK_MCP_URL): string | null {
   let config: Record<string, unknown> = {};
   if (existing !== null && existing.trim() !== '') {
     try {
@@ -180,10 +215,10 @@ export function mergeCursorMcpConfig(existing: string | null): string | null {
   }
   const current = (servers as Record<string, unknown>)['stack'] as { url?: unknown } | undefined;
   if (current !== undefined) {
-    if (current && typeof current === 'object' && current.url === STACK_MCP_URL) return null;
+    if (current && typeof current === 'object' && current.url === url) return null;
     throw new Error('Cursor already has an MCP server named stack with a different configuration. Remove or rename it first.');
   }
-  return `${JSON.stringify({ ...config, mcpServers: { ...servers, stack: { url: STACK_MCP_URL } } }, null, 2)}\n`;
+  return `${JSON.stringify({ ...config, mcpServers: { ...servers, stack: { url } } }, null, 2)}\n`;
 }
 
 function inspectCommand(client: SupportedMcpClient): string[] | undefined {
@@ -229,12 +264,12 @@ async function chooseClients(detected: DetectedClient[], requested?: string): Pr
   }
 }
 
-function configuredAtStackUrl(client: DetectedClient): boolean {
+function configuredAtStackUrl(client: DetectedClient, url: string): boolean {
   const inspect = inspectCommand(client.id);
   if (!inspect) return false;
   const result = run(client.executable, inspect);
   if (result.status !== 0) return false;
-  if (!result.stdout.includes(STACK_MCP_URL)) {
+  if (!result.stdout.includes(url)) {
     throw new Error(
       `${client.label} already has an MCP server named stack with a different URL. Remove or rename it first.`,
     );
@@ -296,8 +331,8 @@ export function claudeSignInHandOff(): string {
   ].join('\n');
 }
 
-function configureClient(client: DetectedClient): void {
-  const commands = setupCommands(client.id);
+function configureClient(client: DetectedClient, url: string): void {
+  const commands = setupCommands(client.id, url);
   const commandAt = (index: number): string[] => {
     const command = commands[index];
     if (!command) throw new Error(`no setup command exists for ${client.label}.`);
@@ -308,27 +343,27 @@ function configureClient(client: DetectedClient): void {
   if (client.id === 'cursor') {
     const path = cursorMcpConfigPath();
     const existing = existsSync(path) ? readFileSync(path, 'utf8') : null;
-    const merged = mergeCursorMcpConfig(existing);
+    const merged = mergeCursorMcpConfig(existing, url);
     if (merged === null) {
-      stdout.write(`  STACK already uses ${STACK_MCP_URL} in ${path}.\n`);
+      stdout.write(`  STACK already uses ${url} in ${path}.\n`);
     } else {
       mkdirSync(dirname(path), { recursive: true });
       const temp = `${path}.${process.pid}.tmp`;
       writeFileSync(temp, merged, 'utf8');
       renameSync(temp, path);
-      stdout.write(`  Added STACK at ${STACK_MCP_URL} to ${path}.\n`);
+      stdout.write(`  Added STACK at ${url} to ${path}.\n`);
     }
     stdout.write('  Restart Cursor, or open Settings > MCP, and sign in to stack when asked.\n');
     stdout.write('  Then in Cursor chat, enter: List my STACK agents.\n');
     return;
   }
 
-  if (configuredAtStackUrl(client)) {
-    stdout.write(`  STACK already uses ${STACK_MCP_URL}.\n`);
+  if (configuredAtStackUrl(client, url)) {
+    stdout.write(`  STACK already uses ${url}.\n`);
   } else {
     const add = run(client.executable, commandAt(0), true);
     if (add.status !== 0) throw new Error(`${client.label} did not accept the MCP configuration.`);
-    stdout.write(`  Added STACK at ${STACK_MCP_URL}.\n`);
+    stdout.write(`  Added STACK at ${url}.\n`);
   }
 
   if (claudeConnectionIsLive(client) || codexConnectionIsLive(client)) {
@@ -373,8 +408,10 @@ export function noClientMessage(): string {
 
 export async function cmdSetup(args: string[]): Promise<void> {
   let requested: string | undefined;
+  let url: string;
   try {
     requested = clientsArgument(args);
+    url = stackMcpUrl(groupsArgument(args));
   } catch (error) {
     stderr.write(`error: ${(error as Error).message}\n`);
     process.exitCode = 2;
@@ -400,7 +437,7 @@ export async function cmdSetup(args: string[]): Promise<void> {
   let failures = 0;
   for (const client of selected) {
     try {
-      configureClient(client);
+      configureClient(client, url);
     } catch (error) {
       failures += 1;
       stderr.write(`  error: ${(error as Error).message}\n`);

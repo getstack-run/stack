@@ -21,8 +21,7 @@ describe('public inbound HTTP boundary', () => {
       expect(receive.mock.calls[0]![0].parsedBody).toEqual({ id: 'fixture', text: 'é' });
     } finally { await app.close(); }
   });
-  it.each([{ body: '{broken', status: 400 }, { body: JSON.stringify({ text: 'x'.repeat(1024 * 1024) }), status: 413 }])(
-    'rejects invalid or oversized bodies before service effects ($status)', async ({ body, status }) => {
+  for (const { body, status } of [{ body: '{broken', status: 400 }, { body: JSON.stringify({ text: 'x'.repeat(1024 * 1024) }), status: 413 }]) it(`rejects invalid or oversized bodies before service effects (${status})`, async () => {
       const receive = vi.fn(); const app = Fastify();
       await registerInboundReceiverRoute(app, { inboundWebhooks: { receive } } as unknown as Services);
       try {
@@ -35,14 +34,14 @@ describe('public inbound HTTP boundary', () => {
 });
 
 describe('provider signing-secret governance', () => {
-  it.each([
+  for (const { principal, status, name } of [
     { name: 'readonly', principal: { memberId: 'mem_fixture', memberRole: 'readonly' }, status: 403 },
     { name: 'standard', principal: { memberId: 'mem_fixture', memberRole: 'standard' }, status: 403 },
     { name: 'agent', principal: { agentId: 'agt_fixture' }, status: 403 },
     { name: 'OAuth', principal: { oauthScope: 'inbound-webhooks:write' }, status: 403 },
     { name: 'owner', principal: {}, status: 200 },
     { name: 'admin', principal: { memberId: 'mem_fixture', memberRole: 'admin' }, status: 200 },
-  ])('enforces $name authority before changing the key', async ({ principal, status }) => {
+  ]) it(`enforces ${name} authority before changing the key`, async () => {
     context.current = { operatorId: 'op_fixture', ...principal };
     const generatedDownstream = 'synthetic-generated-downstream-key';
     const setProviderSigningSecret = vi.fn().mockResolvedValue({ configured: true, webhook_secret: generatedDownstream });
@@ -96,14 +95,14 @@ describe('provider signing-secret governance', () => {
 });
 
 describe('downstream signing-secret rotation governance', () => {
-  it.each([
+  for (const { principal, status, name } of [
     { name: 'readonly', principal: { memberId: 'mem_fixture', memberRole: 'readonly' }, status: 403 },
     { name: 'standard', principal: { memberId: 'mem_fixture', memberRole: 'standard' }, status: 403 },
     { name: 'agent', principal: { agentId: 'agt_fixture' }, status: 403 },
     { name: 'OAuth', principal: { oauthScope: 'inbound-webhooks:write' }, status: 403 },
     { name: 'owner', principal: {}, status: 200 },
     { name: 'admin', principal: { memberId: 'mem_fixture', memberRole: 'admin' }, status: 200 },
-  ])('enforces $name authority before issuing a secret', async ({ principal, status }) => {
+  ]) it(`enforces ${name} authority before issuing a secret`, async () => {
     context.current = { operatorId: 'op_fixture', ...principal };
     const issued = 'whsec_synthetic-issued-once';
     const rotateDownstreamSecret = vi.fn().mockResolvedValue({ webhook_secret: issued, previous_valid_until: new Date(0).toISOString() });

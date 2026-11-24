@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Shopify Admin REST API — https://shopify.dev/docs/api/admin-rest.
 // Base: {shop}.myshopify.com/admin/api/{version}/{resource}.json. We pin
@@ -14,7 +15,6 @@ const shopFmt = z
   .regex(/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/, 'shop host must be *.myshopify.com');
 const shopList = z.union([shopFmt, z.array(shopFmt).min(1)]);
 type ShopList = z.infer<typeof shopList>;
-const toList = (v: ShopList): string[] => (Array.isArray(v) ? v : [v]);
 
 function hostConstraint(shop: ShopList): Constraint {
   const list = toList(shop);

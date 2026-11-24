@@ -13,28 +13,50 @@ export const SIGNED_RECORDS_ANNOTATIONS: Readonly<Record<string, StackToolAnnota
   stack_download_signed_record: hint.read('Download Signed record'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const SIGNED_RECORDS_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_download_signed_record: 'Returns a whole Signed record as text. Kept out of the directory profile, whose reviewed tool set does not change.',
-};
+
+const PERIOD_SHAPE = /^(?:\d{4}-Q[1-4]|\d{4}-(?:0[1-9]|1[0-2])|\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2})$/;
+
+/**
+ * The scope of an export from what the caller gave. Nothing given is the current calendar month (UTC), so a call with no
+ * arguments exports something. A ref says its own kind (ms_*, ses_*, period:...), a bare period such as 2026-05 is given
+ * its prefix, and a kind that needs an id and got none is refused in words that say where the id comes from.
+ */
+export function resolveExportScope(kind: string | undefined, ref: string | undefined, now: Date = new Date()): { kind: string; ref: string } {
+  const month = now.toISOString().slice(0, 7);
+  const given = ref?.trim();
+  if (given === undefined || given === '') {
+    if (kind === undefined || kind === 'period') return { kind: 'period', ref: `period:${month}` };
+    if (kind === 'mission') throw new Error('A Mission export needs scope_ref: the Mission id (ms_*), from stack_list_missions.');
+    if (kind === 'session') throw new Error('A session export needs scope_ref: the session id (ses_*) of the session the record is for.');
+    throw new Error('An incident export needs scope_ref (incident:<id>), and incident exports are not available yet. Use scope_kind period or mission.');
+  }
+  if (PERIOD_SHAPE.test(given)) return { kind: kind ?? 'period', ref: `period:${given}` };
+  const inferred = kind ?? (given.startsWith('period:') ? 'period' : given.startsWith('ms_') ? 'mission' : given.startsWith('ses_') ? 'session' : given.startsWith('incident:') ? 'incident' : undefined);
+  if (inferred === undefined) {
+    throw new Error(`scope_ref ${given} is not a Mission id (ms_*), a session id (ses_*) or a period (period:YYYY-MM, period:YYYY-Qn or period:YYYY-MM-DD/YYYY-MM-DD). Leave both arguments out to export the current month.`);
+  }
+  return { kind: inferred, ref: given };
+}
 
 /** Signed evidence records. */
 export function registerSignedRecordsTools(server: ToolRegistrar, ctx: ToolContext): void {
   const { api, apiRaw } = ctx;
   server.tool(
     'stack_export_signed_record',
-    'Create one portable Signed record for a Mission, session or period and return it. The immutable JSON snapshot contains the signed claims and verification material that exist at export time. Signed records are a controls feature: without controls the API answers 402 CONTROLS_REQUIRED, and a self-managed install also needs a licence that covers signed exports.',
+    'Create one portable Signed record for a Mission, session or period and return it. With no arguments it exports the current calendar month (UTC). A record larger than 100 KB is saved to the drive and the call answers with the file, so it does not fill the conversation. The immutable JSON snapshot contains the signed claims and verification material that exist at export time. Signed records are a controls feature: without controls the API answers 402 CONTROLS_REQUIRED, and a self-managed install also needs a licence that covers signed exports.',
     {
       scope_kind: z
         .enum(['mission', 'session', 'incident', 'period'])
+        .optional()
         .describe(
-          'Scope kind. mission and session take an id ref; period takes period:YYYY-Qn, period:YYYY-MM or period:YYYY-MM-DD/YYYY-MM-DD. incident is reserved and currently refused.',
+          'Scope kind. Default: period when scope_ref is omitted or starts with period:, mission for an ms_* ref, session for a ses_* ref. mission and session take an id ref; period takes period:YYYY-Qn, period:YYYY-MM or period:YYYY-MM-DD/YYYY-MM-DD. incident is reserved and currently refused.',
         ),
       scope_ref: z
         .string()
         .min(1)
         .max(256)
-        .describe('Reference matching scope_kind: ms_* / ses_* / incident:<id> / period:<range>.'),
+        .optional()
+        .describe('Reference matching scope_kind: ms_* (stack_list_missions) / ses_* / incident:<id> / period:<range>. Default: the current calendar month, period:YYYY-MM in UTC. A bare 2026-05 or 2026-Q1 is read as a period.'),
       supersedes: z
         .string()
         .optional()
@@ -49,8 +71,9 @@ export function registerSignedRecordsTools(server: ToolRegistrar, ctx: ToolConte
         ),
     },
     async ({ scope_kind, scope_ref, supersedes, air_gap }) => {
+      const scope = resolveExportScope(scope_kind, scope_ref);
       const body: Record<string, unknown> = {
-        scope: { kind: scope_kind, ref: scope_ref },
+        scope: { kind: scope.kind, ref: scope.ref },
       };
       if (supersedes !== undefined) body.supersedes = supersedes;
       if (air_gap !== undefined) body.air_gap = air_gap;
@@ -91,7 +114,7 @@ export function registerSignedRecordsTools(server: ToolRegistrar, ctx: ToolConte
 
   server.tool(
     'stack_download_signed_record',
-    "Download the exact stored bytes of one Signed record (pack_*) as JSON, with their sha256 and size so the copy can be checked against the signed claim. A record larger than one call carries is saved to the account's drive and the call answers with the file. Reading the record is a controls feature: without controls the API answers 402 CONTROLS_REQUIRED.",
+    "Download the exact stored bytes of one Signed record (pack_*) as JSON, with their sha256 and size so the copy can be checked against the signed claim. A record larger than 100 KB is saved to the account's drive and the call answers with the file. Reading the record is a controls feature: without controls the API answers 402 CONTROLS_REQUIRED.",
     {
       pack_id: z.string().describe('The Signed record id (pack_*).'),
     },

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AccessAlternative, ConnectionName, Constraint, IntentRef, MAX_ANY_OF_PER_SCOPE, listIntents } from '@stack/shared';
+import { AccessAlternative, ConnectionName, Constraint, IntentRef, MAX_ANY_OF_PER_SCOPE, INTENT_LIST_MAX_LIMIT, SERVICE_LIST_MAX_LIMIT, ListCursorError, listIntents, pageIntentList, pageServiceList } from '@stack/shared';
 import type { ToolContext, ToolRegistrar } from './context.js';
 import { toolJson, approvalFlow } from './shared.js';
 import { hint, type StackToolAnnotation } from '../tool-annotations.js';
@@ -26,15 +26,6 @@ export const SERVICES_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>>
   stack_delete_service_configuration: hint.destructive('Delete service configuration'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const SERVICES_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_connect_service: 'Same as stack_create_connect_link, which the directory profile serves. Kept on the standard profile under its old name for existing users.',
-  stack_rename_connection: 'Owner administration of a connection. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_set_connection_proxy: 'Turning the proxy off weakens enforcement and needs a person\'s approval. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_list_service_configurations: 'Owner administration of how the team connects a provider. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_save_service_configuration: 'Owner administration of how the team connects a provider. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_delete_service_configuration: 'Owner administration of how the team connects a provider. Kept out of the directory profile, whose reviewed tool set does not change.',
-};
 
 /** Service connections, per-agent service grants and the intent catalog. */
 export function registerServicesTools(server: ToolRegistrar, ctx: ToolContext): void {
@@ -54,6 +45,16 @@ export function registerServicesTools(server: ToolRegistrar, ctx: ToolContext): 
   const connectLinkBody = ({ service_id, scopes, connection_name }: { service_id: string; scopes?: string[] | undefined; connection_name?: string | undefined }) =>
     ({ service_id, ...(scopes ? { scopes } : {}), ...(connection_name !== undefined ? { connection_name } : {}) });
 
+  // The account's own API, offered by both profiles with the same fields and the same refusal of a credential.
+  const customConnectField = z.object({
+    name: z.string().trim().min(1).max(200).describe('Name of the service'),
+    description: z.string().max(2000).optional().describe('What the service is'),
+    allowed_hosts: z.array(z.string().min(1).max(253)).min(1).max(100)
+      .describe('Hosts the key may be sent to: bare hostnames such as api.example.com, or a dot-led domain such as .example.com. No scheme, port or path. The owner may correct them on the page.'),
+    template: z.string().min(1).max(100).optional().describe('Name of a credential template whose fields the page asks for (stack_list_credential_templates). Omitted: one API key field.'),
+    mcp_url: z.string().min(1).max(2048).optional().describe('The address of the MCP endpoint of the service, when it speaks MCP over HTTP: https, on one of allowed_hosts. Omit for a service that does not speak MCP.'),
+    }).strict().optional().describe('The account\'s own API. Never put a key or token here: the person enters it on the page.');
+
   server.tool(
     'stack_connect_service',
     'Connect a catalog service such as Slack, GitHub or Notion to the STACK account. This is the same as stack_create_connect_link and keeps its name for existing users: it returns a one-time link, the person opens it in their browser while signed in to STACK and gives the credential there, and the connection is stored when they finish. The credential never passes through this conversation, so the tool accepts only service_id, scopes and connection_name and refuses any other argument. A service can hold several connections, each with its own name: connection_name names this one. Returns link_id, provider, method (oauth or key), status, connection_name, expires_at and url.',
@@ -65,14 +66,37 @@ export function registerServicesTools(server: ToolRegistrar, ctx: ToolContext): 
     },
   );
 
+  // The catalogue is about 150 services and a model picks one by name: a page of summaries by default, searchable by text,
+  // the whole rows (OAuth addresses, scope lists) on request. The API pages it (`GET /v1/services?view=summary`); an API that
+  // does not page yet answers every row and it is paged here the same way.
   server.tool(
     'stack_list_services',
-    'List the catalog of services that can be connected. The catalog does not include the connections the account holds; stack_list_connected_services returns those.',
-    {},
-    async () => {
-      const result = await api('GET', '/v1/services');
+    'List the catalog of services that can be connected, 50 to a page in provider order, each with its id, provider, name and a short description, and total (how many match). q finds services by text in the provider, name or description (for example "slack"). next_cursor is set when there are more: pass it as cursor for the next page. limit sets the page size (1 to 200). full: true returns every field of each service, including the scopes it offers. The catalog does not include the connections the account holds; stack_list_connected_services returns those.',
+    {
+      q: z.string().min(1).max(100).optional().describe('Only services whose provider, name or description contains this text'),
+      limit: z.number().int().min(1).max(SERVICE_LIST_MAX_LIMIT).optional().describe('Services to return (default 50, at most 200)'),
+      cursor: z.string().optional().describe('The next_cursor of the previous page'),
+      full: z.boolean().optional().describe('Return every field of each service (default: the summary)'),
+    },
+    async ({ q, limit, cursor, full }) => {
+      if (ctx.directoryClient !== undefined) return toolJson(await api('GET', '/v1/services'));
+      const query = new URLSearchParams({ view: full ? 'full' : 'summary' });
+      if (q !== undefined) query.set('q', q);
+      if (limit !== undefined) query.set('limit', String(limit));
+      if (cursor !== undefined) query.set('after', cursor);
+      const result = await api('GET', `/v1/services?${query.toString()}`);
+      if (Array.isArray(result)) {
+        return toolJson(pageServiceList(result as Array<{ id: string; provider: string } & Record<string, unknown>>, {
+          ...(q !== undefined ? { q } : {}),
+          ...(limit !== undefined ? { limit } : {}),
+          ...(cursor !== undefined ? { after: cursor } : {}),
+          view: full ? 'full' : 'summary',
+        }));
+      }
       return toolJson(result);
     },
+    // The directory profile keeps the text, arguments and answer it was submitted with (the whole catalogue from the plain route).
+    { forDirectory: { description: 'List the catalog of services that can be connected. The catalog does not include the connections the account holds; stack_list_connected_services returns those.', shape: {} } },
   );
 
   server.tool(
@@ -87,7 +111,7 @@ export function registerServicesTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_disconnect_service',
-    'Disconnect a service connection by its id (scon_*). Deletes the stored credential and revokes the active Passports of agents that had grants to this connection. Connection ids come from stack_list_connected_services.',
+    'Disconnect a service connection by its id (scon_*). Deletes the stored credential, ends every grant on the connection and revokes the active Passports of the agents that held one, so they lose access for good: a new connection starts with no grants. Returns the connection and agents_losing_access, the agents (agent_id, agent_name) that held a grant on it. To change only the key of a connection, keeping its grants, use stack_create_connect_link with connection_id. Connection ids come from stack_list_connected_services.',
     {
       connection_id: z.string().describe('The service connection id (scon_*) to disconnect'),
     },
@@ -154,17 +178,34 @@ export function registerServicesTools(server: ToolRegistrar, ctx: ToolContext): 
     },
   );
 
+  // About 2,200 named intents: no whole list. A model asks for a provider (or a text) and pages through it.
   server.tool(
     'stack_list_intents',
-    'List the named intents accepted by stack_grant_agent_access and by Passport issuance. Each intent maps a semantic name such as "slack.post_to_channel" to a set of parameter-level constraints. Returns each intent name and description.',
-    {},
-    async () => {
-      const catalog = listIntents().map((i) => ({
-        name: i.name,
-        description: i.description,
-      }));
-      return toolJson(catalog);
+    'List the named intents accepted by stack_grant_agent_access and by Passport issuance. Each intent maps a semantic name such as "slack.post_to_channel" to a set of parameter-level constraints. There are over two thousand, so the list is by page: 50 to a page in name order, each with its name and a short description, and total (how many match). The first page of an unfiltered list also carries providers, every provider with its number of intents. provider returns only that provider\'s intents (for example "slack"); q finds intents by text in the name or description. next_cursor is set when there are more: pass it as cursor for the next page. limit sets the page size (1 to 200). full: true returns whole descriptions.',
+    {
+      provider: z.string().min(1).max(64).optional().describe('Only the intents of this provider, the part of the name before the dot (for example "slack")'),
+      q: z.string().min(1).max(100).optional().describe('Only intents whose name or description contains this text'),
+      limit: z.number().int().min(1).max(INTENT_LIST_MAX_LIMIT).optional().describe('Intents to return (default 50, at most 200)'),
+      cursor: z.string().optional().describe('The next_cursor of the previous page'),
+      full: z.boolean().optional().describe('Return whole descriptions (default: the first 110 characters)'),
     },
+    async ({ provider, q, limit, cursor, full }) => {
+      if (ctx.directoryClient !== undefined) return toolJson(listIntents().map((i) => ({ name: i.name, description: i.description })));
+      try {
+        return toolJson(pageIntentList(listIntents().map((i) => ({ name: i.name, description: i.description })), {
+          ...(provider !== undefined ? { provider } : {}),
+          ...(q !== undefined ? { q } : {}),
+          ...(limit !== undefined ? { limit } : {}),
+          ...(cursor !== undefined ? { cursor } : {}),
+          ...(full ? { full } : {}),
+        }));
+      } catch (error) {
+        if (error instanceof ListCursorError) throw new Error(error.message.replace('after is', 'cursor is'), { cause: error });
+        throw error;
+      }
+    },
+    // The directory profile keeps the text, arguments and answer it was submitted with (every intent).
+    { forDirectory: { description: 'List the named intents accepted by stack_grant_agent_access and by Passport issuance. Each intent maps a semantic name such as "slack.post_to_channel" to a set of parameter-level constraints. Returns each intent name and description.', shape: {} } },
   );
 
   server.tool(
@@ -181,45 +222,39 @@ export function registerServicesTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_create_connect_link',
-    'Create a one-time link that connects a service to the STACK account without the credential passing through this conversation. Give service_id for a catalog service, or custom for the account\'s own API that takes a key or token: its name, the hosts the key may be sent to and, when it speaks MCP over HTTP, the address of its MCP endpoint (mcp_url, https and on one of those hosts) so stack_service_tools and stack_service_call_tool work for it. The person opens the link in their browser while signed in to STACK, then either signs in on the provider\'s own page or enters the key on a STACK page, which shows the hosts first, and the owner may correct them there. A custom service connects with a key or token only, not with OAuth; scopes are ignored for it. A service_id that names an existing custom service of the account connects it again, as it was made, to the hosts it already has. Give connect for the key of one of the account\'s own supplier accounts, so it never passes through this conversation: a print-on-demand supplier (gelato, prodigi, printful or lulu), an agent account\'s Telegram bot, or the key of the street address\'s post supplier; only the owner or an admin may. The link is bound to this account and member, works once and expires after 10 minutes; any number can be open at once. A service can hold several connections: connection_name names the one this link makes, and is needed when the account already has a connection of that service. Returns link_id, provider, method (oauth or key), status, connection_name, expires_at and url. The credential is never returned.',
+    'Create a one-time link that connects a service to the STACK account without the credential passing through this conversation. Give service_id for a catalog service, or custom for the account\'s own API that takes a key or token: its name, the hosts the key may be sent to and, when it speaks MCP over HTTP, the address of its MCP endpoint (mcp_url, https and on one of those hosts) so stack_service_tools and stack_service_call_tool work for it. The person opens the link in their browser while signed in to STACK, then either signs in on the provider\'s own page or enters the key on a STACK page, which shows the hosts first, and the owner may correct them there. A custom service connects with a key or token only, not with OAuth; scopes are ignored for it. A service_id that names an existing custom service of the account connects it again, as it was made, to the hosts it already has. Give connect for the key of one of the account\'s own supplier accounts, so it never passes through this conversation: a print-on-demand supplier (gelato, prodigi, printful or lulu), an agent account\'s Telegram bot, or the key of the street address\'s post supplier; only the owner or an admin may. Give connection_id (scon_*) to replace the key of a connection the account already holds: the connection keeps its id, name and every grant, the page says which connection it replaces and the new key is checked at the provider before it replaces the old one (a key that fails is refused and the old stays); only the owner or an admin, and not for a connection that signs in through the provider. The link is bound to this account and member, works once and expires after 10 minutes; any number can be open at once. A service can hold several connections: connection_name names the one this link makes, and is needed when the account already has a connection of that service. Returns link_id, provider, method (oauth or key), status, connection_name, replaces_connection_id, expires_at and url. The credential is never returned.',
     {
-      service_id: connectLinkShape.service_id.optional().describe('Catalog service id or provider name (e.g. "github", "slack"). Omit when custom is given.'),
+      service_id: connectLinkShape.service_id.optional().describe('Catalog service id or provider name (e.g. "github", "slack"). Omit when custom, connect or connection_id is given.'),
+      connection_id: z.string().min(1).max(200).optional().describe('An existing connection (scon_*, from stack_list_connected_services) whose key the person replaces on the page. Never a credential.'),
       scopes: connectLinkShape.scopes,
       connection_name: connectionNameField,
-      custom: z.object({
-        name: z.string().trim().min(1).max(200).describe('Name of the service'),
-        description: z.string().max(2000).optional().describe('What the service is'),
-        allowed_hosts: z.array(z.string().min(1).max(253)).min(1).max(100)
-          .describe('Hosts the key may be sent to: bare hostnames such as api.example.com, or a dot-led domain such as .example.com. No scheme, port or path. The owner may correct them on the page.'),
-        template: z.string().min(1).max(100).optional().describe('Name of a credential template whose fields the page asks for (stack_list_credential_templates). Omitted: one API key field.'),
-        mcp_url: z.string().min(1).max(2048).optional().describe('The address of the MCP endpoint of the service, when it speaks MCP over HTTP: https, on one of allowed_hosts. Omit for a service that does not speak MCP.'),
-      }).strict().optional().describe('The account\'s own API. Never put a key or token here: the person enters it on the page.'),
+      custom: customConnectField,
       connect: z.discriminatedUnion('kind', [
         z.object({ kind: z.literal('making_supplier'), supplier: z.enum(['gelato', 'prodigi', 'printful', 'lulu']) }).strict(),
         z.object({ kind: z.literal('telegram_bot'), account_id: z.string().min(1).max(100).describe('The agent account (acct_*) whose bot it is') }).strict(),
         z.object({ kind: z.literal('post_address') }).strict(),
       ]).optional().describe('A key of one of the account\'s own supplier accounts, entered by the owner or an admin on the page: a print-on-demand supplier (making_supplier), an agent account\'s Telegram bot token (telegram_bot) or the key of the street address\'s post supplier (post_address). Never put the key here.'),
     },
-    async ({ service_id, scopes, connection_name, custom, connect }) => {
-      if ([service_id, custom, connect].filter((value) => value !== undefined).length !== 1) throw new Error('Give exactly one of service_id, custom or connect.');
-      if (connect !== undefined && connection_name !== undefined) throw new Error('connection_name applies to a service_id or custom link, not to connect.');
+    async ({ service_id, connection_id, scopes, connection_name, custom, connect }) => {
+      if ([service_id, custom, connect, connection_id].filter((value) => value !== undefined).length !== 1) throw new Error('Give exactly one of service_id, custom, connect or connection_id.');
+      if ((connect !== undefined || connection_id !== undefined) && connection_name !== undefined) throw new Error('connection_name applies to a service_id or custom link, not to connect or connection_id.');
       return toolJson(await api(
         'POST',
         '/v1/services/connect-links',
-        custom !== undefined ? { custom: { ...custom, ...(connection_name !== undefined ? { connection_name } : {}) } } : connect !== undefined ? { connect } : connectLinkBody({ service_id: service_id!, scopes, connection_name }),
+        connection_id !== undefined ? { connection_id } : custom !== undefined ? { custom: { ...custom, ...(connection_name !== undefined ? { connection_name } : {}) } } : connect !== undefined ? { connect } : connectLinkBody({ service_id: service_id!, scopes, connection_name }),
       ));
     },
     {
       forDirectory: {
-        description: 'Create a one-time link that connects a catalog service to the STACK account without the credential passing through this conversation. The person opens the link in their browser while signed in to STACK, then either signs in on the provider\'s own page or enters the key on a STACK page. The link is bound to this account and member, works once and expires after 10 minutes; any number can be open at once. Returns link_id, provider, method (oauth or key), status, expires_at and url. The credential is never returned. Custom services connect in the Console.',
-        shape: connectLinkShape,
+        description: 'Create a one-time link that connects a catalog service to the STACK account without the credential passing through this conversation. The person opens the link in their browser while signed in to STACK, then either signs in on the provider\'s own page or enters the key on a STACK page. The link is bound to this account and member, works once and expires after 10 minutes; any number can be open at once. Returns link_id, provider, method (oauth or key), status, expires_at and url. The credential is never returned. Give service_id for a catalog service, or custom for the account\'s own API that takes a key or token: its name, the hosts the key may be sent to (public hosts only) and, when it speaks MCP over HTTP, the address of its MCP endpoint (mcp_url). A custom service connects with a key or token only, not with OAuth; scopes are ignored for it.',
+        shape: { ...connectLinkShape, service_id: connectLinkShape.service_id.optional().describe('Catalog service id or provider name (e.g. "github", "slack"). Omit when custom is given.'), custom: customConnectField },
       },
     },
   );
 
   server.tool(
     'stack_get_connect_link',
-    'Read the status of a connect link: pending, connected or expired, with the connection id once connected. Returns link_id, provider, method, status, connection_id, connection_name, expires_at and completed_at. It never returns the link URL or any credential.',
+    'Read the status of a connect link: pending, connected or expired, with the connection id once connected. Returns link_id, provider, method, status, connection_id, connection_name, replaces_connection_id, expires_at and completed_at. It never returns the link URL or any credential.',
     {
       link_id: z.string().min(1).max(128).describe('Connect link id (cnl_*) from the link creation response'),
     },

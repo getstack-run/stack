@@ -150,7 +150,7 @@ describe.runIf(enabled)('self-managed engine: the built server, booted the way t
   // Asynchronous on purpose: a command may reach the archive this test process serves.
   const runCli = (args: string[]) =>
     new Promise<{ status: number | null; output: string }>((done) => {
-      const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn('node', [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
       let output = '';
       child.stdout.on('data', (d: Buffer) => (output += d.toString()));
       child.stderr.on('data', (d: Buffer) => (output += d.toString()));
@@ -191,12 +191,12 @@ describe.runIf(enabled)('self-managed engine: the built server, booted the way t
       OAUTH_SCOPE_ENFORCEMENT: 'true',
     };
 
-    const keys = spawnSync(process.execPath, [CLI, 'keys', 'generate', '--dir', secretsDir], { env, encoding: 'utf8' });
+    const keys = spawnSync('node', [CLI, 'keys', 'generate', '--dir', secretsDir], { env, encoding: 'utf8' });
     expect(keys.status, keys.stderr).toBe(0);
     // The secrets are files; their content is never printed.
     expect(keys.stdout).not.toMatch(/[0-9a-f]{64}/);
 
-    server = spawn(process.execPath, [SERVER], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    server = spawn('node', [SERVER], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     server.stdout?.on('data', (d: Buffer) => (serverLog += d.toString()));
     server.stderr?.on('data', (d: Buffer) => (serverLog += d.toString()));
     await waitFor(
@@ -209,7 +209,7 @@ describe.runIf(enabled)('self-managed engine: the built server, booted the way t
       'the server to answer /health',
     );
 
-    const created = spawnSync(process.execPath, [CLI, 'operator', 'create', '--email', `owner-${Date.now()}@corp.example`], {
+    const created = spawnSync('node', [CLI, 'operator', 'create', '--email', `owner-${Date.now()}@corp.example`], {
       env,
       encoding: 'utf8',
     });
@@ -399,7 +399,7 @@ describe.runIf(enabled)('self-managed engine: the built server, booted the way t
   it('boots the worker the same way, with nothing of STACK\'s business to run', async () => {
     const port = await freePort();
     const log = { text: '' };
-    const worker = spawn(process.execPath, [WORKER], { env: { ...env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const worker = spawn('node', [WORKER], { env: { ...env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
     satellites.push(worker);
     worker.stdout?.on('data', (d: Buffer) => (log.text += d.toString()));
     worker.stderr?.on('data', (d: Buffer) => (log.text += d.toString()));
@@ -434,7 +434,7 @@ describe.runIf(enabled)('self-managed engine: the built server, booted the way t
       OAUTH_ENABLED: 'true',
       PORT: String(port),
     };
-    const mcp = spawn(process.execPath, [MCP], { env: mcpEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+    const mcp = spawn('node', [MCP], { env: mcpEnv, stdio: ['ignore', 'pipe', 'pipe'] });
     satellites.push(mcp);
     let log = '';
     mcp.stdout?.on('data', (d: Buffer) => (log += d.toString()));

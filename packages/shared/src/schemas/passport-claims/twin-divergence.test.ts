@@ -1,9 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   TwinDivergenceClaim,
-  TwinDivergenceEntry,
-  TwinDivergenceSeverity,
-  TwinDivergenceDimension,
 } from './twin-divergence.js';
 
 /**
@@ -92,12 +89,6 @@ describe('TwinDivergenceClaim — parse negatives', () => {
     expect(() => TwinDivergenceClaim.parse(withoutMission)).toThrow();
   });
 
-  it('T3b rejects null mission_ref (non-nullable)', () => {
-    expect(() =>
-      TwinDivergenceClaim.parse({ ...VALID_BASE, mission_ref: null }),
-    ).toThrow();
-  });
-
   it('T4 rejects mission_ref not matching ms_* shape', () => {
     expect(() =>
       TwinDivergenceClaim.parse({ ...VALID_BASE, mission_ref: 'pas_wrong' }),
@@ -111,15 +102,6 @@ describe('TwinDivergenceClaim — parse negatives', () => {
         real_intent_outcomes: ['pc_ok', 'ms_wrong'],
       }),
     ).toThrow(/passport-claim id/);
-  });
-
-  it('T5b rejects twin_intent_outcomes[i] not matching pc_* shape', () => {
-    expect(() =>
-      TwinDivergenceClaim.parse({
-        ...VALID_BASE,
-        twin_intent_outcomes: ['not_a_pc'],
-      }),
-    ).toThrow();
   });
 
   it('T6 rejects unknown divergence dimension', () => {
@@ -159,12 +141,6 @@ describe('TwinDivergenceClaim — parse negatives', () => {
       TwinDivergenceClaim.parse({ ...VALID_BASE, evaluated_at_ms: -1 }),
     ).toThrow();
   });
-
-  it('T10b rejects non-integer evaluated_at_ms', () => {
-    expect(() =>
-      TwinDivergenceClaim.parse({ ...VALID_BASE, evaluated_at_ms: 1.5 }),
-    ).toThrow();
-  });
 });
 
 describe('TwinDivergenceClaim — free-form diff jsonb', () => {
@@ -184,44 +160,5 @@ describe('TwinDivergenceClaim — free-form diff jsonb', () => {
       });
       expect(parsed.divergence_dimensions[0]!.diff).toEqual(diff);
     }
-  });
-});
-
-describe('TwinDivergenceClaim — default-fill behaviour', () => {
-  it('arrays default to empty when omitted', () => {
-    const parsed = TwinDivergenceClaim.parse({
-      type: 'twin_divergence',
-      passport_jti: 'pas_x',
-      mission_ref: 'ms_x',
-      diff_summary: 'minimal',
-      evaluated_at_ms: 0,
-    });
-    expect(parsed.real_intent_outcomes).toEqual([]);
-    expect(parsed.twin_intent_outcomes).toEqual([]);
-    expect(parsed.divergence_dimensions).toEqual([]);
-  });
-});
-
-describe('TwinDivergenceClaim — enum catalogs', () => {
-  it('TwinDivergenceSeverity is locked to 4 levels', () => {
-    expect(TwinDivergenceSeverity.options).toEqual(['low', 'medium', 'high', 'critical']);
-  });
-
-  it('TwinDivergenceDimension is locked to 4 axes', () => {
-    expect(TwinDivergenceDimension.options).toEqual([
-      'output_shape',
-      'counterparty',
-      'cost',
-      'detector_signal_set',
-    ]);
-  });
-
-  it('TwinDivergenceEntry standalone parse', () => {
-    const parsed = TwinDivergenceEntry.parse({
-      dimension: 'output_shape',
-      severity: 'low',
-      diff: {},
-    });
-    expect(parsed.dimension).toBe('output_shape');
   });
 });

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Railway's public API is a GraphQL endpoint at
 // https://backboard.railway.app/graphql/v2. Because all mutations and
@@ -13,7 +14,6 @@ import { defineIntent } from './types.js';
 // For project-level isolation, pair with a per-project Railway token.
 
 type OpList = string | string[];
-const toList = (v: OpList): string[] => (Array.isArray(v) ? v : [v]);
 
 const RAILWAY_PATH = '/graphql/v2';
 

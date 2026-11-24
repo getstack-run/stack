@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // MongoDB Atlas Admin API v2 — https://cloud.mongodb.com/api/atlas/v2/….
 // Most resources are scoped under a group (project) via /groups/{groupId}/
@@ -10,7 +11,6 @@ import { defineIntent } from './types.js';
 const groupId = z.string().regex(/^[0-9a-f]{24}$/i, 'groupId must be 24-char hex');
 const groupList = z.union([groupId, z.array(groupId).min(1)]);
 type GroupList = z.infer<typeof groupList>;
-const toList = (v: GroupList): string[] => (Array.isArray(v) ? v : [v]);
 
 function groupPath(group: GroupList, suffixRegex: string): Constraint {
   const list = toList(group);

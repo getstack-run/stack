@@ -13,7 +13,8 @@
 // retrieval. Until then this matches the storage model of `aws cli`,
 // `gcloud`, etc.
 
-import { stdout, stderr, env, exit, platform } from 'node:process';
+import { stdout, stderr, env, platform } from 'node:process';
+import { exit } from './exit.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { mkdir, writeFile, readFile, chmod, unlink, stat } from 'node:fs/promises';
@@ -262,15 +263,21 @@ async function pollToken(deviceCode: string, clientId: string, intervalSeconds: 
 
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, interval));
-    const res = await fetch(`${API_URL}/oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-        device_code: deviceCode,
-        client_id: clientId,
-      }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${API_URL}/oauth/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+          device_code: deviceCode,
+          client_id: clientId,
+        }),
+      });
+    } catch {
+      // One dropped request does not end a sign-in that polls for 15 minutes: try again at the next interval.
+      continue;
+    }
     const data = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; scope?: string; error?: string | { code?: string; message?: string } };
     if (res.ok && data.access_token && data.refresh_token) {
       return { access_token: data.access_token, refresh_token: data.refresh_token, scope: data.scope ?? requestedScope() };

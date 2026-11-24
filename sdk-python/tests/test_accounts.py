@@ -1159,3 +1159,15 @@ def test_set_budget_refuses_a_bad_budget_before_any_request(cents: Any) -> None:
     with pytest.raises(ValueError, match="monthly_budget_cents"):
         asyncio.run(AsyncAccountsService(aclient).set_budget(ACCT, cents))  # type: ignore[arg-type]
     assert client.calls == [] and aclient.calls == []
+
+
+def test_add_piece_sends_the_key_and_refuses_a_bad_one_before_any_request() -> None:
+    seen: list[httpx.Request] = []
+    accounts = AccountsService(_recording_client(seen, 201))
+    accounts.add_piece("acct_1", {"piece": "inbox"}, idempotency_key="add-inbox-0001")
+    assert [(r.method, r.url.path) for r in seen] == [("POST", "/v1/accounts/acct_1/pieces")]
+    assert json.loads(seen[0].content) == {"piece": "inbox"}
+    assert seen[0].headers["Idempotency-Key"] == "add-inbox-0001"
+    with pytest.raises(ValueError):
+        accounts.add_piece("acct_1", {"piece": "inbox"}, idempotency_key="short")
+    assert len(seen) == 1

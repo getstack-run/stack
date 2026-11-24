@@ -61,7 +61,7 @@ function megabytes(bytes: number): string {
 }
 
 /** A drive file id attaches that drive file; anything else is a local file, read and sent inline. */
-export function readAttachments(args: string[]): EmailAttachment[] {
+function readAttachments(args: string[]): EmailAttachment[] {
   const attachments: EmailAttachment[] = [];
   let inlineBytes = 0;
   for (const value of repeated(args, '--attach')) {

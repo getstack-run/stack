@@ -39,7 +39,15 @@ describe('API runtime image', () => {
   it('SBW3 copies the published schema bundle next to the built shared package', () => {
     // The hosted API image, or in the engine tree the engine's own image: both carry the bundle.
     const root = join(here, '..', '..', '..');
-    const dockerfile = readFileSync([join(root, 'Dockerfile'), join(root, '..', '..', 'deploy', 'docker', 'Dockerfile')].find((p) => existsSync(p))!, 'utf8');
+    const hosted = join(root, 'Dockerfile');
+    if (existsSync(hosted)) {
+      // The hosted image copies the release bundle, which adds the file named in the build plan.
+      const plan = readFileSync(join(root, '..', '..', 'scripts', 'release-image.mjs'), 'utf8');
+      expect(plan).toContain("'packages/shared/src/generated/schemas-bundle.json'");
+      expect(readFileSync(hosted, 'utf8')).toMatch(/^COPY --link --from=bundle \/ \/app\/\r?$/m);
+      return;
+    }
+    const dockerfile = readFileSync(join(root, '..', '..', 'deploy', 'docker', 'Dockerfile'), 'utf8');
     expect(dockerfile).toMatch(
       /COPY --from=builder \/app\/packages\/shared\/src\/generated\/schemas-bundle\.json\s+packages\/shared\/src\/generated\/schemas-bundle\.json/,
     );

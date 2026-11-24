@@ -212,6 +212,17 @@ describe('AccountsService', () => {
     ]);
   });
 
+  it('adds a piece to an open account with an idempotency key', async () => {
+    const calls = stubFetch();
+    const accounts = stack().accounts;
+    await accounts.addPiece(ACCOUNT, { piece: 'inbox' }, { idempotencyKey: 'add-inbox-0001' });
+    expect(calls.map((c) => [c.method, c.path, c.body, c.headers['Idempotency-Key']])).toEqual([
+      ['POST', `/v1/accounts/${ACCOUNT}/pieces`, { piece: 'inbox' }, 'add-inbox-0001'],
+    ]);
+    await expect(accounts.addPiece(ACCOUNT, { piece: 'inbox' }, { idempotencyKey: 'short' })).rejects.toThrow(TypeError);
+    expect(calls).toHaveLength(1);
+  });
+
   it('sends reply_to_message in the body of an email, a text and a call', async () => {
     const calls = stubFetch();
     const accounts = stack().accounts;

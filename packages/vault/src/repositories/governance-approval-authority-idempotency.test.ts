@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import {
   createDb,
@@ -12,13 +12,14 @@ import { GovernanceApprovalRepository } from './governance-approval-repo.js';
 const DATABASE_URL = process.env.DATABASE_URL ?? process.env.STACK_TEST_DATABASE_URL;
 const RUN = Date.now().toString(36);
 const OPERATOR_ID = `op_gvr_authority_${RUN}`;
-const APPROVAL_ID = `gvr_authority_${RUN}`;
+let approvalSeq = 0;
 const PAYLOAD_HASH = sha256('{"reason_code":"principal_request"}');
 const KEY_HASH = sha256('erase-operation-one');
 
 describe.skipIf(!DATABASE_URL)('GovernanceApprovalRepository authority idempotent consume', () => {
   let db: Database;
   let repo: GovernanceApprovalRepository;
+  let approvalId = '';
 
   beforeAll(async () => {
     db = createDb(DATABASE_URL!);
@@ -28,8 +29,14 @@ describe.skipIf(!DATABASE_URL)('GovernanceApprovalRepository authority idempoten
       email: `${OPERATOR_ID}@example.invalid`,
       api_key_hash: `hash-${RUN}`,
     });
+  });
+
+  // Each test has an approval of its own, so neither depends on the other having run (the files run in random order).
+  beforeEach(async () => {
+    approvalSeq += 1;
+    approvalId = `gvr_authority_${RUN}_${approvalSeq}`;
     await db.insert(governanceApprovals).values({
-      id: APPROVAL_ID,
+      id: approvalId,
       operator_id: OPERATOR_ID,
       member_id: null,
       action: 'authority_proof_erase',
@@ -50,7 +57,7 @@ describe.skipIf(!DATABASE_URL)('GovernanceApprovalRepository authority idempoten
 
   it('has exactly one CAS winner and returns the committed row to the exact concurrent retry', async () => {
     const input = {
-      id: APPROVAL_ID,
+      id: approvalId,
       operatorId: OPERATOR_ID,
       action: 'authority_proof_erase',
       resourceId: 'prf_one',
@@ -71,6 +78,15 @@ describe.skipIf(!DATABASE_URL)('GovernanceApprovalRepository authority idempoten
   });
 
   it('does not consume on a different action, resource, payload, or key commitment', async () => {
+    await repo.consumeAuthorityIdempotently({
+      id: approvalId,
+      operatorId: OPERATOR_ID,
+      action: 'authority_proof_erase',
+      resourceId: 'prf_one',
+      payloadHash: PAYLOAD_HASH,
+      idempotencyKeyHash: KEY_HASH,
+      now: new Date(),
+    });
     for (const mismatch of [
       { action: 'authority_binding_erase' },
       { resourceId: 'prf_other' },
@@ -78,7 +94,7 @@ describe.skipIf(!DATABASE_URL)('GovernanceApprovalRepository authority idempoten
       { idempotencyKeyHash: sha256('different-key') },
     ]) {
       const result = await repo.consumeAuthorityIdempotently({
-        id: APPROVAL_ID,
+        id: approvalId,
         operatorId: OPERATOR_ID,
         action: 'authority_proof_erase',
         resourceId: 'prf_one',

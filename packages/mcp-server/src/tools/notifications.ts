@@ -19,11 +19,6 @@ export const NOTIFICATIONS_ANNOTATIONS: Readonly<Record<string, StackToolAnnotat
   stack_delete_notification_rule: hint.destructive('Delete notification rule'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const NOTIFICATIONS_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_send_verification_code: 'One-time verification code flow.',
-  stack_verify_delivery_method: 'Accepts a one-time verification code.',
-};
 
 /** Notification delivery methods and notification rules. */
 export function registerNotificationsTools(server: ToolRegistrar, ctx: ToolContext): void {

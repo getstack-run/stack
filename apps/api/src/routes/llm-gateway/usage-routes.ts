@@ -10,6 +10,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ListLlmUsageQuery, StackError, SummaryLlmUsageQuery } from '@stack/shared';
 import type { Services } from '../../config/services.js';
+import { scopeToCallerAgent } from '../../middleware/agent-scope.js';
 
 export async function listLlmUsage(
   services: Services,
@@ -31,7 +32,7 @@ export async function listLlmUsage(
     ...(parsed.data.provider ? { provider: parsed.data.provider } : {}),
     ...(parsed.data.passport_jti ? { passportJti: parsed.data.passport_jti } : {}),
     ...(parsed.data.mission_id ? { missionId: parsed.data.mission_id } : {}),
-    ...(parsed.data.agent_id ? { agentId: parsed.data.agent_id } : {}),
+    ...(scopeToCallerAgent(request, parsed.data.agent_id) ? { agentId: scopeToCallerAgent(request, parsed.data.agent_id)! } : {}),
     ...(parsed.data.surface ? { surface: parsed.data.surface } : {}),
     ...(parsed.data.provider_payer ? { providerPayer: parsed.data.provider_payer } : {}),
     ...(parsed.data.stack_fee_payer ? { stackFeePayer: parsed.data.stack_fee_payer } : {}),
@@ -67,7 +68,7 @@ export async function summarizeLlmUsage(
     ...(parsed.data.provider ? { provider: parsed.data.provider } : {}),
     ...(parsed.data.passport_jti ? { passportJti: parsed.data.passport_jti } : {}),
     ...(parsed.data.mission_id ? { missionId: parsed.data.mission_id } : {}),
-    ...(parsed.data.agent_id ? { agentId: parsed.data.agent_id } : {}),
+    ...(scopeToCallerAgent(request, parsed.data.agent_id) ? { agentId: scopeToCallerAgent(request, parsed.data.agent_id)! } : {}),
     ...(parsed.data.surface ? { surface: parsed.data.surface } : {}),
     ...(parsed.data.provider_payer ? { providerPayer: parsed.data.provider_payer } : {}),
     ...(parsed.data.stack_fee_payer ? { stackFeePayer: parsed.data.stack_fee_payer } : {}),

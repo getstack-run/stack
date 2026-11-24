@@ -1,6 +1,7 @@
-import { ToolSetController } from '@stack/mcp-server';
+import { ToolSetController, type ToolGroupPolicy } from '@stack/mcp-server';
 import type { ToolSetSource } from '../extension.js';
 import type { SessionToolSet } from './types.js';
+import type { PiecesMember, ToolPiecesStore } from './tool-pieces-store.js';
 
 /** The signed forwarded-client value for a read made now, as the field a read takes, or nothing. */
 const forwardedClientOf = (signed: (() => string | undefined) | undefined): { forwardedClient?: string } => {
@@ -8,52 +9,89 @@ const forwardedClientOf = (signed: (() => string | undefined) | undefined): { fo
   return value ? { forwardedClient: value } : {};
 };
 
-/** A session that has not been asked about its pieces for this long is asked again before it answers `tools/list`. */
-export const TOOL_SET_STALE_MS = 5_000;
-
 /**
  * What decides which tools one session lists (the MCP tool list design): an agent's session lists the
  * agent's tools of the pieces its account has on, an owner's or a member's the administration tools and the
- * agent-level tools of any piece one of its accounts has on. The pieces are read from the API with the
- * session's own bearer, so what the API says about the caller is all there is to it.
+ * agent-level tools of any piece one of its accounts has on. The pieces are read from the API with a session's own
+ * bearer, so what the API says about the caller is all there is to it.
+ *
+ * The pieces are read once for all the sessions of one principal on this process (`ToolPiecesStore`): when the first
+ * opens, then when the API says the account changed or the reading is old (`tool-pieces-store.ts`). A session reads
+ * only when there is no reading to share; every other session of the principal gets the answer the first one read, and a
+ * later change reaches all of them from the one read.
  *
  * A read that fails leaves the list as it was (a new session lists the core only): fewer tools is the safe way
- * to be wrong, and the next `tools/list`, the interval and the API's notice read again.
+ * to be wrong. The next read waits out a pause that grows with each failure in a row, so a failing API is not asked again
+ * by every call; the next `tools/list` after it, the interval and the API's notice read again.
  */
 export async function createSessionToolSet(
   source: ToolSetSource,
-  session: { apiUrl: string; bearer: string; fetchImpl: typeof fetch; timeoutMs: number; audience: 'agent' | 'owner'; now: () => number; logger?: Pick<Console, 'error'>; forwardedClient?: () => string | undefined },
+  store: ToolPiecesStore,
+  session: { principal: string; apiUrl: string; bearer: string; fetchImpl: typeof fetch; timeoutMs: number; audience: 'agent' | 'owner'; agentToolsToOwner?: boolean; groups?: ToolGroupPolicy; initialGroups?: readonly string[]; connectUrl?: string; logger?: Pick<Console, 'error'>; forwardedClient?: () => string | undefined },
 ): Promise<SessionToolSet> {
   const read = () => source.read({ apiUrl: session.apiUrl, bearer: session.bearer, fetchImpl: session.fetchImpl, timeoutMs: session.timeoutMs, ...(session.logger ? { logger: session.logger } : {}), ...forwardedClientOf(session.forwardedClient) });
-  const first = await read().catch(() => null);
-  const controller = new ToolSetController(session.audience, first?.pieces ?? []);
-  let inFlight: Promise<void> | null = null;
-  const toolSet: SessionToolSet = {
-    controller,
-    operatorId: first?.operatorId,
-    readAt: first ? session.now() : 0,
-    refresh: async () => {
-      if (inFlight) return inFlight;
-      const run = (async () => {
-        try {
-          const latest = await read();
-          if (!latest) return;
-          toolSet.operatorId = latest.operatorId;
-          toolSet.readAt = session.now();
-          controller.update(latest.pieces);
-        } catch {
-          // The list stays as it was.
-        }
-      })();
-      inFlight = run;
+  let rejected = false;
+  let controller: ToolSetController | undefined;
+  let operatorId: string | undefined;
+  const member: PiecesMember = {
+    read,
+    apply: (reading) => {
+      operatorId = reading.operatorId;
+      controller?.update(reading.pieces);
+    },
+    markRejected: () => {
+      rejected = true;
+    },
+    isRejected: () => rejected,
+  };
+  // Join before anything is awaited: the account is then held by this session while its first read is under way, so a
+  // session of the principal that ends meanwhile cannot take the account away from it.
+  const account = store.join(session.principal, member);
+  // The first session of a principal reads; the others take what was read.
+  if (!account.reading && account.due(store.now())) await account.read(member);
+  const first = account.reading;
+  operatorId = first?.operatorId;
+  const ownController = new ToolSetController(session.audience, first?.pieces ?? [], {
+    ...(session.agentToolsToOwner ? { agentToolsToOwner: true } : {}),
+    ...(session.groups ? { groups: session.groups } : {}),
+    ...(session.initialGroups ? { initialGroups: session.initialGroups } : {}),
+    ...(session.connectUrl ? { connectUrl: session.connectUrl } : {}),
+  });
+  controller = ownController;
+  let detached = false;
+  return {
+    controller: ownController,
+    get operatorId() {
+      return operatorId;
+    },
+    get readAt() {
+      return account.readAt;
+    },
+    get rejected() {
+      return rejected;
+    },
+    async refresh() {
       try {
-        await run;
-      } finally {
-        if (inFlight === run) inFlight = null;
+        await account.read(member);
+      } catch {
+        // The list stays as it was.
       }
     },
+    listIsStale: (now) => account.due(now),
+    callNeedsReread(body, now) {
+      const called = calledToolNames(body);
+      if (called.length === 0) return false;
+      if (account.readAt === 0) return account.due(now);
+      // A tool the rules list but whose group is off is refused with the group to switch on: reading the pieces again
+      // cannot change that, so only a tool the rules do not list asks for a new reading.
+      return called.some((name) => !ownController.listedByRules(name)) && account.dueForUnlistedCall(now);
+    },
+    detach() {
+      if (detached) return;
+      detached = true;
+      store.leave(session.principal, member);
+    },
   };
-  return toolSet;
 }
 
 /** Whether a request body asks for the tool list: a single call or a batch containing one. */
@@ -64,7 +102,7 @@ export function asksForToolList(body: unknown): boolean {
 }
 
 /** The names of the tools a request body calls: a single `tools/call` or the ones in a batch. */
-export function calledToolNames(body: unknown): string[] {
+function calledToolNames(body: unknown): string[] {
   const names: string[] = [];
   for (const message of Array.isArray(body) ? body : [body]) {
     if (typeof message !== 'object' || message === null || (message as { method?: unknown }).method !== 'tools/call') continue;
@@ -72,18 +110,4 @@ export function calledToolNames(body: unknown): string[] {
     names.push(typeof name === 'string' ? name : '');
   }
   return names;
-}
-
-/**
- * Whether the session's pieces are read again before a tool call is dispatched: when they were never read
- * successfully, or when a tool the call names is not listed now and the last read is older than the window
- * `tools/list` uses. A call for a tool that is still not listed after the read is refused as before.
- */
-export function toolCallNeedsReread(toolSet: Pick<SessionToolSet, 'controller' | 'readAt'>, body: unknown, nowMs: number): boolean {
-  const called = calledToolNames(body);
-  if (called.length === 0) return false;
-  if (toolSet.readAt === 0) return true;
-  if (nowMs - toolSet.readAt <= TOOL_SET_STALE_MS) return false;
-  const listed = new Set(toolSet.controller.listedNames());
-  return called.some((name) => !listed.has(name));
 }

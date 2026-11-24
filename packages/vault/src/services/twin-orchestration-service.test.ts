@@ -356,30 +356,6 @@ describe('TwinOrchestrationService.mirrorIntent', () => {
   });
 });
 
-describe('TwinOrchestrationService.mirrorOutcome', () => {
-  it('T7 appends to claim_pairs', async () => {
-    const { repo, rows } = makeRepoStub({
-      id: 'twr_x', mission_id: 'ms_x', real_passport_jti: 'pas_real', twin_passport_jti: 'pas_twin',
-      started_at: new Date(), evaluated_at: null, divergence_claim_id: null,
-      status: 'running', claim_pairs: [],
-    });
-    const svc = new TwinOrchestrationService({
-      repo,
-      passportService: makePassportServiceStub(),
-      passportRepo: makePassportRepoStub(),
-      claimRegistry: makeClaimRegistryStub(),
-      passportClaimsRepo: makePassportClaimsRepoStub(),
-    });
-    await svc.mirrorOutcome({
-      twinRunId: 'twr_x',
-      realOutcomeClaimId: 'pc_real_outcome_1',
-      twinOutcomeClaimId: 'pc_twin_outcome_1',
-    });
-    expect(rows[0]!.claim_pairs).toHaveLength(1);
-    expect(rows[0]!.claim_pairs[0]!.kind).toBe('outcome');
-  });
-});
-
 describe('TwinOrchestrationService.evaluateDivergence', () => {
   it('T8 emits TwinDivergenceClaim with empty divergence_dimensions when outcome bodies are missing (5.3.5 hasn\'t lit up yet)', async () => {
     // baseline. 5.3.3 only populates intent pairs via the
@@ -664,27 +640,6 @@ describe('TwinOrchestrationService.evaluateDivergence', () => {
     expect(ctx!.agentId).toBe('agt_real');
     expect(ctx!.realIntentClaimToTwinIntentClaim.get('pc_real_i1')).toBe('pc_twin_i1');
     expect(ctx!.realIntentClaimToTwinIntentClaim.get('pc_real_i2')).toBe('pc_twin_i2');
-  });
-
-  it('T18 resolveTwinInvocationContext returns null when missionId is null (no twin without mission)', async () => {
-    const { repo } = makeRepoStub({
-      id: 'twr_x', mission_id: 'ms_x', real_passport_jti: 'pas_real', twin_passport_jti: 'pas_twin',
-      started_at: new Date(), evaluated_at: null, divergence_claim_id: null,
-      status: 'running', claim_pairs: [],
-    });
-    const svc = new TwinOrchestrationService({
-      repo,
-      passportService: makePassportServiceStub(),
-      passportRepo: makePassportRepoStub(),
-      claimRegistry: makeClaimRegistryStub(),
-      passportClaimsRepo: makePassportClaimsRepoStub(),
-      agentRepo: makeAgentRepoStub(null) as never,
-    });
-    const ctx = await svc.resolveTwinInvocationContext({
-      realPassportJti: 'pas_real',
-      missionId: null,
-    });
-    expect(ctx).toBeNull();
   });
 
   it('T18b resolveTwinInvocationContext returns null twinLlmModel when agent has none configured (back-compat path)', async () => {

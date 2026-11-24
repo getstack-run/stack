@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // PagerDuty REST API — https://developer.pagerduty.com/api-reference.
 // Base: api.pagerduty.com/…. Incidents, services, schedules, etc. are
@@ -8,8 +9,6 @@ import { defineIntent } from './types.js';
 
 const pdId = z.string().regex(/^P[A-Z0-9]{6}$/);
 const pdIdList = z.union([pdId, z.array(pdId).min(1)]);
-type PdIdList = z.infer<typeof pdIdList>;
-const toList = (v: PdIdList): string[] => (Array.isArray(v) ? v : [v]);
 
 export const pagerdutyIntents = [
   defineIntent({

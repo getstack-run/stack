@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Replicate API — https://replicate.com/docs/reference/http. Base:
 // api.replicate.com/v1/…. Intents gate on method + path and, where
@@ -9,7 +10,6 @@ import { defineIntent } from './types.js';
 
 const versionList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 type VersionList = z.infer<typeof versionList>;
-const toList = (v: VersionList): string[] => (Array.isArray(v) ? v : [v]);
 
 function versionConstraint(version: VersionList): Constraint {
   const list = toList(version);

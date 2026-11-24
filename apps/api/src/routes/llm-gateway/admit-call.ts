@@ -19,7 +19,7 @@ import type { AdmittedCall } from './types.js';
 
 /** What the provider call is, before the caller is known: the body it carries, its method, and where it goes. */
 /** Which connection of the provider the call runs on, by name or id; needed only when the caller may use several. */
-export const CONNECTION_HEADER = 'x-stack-connection';
+const CONNECTION_HEADER = 'x-stack-connection';
 
 export interface CallShape {
   body: Record<string, unknown>;

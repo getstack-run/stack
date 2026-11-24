@@ -13,6 +13,7 @@ import type { Services } from '../config/services.js';
 import { env } from '../config/env.js';
 import { auditCtx } from '../middleware/audit.js';
 import { enforceGovernanceStepUp } from '../middleware/governance-stepup.js';
+import { announceAccessRevoked } from '@stack/vault';
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]']);
 
@@ -141,6 +142,8 @@ export function registerMemberRoutes(app: FastifyInstance, services: Services) {
 
     const member = await services.member.updateAccess(request.params.id, request.operatorId, input);
     if (!member) throw new NotFoundError('Member', request.params.id);
+    // A member's role and connections decide what their bearer may do: what a service remembers of it is dropped now.
+    await announceAccessRevoked(services.redis, { operatorId: request.operatorId, kind: 'member' });
 
     await services.audit.write({
       ctx: auditCtx(request),
@@ -158,6 +161,7 @@ export function registerMemberRoutes(app: FastifyInstance, services: Services) {
     const start = Date.now();
 
     await services.member.revoke(request.params.id, request.operatorId);
+    await announceAccessRevoked(services.redis, { operatorId: request.operatorId, kind: 'member' });
 
     await services.audit.write({
       ctx: auditCtx(request),

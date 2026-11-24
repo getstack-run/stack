@@ -1,21 +1,12 @@
 import { z } from 'zod';
-import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { eqOrIn, toList } from './support/constraint-helpers.js';
 
 // Notion API — https://developers.notion.com/reference. All requests go
 // to api.notion.com/v1/…. Pages and databases are identified by UUID
 // (dashed or undashed). Intents gate on the pathname + body parent IDs.
 
 const idList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
-type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
-
-function eqOrIn(path: string, ids: IdList): Constraint {
-  const list = toList(ids);
-  return list.length === 1
-    ? { path, op: 'eq', value: list[0]! }
-    : { path, op: 'in', value: list };
-}
 
 export const notionIntents = [
   defineIntent({

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { escapeRegex, toList } from './support/constraint-helpers.js';
 
 // Zendesk Support API v2 — https://developer.zendesk.com/api-reference/.
 // Base: <subdomain>.zendesk.com/api/v2/…. The subdomain lives in the host
@@ -12,11 +13,6 @@ const idList = z.union([
   z.array(z.string().min(1).max(64)).min(1),
 ]);
 type IdList = z.infer<typeof idList>;
-const toList = (v: IdList): string[] => (Array.isArray(v) ? v : [v]);
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.\\+*?()|[\]{}^$]/g, (m) => `\\${m}`);
-}
 
 function ticketPath(ticket_id: IdList, suffix: string): Constraint {
   const ids = toList(ticket_id).map(escapeRegex);

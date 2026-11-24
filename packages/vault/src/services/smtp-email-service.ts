@@ -78,7 +78,7 @@ export function smtpConfigFromUrl(
   };
 }
 
-export function assertSmtpConfig(config: SmtpConfig): void {
+function assertSmtpConfig(config: SmtpConfig): void {
   if (!config.host) throw new Error('[BOOT] SMTP host is required');
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
     throw new Error('[BOOT] SMTP port is invalid');

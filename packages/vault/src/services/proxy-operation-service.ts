@@ -7,6 +7,7 @@ import type {
   ProxyOperationTransaction,
 } from '../repositories/proxy-operation-repo.js';
 import { NO_PROXY_HOLDS, type ProxyHoldLedger } from './spend/spend-ledger.js';
+import type { ProxyPostResponseStep } from '../repositories/proxy-operation/types.js';
 import * as accounting from './proxy-operation/accounting.js';
 import * as dispatch from './proxy-operation/dispatch.js';
 import {
@@ -266,7 +267,7 @@ export class ProxyOperationService {
     operatorId: string;
     operationId: string;
     token: string;
-    step: import('../repositories/proxy-operation-repo.js').ProxyPostResponseStep;
+    step: ProxyPostResponseStep;
     intentClaimId?: string;
     outcomeClaimId?: string;
   }) {

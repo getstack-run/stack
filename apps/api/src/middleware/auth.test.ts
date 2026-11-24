@@ -595,3 +595,29 @@ describe('agent JWT replay protection ordering', () => {
     expect(fixture.events).toEqual([]);
   });
 });
+
+describe('the option that lets an owner session act as an agent', () => {
+  const owner = () => fakeServices({ aud: SESSION_JWT_AUDIENCE, payload: {}, passportClaims: { jti: 'pp_agent', stk: { operator_id: 'op_acme', agent_id: 'agt_michael', mission_ids: ['ms_1'], services: [] } } });
+  const withPassport = () => {
+    const req = fakeRequest();
+    (req.headers as Record<string, string>)['x-passport-token'] = 'pp.jwt';
+    return req;
+  };
+
+  it('adopts the Passport\'s agent only on a route that asks for it', async () => {
+    const asked = withPassport();
+    await createAuthMiddleware(owner(), { actAsPassportAgent: true })(asked, fakeReply);
+    expect((asked as unknown as Record<string, unknown>)['agentId']).toBe('agt_michael');
+    const notAsked = withPassport();
+    await createAuthMiddleware(owner())(notAsked, fakeReply);
+    expect((notAsked as unknown as Record<string, unknown>)['agentId']).toBeUndefined();
+  });
+
+  it('runs after the member floor: a read-only member never becomes an actor', async () => {
+    const services = fakeServices({ aud: SESSION_JWT_AUDIENCE, payload: { member_id: 'mem_ro' }, passportClaims: { jti: 'pp_agent', stk: { operator_id: 'op_acme', agent_id: 'agt_michael', mission_ids: ['ms_1'], services: [] } } });
+    const req = withPassport();
+    (req as unknown as { method: string }).method = 'POST';
+    await expect(createAuthMiddleware(services, { actAsPassportAgent: true })(req, fakeReply)).rejects.toThrow();
+    expect((req as unknown as Record<string, unknown>)['agentId']).toBeUndefined();
+  });
+});

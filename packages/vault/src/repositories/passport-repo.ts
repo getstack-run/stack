@@ -259,6 +259,7 @@ export class PassportRepository {
       columns: {
         jti: true,
         operator_id: true,
+        agent_id: true,
         expires_at: true,
         parent_passport_id: true,
       },

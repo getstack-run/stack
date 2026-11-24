@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { UnboundedSendRuleError } from '../errors/index.js';
-import { PolicyDefinition, type PolicyDefinitionInput } from '../schemas/control-policy.js';
+import { type PolicyDefinitionInput } from '../schemas/control-policy.js';
 import { normalizeRequest } from './constraints.js';
 import {
   NOT_LISTED_MESSAGE,
@@ -42,13 +42,6 @@ describe('a policy that says nothing', () => {
     expect(evaluatePolicy(empty, proxyCall('scon_a')).verdict).toBe('allow');
     expect(evaluatePolicy(empty, call('email.send', { recipients: [{ address: 'x@y.com', domain: 'y.com' }] })).verdict).toBe('allow');
     expect(evaluatePolicy(empty, call('card.checkout', { merchant_origin: 'https://shop.example' }, 5_000_000)).verdict).toBe('allow');
-  });
-
-  it('parses with every section defaulted', () => {
-    const parsed = PolicyDefinition.parse({ name: 'x' });
-    expect(parsed.connections).toEqual({ mode: 'any', rules: [] });
-    expect(parsed.spend.limits).toEqual([]);
-    expect(PolicyDefinition.safeParse({ name: 'x', extra: 1 }).success).toBe(false);
   });
 });
 

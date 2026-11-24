@@ -21,9 +21,6 @@ import { noExtra } from './control-socket.js';
 // from STACK_AGENT_WALLET_KEY, never from argv; it stays in this process and is never printed. The SDK refuses to load it
 // inside STACK's sandbox. Only USDC on Base with x402's exact scheme can be paid, and only over https.
 
-export const PAY_USAGE =
-  'pay <account> <url> --passport-stdin [--wallet-key-file <path>] [--max-cents <n>] [--method <m>] [--header "Name: value"]... [--data <text>] [--out <file>]';
-
 const KEY_ARGV_FLAGS = new Set(['--wallet-key', '--key', '--private-key']);
 
 function readKey(file: string | undefined): AgentWalletKey {

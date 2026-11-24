@@ -51,7 +51,7 @@ type VerifiedPassport = Awaited<ReturnType<Services['passport']['verify']>>;
  * JWT identifier. Rotating transport authentication therefore cannot reset a
  * caller's operation-read budget.
  */
-export function proxyOperationReadPrincipal(request: FastifyRequest): string {
+function proxyOperationReadPrincipal(request: FastifyRequest): string {
   if (request.agentId) return `agent:${request.agentId}`;
   if (request.memberId) return `member:${request.memberId}`;
   if (request.oauthClientId) return `oauth-client:${request.oauthClientId}`;
@@ -69,7 +69,7 @@ function privateNoStore(reply: FastifyReply): void {
   reply.header('Expires', '0');
 }
 
-export function humanProxyOperationState(metadata: ProxyOperationMetadata): string {
+function humanProxyOperationState(metadata: ProxyOperationMetadata): string {
   if (metadata.reconciliationState === 'confirmed') return 'Confirmed by provider';
   if (metadata.reconciliationState === 'contradictory') return 'Provider outcome unknown';
   if (metadata.deliveryState === 'response_received' && metadata.replayState === 'expired') {
@@ -86,12 +86,12 @@ export function humanProxyOperationState(metadata: ProxyOperationMetadata): stri
  * What a decision wake names a proxied write by: the SHA-256 of the operation id the agent sent, which is all STACK
  * keeps of it. The agent hashes its own id to match.
  */
-export function proxyOperationItemId(operationKey: string): string {
+function proxyOperationItemId(operationKey: string): string {
   return `sha256:${sha256(operationKey)}`;
 }
 
 /** How a reconciliation that reached an end ended the write, as a decision names it; null while it has not ended. */
-export function reconciledResult(metadata: Pick<ProxyOperationMetadata, 'reconciliationState' | 'reconciliationProviderStatus'>):
+function reconciledResult(metadata: Pick<ProxyOperationMetadata, 'reconciliationState' | 'reconciliationProviderStatus'>):
   'succeeded' | 'failed' | 'not_found' | 'contradictory' | 'unresolved' | null {
   if (metadata.reconciliationState === 'confirmed') {
     if (metadata.reconciliationProviderStatus === 'succeeded') return 'succeeded';
@@ -183,7 +183,7 @@ async function resolveRecoveryHuman(services: Services, request: FastifyRequest)
   };
 }
 
-export function assertRecoveryOrigin(originHeader: string | undefined): void {
+function assertRecoveryOrigin(originHeader: string | undefined): void {
   let expected: string;
   try { expected = new URL(deployment().dashboardUrl).origin; }
   catch { throw new StackError('Dashboard origin configuration is invalid', 'SERVICE_UNAVAILABLE', 503); }

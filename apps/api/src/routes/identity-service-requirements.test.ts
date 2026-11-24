@@ -76,6 +76,24 @@ async function makeApp() {
 }
 
 describe('service identity requirement routes', () => {
+  it('refuses a service the account is not connected to in words, instead of answering an empty list', async () => {
+    const { app, identity } = await makeApp();
+    identity.getServiceRequirements.mockResolvedValue([]);
+    const response = await app.inject({ method: 'GET', url: '/v1/services/no_such_service/requirements', headers: { authorization: 'Bearer readonly' } });
+    expect(response.statusCode).toBe(404);
+    const { error } = response.json() as { error: { code: string; message: string } };
+    expect(error.code).toBe('SERVICE_NOT_CONNECTED');
+    expect(error.message).toContain('"no_such_service"');
+  });
+
+  it('still answers an empty list for a connected service that has no requirement', async () => {
+    const { app, identity } = await makeApp();
+    identity.getServiceRequirements.mockResolvedValue([]);
+    const response = await app.inject({ method: 'GET', url: '/v1/services/svc_owner/requirements', headers: { authorization: 'Bearer readonly' } });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([]);
+  });
+
   it('keeps GET as a raw operator-scoped array', async () => {
     const { app, identity } = await makeApp();
     const response = await app.inject({

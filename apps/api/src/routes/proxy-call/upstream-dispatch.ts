@@ -25,8 +25,34 @@ import type {
   ProxyHttpRequest,
   RuntimeClaimIds,
   ServiceScopeFacts,
+  UpstreamResult,
   VerifiedProxyPassport,
 } from './types.js';
+
+/**
+ * A provider that answers 401 to the stored key has rejected the KEY, not STACK: the connection is marked unhealthy (the
+ * list and the health check say so) and the answer carries a notice that names the connection and what the owner does.
+ * The provider's own answer is passed on unchanged.
+ */
+async function withRejectedKeyNotice(
+  services: Services,
+  operatorId: string,
+  injection: ProxyCredentialInjection,
+  result: UpstreamResult,
+): Promise<UpstreamResult | (UpstreamResult & { stack_notice: Record<string, string> })> {
+  if (result.status !== 401) return result;
+  const connection = await services.serviceConnection.markKeyRejected(operatorId, injection.connectionId);
+  if (!connection) return result;
+  return {
+    ...result,
+    stack_notice: {
+      code: 'PROVIDER_KEY_REJECTED',
+      connection_id: connection.id,
+      connection_name: connection.name,
+      message: `The provider rejected the key stored for the connection ${connection.name} (${connection.id}). The key is the problem, not STACK. Ask the owner to replace it: POST /v1/services/${connection.id}/replace-credential, or a replace link from stack_create_connect_link.`,
+    },
+  };
+}
 
 /**
  * 9. Forward, then finish the call: screen and record the response, settle
@@ -94,7 +120,7 @@ export async function dispatchProxyRequest(
       },
     );
 
-    return reply.status(200).send(result);
+    return reply.status(200).send(await withRejectedKeyNotice(services, operatorId, injection, result));
   } catch (err) {
     try {
       await completeRuntimeAuthorityUse(

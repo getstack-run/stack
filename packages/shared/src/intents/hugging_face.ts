@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Hugging Face — https://huggingface.co/docs. Two API surfaces:
 //   Inference:  api-inference.huggingface.co/models/{model-id}
@@ -10,7 +11,6 @@ import { defineIntent } from './types.js';
 
 const modelList = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 type ModelList = z.infer<typeof modelList>;
-const toList = (v: ModelList): string[] => (Array.isArray(v) ? v : [v]);
 
 function inferencePathConstraint(model: ModelList): Constraint {
   const list = toList(model);

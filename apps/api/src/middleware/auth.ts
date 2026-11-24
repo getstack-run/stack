@@ -11,6 +11,9 @@ import {
   OAUTH_ACCESS_TOKEN_AUDIENCE_MCP,
   OAUTH_FAMILY_REVOKED_KEY,
   PASSPORT_JWT_AUDIENCE,
+  PassportRevokedError,
+  PassportExpiredError,
+  PassportInvalidError,
   AGENT_JWT_ISSUER,
   AGENT_JWT_TTL_SECONDS,
   AGENT_JWT_CLOCK_TOLERANCE_SECONDS,
@@ -27,6 +30,7 @@ import type { AccessRequest } from '../config/registries.js';
 import type { FeatureGate } from '../config/licence-service.js';
 import { enforceOAuthRouteScope } from './oauth-scope.js';
 import { enforceMemberFloorForRequest } from './member-floor.js';
+import { adoptPassportAgent } from './passport-acting.js';
 
 /** Bound decode/signature work below Fastify's general header ceiling. */
 export const MAX_BEARER_TOKEN_LENGTH = 4_096;
@@ -327,7 +331,15 @@ export async function enforceAccessForOperator(
   await runAccessGates(services, { method: input.method, route: input.route, account });
 }
 
-export function createAuthMiddleware(services: Services) {
+export interface AuthMiddlewareOptions {
+  /**
+   * The routes an agent acts on (its drive, memory, mail, calendar and the rest of its account): the owner's own
+   * credential that presents an agent's Passport in `X-Passport-Token` acts as that agent (`adoptPassportAgent`).
+   */
+  actAsPassportAgent?: boolean;
+}
+
+export function createAuthMiddleware(services: Services, options: AuthMiddlewareOptions = {}) {
   const authenticateCaller = createCallerAuthentication(services);
   return async function authenticate(request: FastifyRequest, reply: FastifyReply) {
     await authenticateCaller(request, reply);
@@ -335,6 +347,7 @@ export function createAuthMiddleware(services: Services) {
     // and so before anything is metered (`member-floor.ts`).
     enforceMemberFloorForRequest(services, request);
     await applyBillingAccount(services, request);
+    if (options.actAsPassportAgent) await adoptPassportAgent(services, request);
   };
 }
 
@@ -802,6 +815,9 @@ async function authenticatePlatformPassport(
     // would just add DB hits to every /v1/admin/* request.
     claims = await services.passport.verify(token, { check_freshness: false });
   } catch (err) {
+    // The caller holds this Passport, so what is wrong with it is theirs to be told: revoked, expired or not a Passport
+    // of this deployment. Only a token that cannot be placed at all stays the uniform "Invalid API key".
+    if (err instanceof PassportRevokedError || err instanceof PassportExpiredError || err instanceof PassportInvalidError) throw err;
     // verify touches Redis + DB for revocation — an infra
     // failure there is 503, not "your passport is invalid".
     rejectAuthLookup(request, err);

@@ -1,7 +1,7 @@
 # STACK MCP Tool Definitions
 
 **Specification:** STACK MCP Tool Definitions
-**Version:** 2.3.1
+**Version:** 2.6.0
 **Status:** Stable
 **Licence:** Apache-2.0
 
@@ -17,7 +17,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RF
 
 <!-- spec:generated:mcp-counts -->
 
-The standard profile has 404 tools; the directory profile serves 145 of them. 185 are answered by the engine and 219 by STACK's network (`served_by`). The full reference is [TOOLS.md](TOOLS.md) and the machine-readable catalog is [tools.json](tools.json).
+The standard profile has 406 tools; the directory profile serves 405 of them. 185 are answered by the engine and 221 by STACK's network (`served_by`). The full reference is [TOOLS.md](TOOLS.md) and the machine-readable catalog is [tools.json](tools.json).
 
 <!-- /spec:generated -->
 
@@ -46,7 +46,7 @@ Two profiles are defined:
 | Profile | Purpose |
 |---|---|
 | `standard` | The full catalog, for a customer's own agents and clients. |
-| `directory` | A subset for public connector directories. It omits tools that move money, run arbitrary calls with a customer's connections, handle credentials, or act as a platform administrator, and it omits optional parameters that carry a Passport token. |
+| `directory` | The catalog as served to public connector directories. It omits only the platform-staff tools. A session whose client is ChatGPT, or cannot be identified, is not listed the tools that pay, buy, top up or move money (`stack_request_wallet_payment`, `stack_browser_checkout`, `stack_report_purchase_result`, `stack_start_wallet_top_up`, `stack_join_rentahuman`, `stack_join_rentahuman_complete`, `stack_fund_rentahuman`, `stack_fund_rentahuman_complete`, `stack_order_making` and `stack_place_making_order`); `tools.json` lists them as served in the directory profile, as other clients see it. Every money action in a directory session is held for a person's approval each time. |
 
 A tool's `profiles` array in `tools.json` lists where it is served. A profile never adds a tool that the standard profile lacks.
 
@@ -111,7 +111,7 @@ A tool whose `pieces` is empty is part of the core (passports and Missions, conn
 | Group | Tools | Agent | Owner | Both | On demand |
 |---|---|---|---|---|---|
 | `accountability` | 5 | 2 | 2 | 1 | 2 |
-| `accounts` | 71 | 1 | 23 | 47 | 40 |
+| `accounts` | 72 | 1 | 24 | 47 | 41 |
 | `agents` | 9 | 0 | 9 | 0 | 9 |
 | `approvals` | 2 | 0 | 2 | 0 | 0 |
 | `audit` | 4 | 0 | 4 | 0 | 4 |
@@ -145,9 +145,10 @@ A tool whose `pieces` is empty is part of the core (passports and Missions, conn
 | `rentahuman` | 5 | 2 | 0 | 3 | 5 |
 | `security` | 12 | 0 | 10 | 2 | 11 |
 | `services` | 14 | 0 | 11 | 3 | 7 |
-| `signed-records` | 4 | 0 | 1 | 3 | 2 |
+| `signed-records` | 4 | 0 | 4 | 0 | 2 |
 | `skills` | 16 | 0 | 6 | 10 | 16 |
 | `team` | 5 | 0 | 5 | 0 | 5 |
+| `tool-groups` | 1 | 0 | 0 | 1 | 0 |
 | `trust` | 2 | 0 | 2 | 0 | 2 |
 | `wake` | 13 | 0 | 10 | 3 | 11 |
 | `webhooks` | 4 | 0 | 4 | 0 | 4 |
@@ -155,11 +156,19 @@ A tool whose `pieces` is empty is part of the core (passports and Missions, conn
 
 <!-- /spec:generated -->
 
+A server MAY also load tools on demand. The rules above then say what a session CAN list, and a new session lists less: the core of its audience, a small set the server chooses (one per audience), and the loader, a tool of the catalogue (`stack_load_tools`) that switches on a group of related tools for the rest of the session. A server that loads on demand MUST follow these rules, and a server that does not is not bound by them:
+
+- a new session lists the loader and only tools the rules above list for it; it never lists more than the rules give, and the core is a part of what they give;
+- loading a group lists the group's tools that the rules above list for the session, and no other: a group grants nothing, the audience and pieces rules still decide what it shows, and a call to a tool that is not listed yet is refused whatever the group says;
+- loading sends one `notifications/tools/list_changed` when it changes the list, however many groups it switches on;
+- a session with every group loaded lists exactly what the rules above give (the loader apart, which a server that does not load on demand does not list);
+- a loaded group stays loaded when the pieces change, so a change of pieces then shows or hides the tools of that group the same way as before.
+
 A server that lists a subset MUST send `notifications/tools/list_changed` to a session when a change to its pieces changes what the session lists, MUST answer `tools/list` with the current set, and MUST NOT depend on the client acting on the notice (a client that ignores it sees the change on its next connection). A server SHOULD read the pieces again before it answers a `tools/list` whose last reading is a few seconds old.
 
 `on_demand` is the load-on-demand hint: a rarely used tool stays registered and callable, and a client with tool search keeps its definition out of the model's context until it is searched for. The Model Context Protocol has no field for it. A server sends it as `_meta` of the tool in `tools/list`: `"anthropic/alwaysLoad": false`, the key Claude Code reads. A client that does not know the key ignores it. The server marks no tool `true`: a client with tool search already defers every tool of a server unless the person's own configuration says otherwise.
 
-The directory profile is never narrowed and carries no hint: the list that was reviewed is the list that is served. A tool of the standard profile that is not listed to a session is still an entry of the catalogue (`mcp_tool:<name>` in the [Catalogue specification](../catalogue/SPEC.md)), so an agent can find it by searching.
+The directory profile is not narrowed by account pieces or by who is connected, and carries no hint. Its only narrowing is by client: the money tools of section 4 are not listed to ChatGPT or to a client that cannot be identified. A tool of the standard profile that is not listed to a session is still an entry of the catalogue (`mcp_tool:<name>` in the [Catalogue specification](../catalogue/SPEC.md)), so an agent can find it by searching.
 
 ## 12. Conformance
 
@@ -167,6 +176,7 @@ The `mcp-listing` suite of the [conformance kit](../conformance/README.md) judge
 
 - an agent session and an owner session, with no piece on and with every piece on, and with each piece on alone, list exactly the tools the rule gives, and a tool that is not listed is refused when it is called;
 - every tool with `on_demand` carries `_meta` `"anthropic/alwaysLoad": false` in the standard profile, none is marked `true`, and the directory profile carries no hint;
+- a server that loads on demand (its session can load every group) lists, to a new session, the loader and only tools the rules give, refuses a call to a tool the rules give that is not loaded yet, and lists and announces what loading adds; the checks above are then made on a session with every group loaded, and the loader is judged by those rules and not by the rule of the pieces;
 - the directory profile lists the same tools to every session, those of the catalog's `directory` profile;
 - when a piece comes on or goes off, `tools/list` answers the new set and `notifications/tools/list_changed` is sent, once for one change, and not for a change that changes nothing.
 

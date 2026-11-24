@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Constraint, IntentRef, DelegatePassportInput } from '@stack/shared';
+import { Constraint, IntentRef, DelegatePassportInput, PASSPORT_LIST_MAX_LIMIT, pagePassportList } from '@stack/shared';
 import type { ToolContext, ToolRegistrar } from './context.js';
 import { toolJson } from './shared.js';
 import { hint, type StackToolAnnotation } from '../tool-annotations.js';
@@ -19,13 +19,6 @@ export const PASSPORTS_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>
   stack_revoke_all_passports: hint.destructive('Revoke all Passports'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const PASSPORTS_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_verify_passport: 'Requires a Passport bearer token as input.',
-  stack_refresh_passport: 'Requires a Passport bearer token as input and returns a new one.',
-  stack_delegate_passport: 'Requires a Passport bearer token as input and returns a new one.',
-  stack_issue_passport: 'Returns a Passport bearer token into the conversation.',
-};
 
 /** Passport issue, verify, refresh, delegate and revoke, plus agent permission lookup. */
 export function registerPassportsTools(server: ToolRegistrar, ctx: ToolContext): void {
@@ -204,20 +197,47 @@ export function registerPassportsTools(server: ToolRegistrar, ctx: ToolContext):
     },
   );
 
+  // Passports grow with the agents and sessions; a model needs who holds one, which session, when it ends and what it is for.
   server.tool(
     'stack_list_active_passports',
-    'List active (unexpired, unrevoked) Passports, optionally filtered by agent or session.',
+    'List active (unexpired, unrevoked) Passports, newest first, optionally filtered by agent or session, 50 to a page. Each carries its jti, agent_id, session_id, delegation_depth, expires_at and a short intent_summary; total is how many match. next_cursor is set when there are more: pass it as cursor for the next page. limit sets the page size (1 to 200). full: true returns every field of each Passport.',
     {
       agent_id: z.string().optional().describe('Filter by agent ID'),
       session_id: z.string().optional().describe('Filter by session ID'),
+      limit: z.number().int().min(1).max(PASSPORT_LIST_MAX_LIMIT).optional().describe('Passports to return (default 50, at most 200)'),
+      cursor: z.string().optional().describe('The next_cursor of the previous page'),
+      full: z.boolean().optional().describe('Return every field of each Passport (default: the summary)'),
     },
-    async ({ agent_id, session_id }) => {
-      const params = new URLSearchParams();
+    async ({ agent_id, session_id, limit, cursor, full }) => {
+      if (ctx.directoryClient !== undefined) {
+        const plain = new URLSearchParams();
+        if (agent_id) plain.set('agent_id', agent_id);
+        if (session_id) plain.set('session_id', session_id);
+        const qs = plain.toString();
+        return toolJson(await api('GET', `/v1/passports/active${qs ? `?${qs}` : ''}`));
+      }
+      const params = new URLSearchParams({ view: full ? 'full' : 'summary' });
       if (agent_id) params.set('agent_id', agent_id);
       if (session_id) params.set('session_id', session_id);
-      const qs = params.toString();
-      const result = await api('GET', `/v1/passports/active${qs ? `?${qs}` : ''}`);
+      if (limit !== undefined) params.set('limit', String(limit));
+      if (cursor !== undefined) params.set('after', cursor);
+      const result = await api('GET', `/v1/passports/active?${params.toString()}`);
+      // An API that does not page yet answers every Passport: page it here the same way.
+      if (Array.isArray(result)) {
+        return toolJson(pagePassportList(result as Array<{ jti: string; issued_at: string } & Record<string, unknown>>, {
+          ...(limit !== undefined ? { limit } : {}),
+          ...(cursor !== undefined ? { after: cursor } : {}),
+          view: full ? 'full' : 'summary',
+        }));
+      }
       return toolJson(result);
+    },
+    // The directory profile keeps the text, arguments and answer it was submitted with (every active Passport).
+    {
+      forDirectory: {
+        description: 'List active (unexpired, unrevoked) Passports, optionally filtered by agent or session.',
+        shape: { agent_id: z.string().optional().describe('Filter by agent ID'), session_id: z.string().optional().describe('Filter by session ID') },
+      },
     },
   );
 

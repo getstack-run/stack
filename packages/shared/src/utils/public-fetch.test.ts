@@ -90,8 +90,9 @@ describe('publicFetch connection boundary', () => {
     expect(response.headers.has('content-encoding')).toBe(false);
   });
 
-  it.each([{ method: 'HEAD', status: 200 }, { method: 'GET', status: 304 }])(
-    'accepts bodyless $method/$status responses with representation metadata', async ({ method, status }) => {
+  // A loop with a template title, not `it.each` with `$method`: the two runners quote a string in a title differently.
+  for (const { method, status } of [{ method: 'HEAD', status: 200 }, { method: 'GET', status: 304 }]) {
+    it(`accepts bodyless ${method}/${status} responses with representation metadata`, async () => {
       handler = (_request, response) => {
         response.writeHead(status, { 'content-length': '10000', 'content-encoding': 'gzip' });
         response.end();
@@ -99,8 +100,8 @@ describe('publicFetch connection boundary', () => {
       const response = await publicFetch('https://provider.example/', { method, redirect: 'manual' }, { maxResponseBytes: 100 });
       expect(response.status).toBe(status);
       expect(await response.text()).toBe('');
-    },
-  );
+    });
+  }
 
   it('identifies request byte limits distinctly from response byte limits', async () => {
     await expect(publicFetch('https://provider.example/', { method: 'POST', body: 'x'.repeat(31) }, { maxRequestBytes: 30 }))

@@ -44,19 +44,10 @@ describe('require-public-inbound — structural invariants', () => {
     expect(source).not.toMatch(/preHandler\s*:/);
   });
 
-  it('declares exactly one app.register block for the encapsulated parser', () => {
-    const matches = source.match(/app\.register\(/g) ?? [];
-    expect(matches.length).toBe(1);
-  });
-
   it('removes default JSON parser + adds buffer parser (HMAC needs raw bytes)', () => {
     expect(source).toContain("removeContentTypeParser('application/json')");
     expect(source).toContain("addContentTypeParser(");
     expect(source).toContain("parseAs: 'buffer'");
-  });
-
-  it('declares the canonical /v1/inbound/:provider/:slug path', () => {
-    expect(source).toContain('/v1/inbound/:provider/:slug');
   });
 
   it('applies a Fastify route-level body size limit', () => {

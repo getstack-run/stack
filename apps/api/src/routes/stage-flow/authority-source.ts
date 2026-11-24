@@ -19,7 +19,7 @@ const FLOWS_DIR = 'authority-flows';
 const ROUTES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Every module under authority-flows/, as paths relative to routes/, sorted. */
-export function authorityFlowModules(): string[] {
+function authorityFlowModules(): string[] {
   return readdirSync(join(ROUTES_DIR, FLOWS_DIR), { recursive: true, encoding: 'utf8' })
     .map((f) => f.replace(/\\/g, '/'))
     .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))

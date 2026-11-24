@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Wise API — https://docs.wise.com/api-docs/. Base: api.wise.com.
 // Every money-moving call is scoped to a profile_id (business or personal).
@@ -11,7 +12,6 @@ import { defineIntent } from './types.js';
 const profileFmt = z.string().min(1).max(32).regex(/^[0-9]+$/, 'profile_id is numeric');
 const profileList = z.union([profileFmt, z.array(profileFmt).min(1)]);
 type ProfileList = z.infer<typeof profileList>;
-const toList = (v: ProfileList): string[] => (Array.isArray(v) ? v : [v]);
 
 function profilePath(profile: ProfileList, version: 'v1' | 'v2', suffix: string): Constraint {
   const list = toList(profile);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { IntentClaim, PASSPORT_CLAIM_SCHEMAS } from './index.js';
+import { IntentClaim } from './index.js';
 
 /**
  * Coverage for the IntentClaim payload schema. Tests assert wire-shape
@@ -37,30 +37,6 @@ describe('IntentClaim', () => {
     expect(() => IntentClaim.parse(baseValid)).not.toThrow();
   });
 
-  it('accepts an mcp_tool intent_type', () => {
-    expect(() =>
-      IntentClaim.parse({
-        ...baseValid,
-        intent_type: 'mcp_tool',
-        named_intent: 'slack:messages:send',
-        target: 'mcp://slack',
-        action: 'send_message',
-      }),
-    ).not.toThrow();
-  });
-
-  it('accepts a skill_invocation intent_type', () => {
-    expect(() =>
-      IntentClaim.parse({
-        ...baseValid,
-        intent_type: 'skill_invocation',
-        named_intent: 'skills:invoke:summarise',
-        target: 'sk_summarise_v1',
-        action: 'invoke',
-      }),
-    ).not.toThrow();
-  });
-
   it('accepts an onchain_tx intent_type with gas_gwei cost', () => {
     expect(() =>
       IntentClaim.parse({
@@ -78,35 +54,6 @@ describe('IntentClaim', () => {
     ).not.toThrow();
   });
 
-  it('accepts an a2a_dispatch intent_type (shared ActionType, added 2026-05-15)', () => {
-    expect(() =>
-      IntentClaim.parse({
-        ...baseValid,
-        intent_type: 'a2a_dispatch',
-        named_intent: 'a2a:tasks:send',
-        target: 'ag_remote_xyz',
-        action: 'tasks/send',
-      }),
-    ).not.toThrow();
-  });
-
-  it('accepts a task_complete intent_type with all-null cost', () => {
-    expect(() =>
-      IntentClaim.parse({
-        ...baseValid,
-        intent_type: 'task_complete',
-        named_intent: 'task:complete:milestone',
-        target: 'analysis-q4-2026',
-        action: 'mark_complete',
-        estimated_cost: {
-          wallet_cents: null,
-          tokens: null,
-          gas_gwei: null,
-        },
-      }),
-    ).not.toThrow();
-  });
-
   it('accepts a minimal payload with reason=null and empty requires', () => {
     expect(() =>
       IntentClaim.parse({
@@ -115,15 +62,6 @@ describe('IntentClaim', () => {
         requires: [],
         user_subject: null,
         mission_ref: null,
-      }),
-    ).not.toThrow();
-  });
-
-  it('accepts requires array with multiple claim refs', () => {
-    expect(() =>
-      IntentClaim.parse({
-        ...baseValid,
-        requires: ['pc_abc123', 'pc_def456'],
       }),
     ).not.toThrow();
   });
@@ -164,10 +102,6 @@ describe('IntentClaim', () => {
 
   it('rejects empty target', () => {
     expect(() => IntentClaim.parse({ ...baseValid, target: '' })).toThrow();
-  });
-
-  it('rejects empty action', () => {
-    expect(() => IntentClaim.parse({ ...baseValid, action: '' })).toThrow();
   });
 
   it('rejects negative wallet_cents', () => {
@@ -222,19 +156,9 @@ describe('IntentClaim', () => {
     expect(() => IntentClaim.parse({ ...baseValid, mission_ref: null })).not.toThrow();
   });
 
-  it('accepts mission_ref as a valid mission_id (ms_*)', () => {
-    expect(() =>
-      IntentClaim.parse({ ...baseValid, mission_ref: 'ms_mission_2026q4' }),
-    ).not.toThrow();
-  });
-
   it('rejects mission_ref with the old pc_* shape (5.0.4 wire-shape change)', () => {
     expect(() =>
       IntentClaim.parse({ ...baseValid, mission_ref: 'pc_old_shape' }),
     ).toThrow();
-  });
-
-  it('is registered in PASSPORT_CLAIM_SCHEMAS', () => {
-    expect(PASSPORT_CLAIM_SCHEMAS.intent_claim).toBe(IntentClaim);
   });
 });

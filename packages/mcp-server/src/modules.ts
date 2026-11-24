@@ -3,28 +3,28 @@ import type { StackToolAnnotation } from './tool-annotations.js';
 import type { ModuleExposure } from './exposure.js';
 import { ENGINE_EXPOSURE } from './engine-exposure.js';
 import type { ToolContext, ToolRegistrar } from './tools/context.js';
-import { FLEETS_ANNOTATIONS, FLEETS_DIRECTORY_EXCLUDED, registerFleetsTools } from './tools/fleets.js';
-import { AGENTS_ANNOTATIONS, AGENTS_DIRECTORY_EXCLUDED, registerAgentsTools } from './tools/agents.js';
-import { SERVICES_ANNOTATIONS, SERVICES_DIRECTORY_EXCLUDED, registerServicesTools } from './tools/services.js';
-import { PASSPORTS_ANNOTATIONS, PASSPORTS_DIRECTORY_EXCLUDED, registerPassportsTools } from './tools/passports.js';
-import { CREDENTIALS_ANNOTATIONS, CREDENTIALS_DIRECTORY_EXCLUDED, registerCredentialsTools } from './tools/credentials.js';
-import { TEAM_ANNOTATIONS, TEAM_DIRECTORY_EXCLUDED, registerTeamTools } from './tools/team.js';
-import { IDENTITY_ANNOTATIONS, IDENTITY_DIRECTORY_EXCLUDED, registerIdentityTools } from './tools/identity.js';
+import { FLEETS_ANNOTATIONS, registerFleetsTools } from './tools/fleets.js';
+import { AGENTS_ANNOTATIONS, registerAgentsTools } from './tools/agents.js';
+import { SERVICES_ANNOTATIONS, registerServicesTools } from './tools/services.js';
+import { PASSPORTS_ANNOTATIONS, registerPassportsTools } from './tools/passports.js';
+import { CREDENTIALS_ANNOTATIONS, registerCredentialsTools } from './tools/credentials.js';
+import { TEAM_ANNOTATIONS, registerTeamTools } from './tools/team.js';
+import { IDENTITY_ANNOTATIONS, registerIdentityTools } from './tools/identity.js';
 import { DROPOFFS_ANNOTATIONS, registerDropoffsTools } from './tools/dropoffs.js';
 import { ACCOUNTABILITY_ANNOTATIONS, registerAccountabilityTools } from './tools/accountability.js';
-import { PROXY_ANNOTATIONS, PROXY_DIRECTORY_EXCLUDED, registerProxyTools } from './tools/proxy.js';
-import { AUTHORITY_ANNOTATIONS, AUTHORITY_DIRECTORY_EXCLUDED, registerAuthorityTools } from './tools/authority.js';
-import { MISSIONS_ANNOTATIONS, MISSIONS_DIRECTORY_EXCLUDED, registerMissionsTools } from './tools/missions.js';
-import { SIGNED_RECORDS_ANNOTATIONS, SIGNED_RECORDS_DIRECTORY_EXCLUDED, registerSignedRecordsTools } from './tools/signed-records.js';
-import { SECURITY_ANNOTATIONS, SECURITY_DIRECTORY_EXCLUDED, registerSecurityTools } from './tools/security.js';
-import { CONTROL_SOCKET_ANNOTATIONS, CONTROL_SOCKET_DIRECTORY_EXCLUDED, registerControlSocketTools } from './tools/control-socket.js';
-import { CONTROL_POLICIES_ANNOTATIONS, CONTROL_POLICIES_DIRECTORY_EXCLUDED, registerControlPolicyTools } from './tools/control-policies.js';
-import { NETWORK_ANNOTATIONS, NETWORK_DIRECTORY_EXCLUDED, registerNetworkTools } from './tools/network.js';
-import { AUDIT_ANNOTATIONS, AUDIT_DIRECTORY_EXCLUDED, registerAuditTools } from './tools/audit.js';
+import { PROXY_ANNOTATIONS, registerProxyTools } from './tools/proxy.js';
+import { AUTHORITY_ANNOTATIONS, registerAuthorityTools } from './tools/authority.js';
+import { MISSIONS_ANNOTATIONS, registerMissionsTools } from './tools/missions.js';
+import { SIGNED_RECORDS_ANNOTATIONS, registerSignedRecordsTools } from './tools/signed-records.js';
+import { SECURITY_ANNOTATIONS, registerSecurityTools } from './tools/security.js';
+import { CONTROL_SOCKET_ANNOTATIONS, registerControlSocketTools } from './tools/control-socket.js';
+import { CONTROL_POLICIES_ANNOTATIONS, registerControlPolicyTools } from './tools/control-policies.js';
+import { NETWORK_ANNOTATIONS, registerNetworkTools } from './tools/network.js';
+import { AUDIT_ANNOTATIONS, registerAuditTools } from './tools/audit.js';
 import { LLM_ANNOTATIONS, registerLlmTools } from './tools/llm.js';
-import { NOTIFICATIONS_ANNOTATIONS, NOTIFICATIONS_DIRECTORY_EXCLUDED, registerNotificationsTools } from './tools/notifications.js';
+import { NOTIFICATIONS_ANNOTATIONS, registerNotificationsTools } from './tools/notifications.js';
 import { WEBHOOKS_ANNOTATIONS, registerWebhooksTools } from './tools/webhooks.js';
-import { PARTNERS_ANNOTATIONS, PARTNERS_DIRECTORY_EXCLUDED, registerPartnersTools } from './tools/partners.js';
+import { PARTNERS_ANNOTATIONS, registerPartnersTools } from './tools/partners.js';
 import { APPROVALS_ANNOTATIONS, registerApprovalsTools } from './tools/approvals.js';
 
 /**
@@ -100,28 +100,28 @@ function missingExposure(id: string): never {
  * register a hosted tool by accident.
  */
 export const ENGINE_TOOL_MODULES: readonly McpToolModule[] = [
-  engine('fleets', 10, registerFleetsTools, FLEETS_ANNOTATIONS, FLEETS_DIRECTORY_EXCLUDED),
-  engine('agents', 20, registerAgentsTools, AGENTS_ANNOTATIONS, AGENTS_DIRECTORY_EXCLUDED),
-  engine('services', 90, registerServicesTools, SERVICES_ANNOTATIONS, SERVICES_DIRECTORY_EXCLUDED),
-  engine('passports', 100, registerPassportsTools, PASSPORTS_ANNOTATIONS, PASSPORTS_DIRECTORY_EXCLUDED),
-  engine('credentials', 110, registerCredentialsTools, CREDENTIALS_ANNOTATIONS, CREDENTIALS_DIRECTORY_EXCLUDED),
-  engine('team', 120, registerTeamTools, TEAM_ANNOTATIONS, TEAM_DIRECTORY_EXCLUDED),
-  engine('identity', 130, registerIdentityTools, IDENTITY_ANNOTATIONS, IDENTITY_DIRECTORY_EXCLUDED),
+  engine('fleets', 10, registerFleetsTools, FLEETS_ANNOTATIONS),
+  engine('agents', 20, registerAgentsTools, AGENTS_ANNOTATIONS),
+  engine('services', 90, registerServicesTools, SERVICES_ANNOTATIONS),
+  engine('passports', 100, registerPassportsTools, PASSPORTS_ANNOTATIONS),
+  engine('credentials', 110, registerCredentialsTools, CREDENTIALS_ANNOTATIONS),
+  engine('team', 120, registerTeamTools, TEAM_ANNOTATIONS),
+  engine('identity', 130, registerIdentityTools, IDENTITY_ANNOTATIONS),
   engine('dropoffs', 140, registerDropoffsTools, DROPOFFS_ANNOTATIONS),
   engine('accountability', 150, registerAccountabilityTools, ACCOUNTABILITY_ANNOTATIONS),
-  engine('proxy', 170, registerProxyTools, PROXY_ANNOTATIONS, PROXY_DIRECTORY_EXCLUDED),
-  engine('authority', 180, registerAuthorityTools, AUTHORITY_ANNOTATIONS, AUTHORITY_DIRECTORY_EXCLUDED),
-  engine('missions', 190, registerMissionsTools, MISSIONS_ANNOTATIONS, MISSIONS_DIRECTORY_EXCLUDED),
-  engine('signed-records', 200, registerSignedRecordsTools, SIGNED_RECORDS_ANNOTATIONS, SIGNED_RECORDS_DIRECTORY_EXCLUDED),
-  engine('security', 220, registerSecurityTools, SECURITY_ANNOTATIONS, SECURITY_DIRECTORY_EXCLUDED),
-  engine('control-socket', 230, registerControlSocketTools, CONTROL_SOCKET_ANNOTATIONS, CONTROL_SOCKET_DIRECTORY_EXCLUDED),
-  engine('control-policies', 240, registerControlPolicyTools, CONTROL_POLICIES_ANNOTATIONS, CONTROL_POLICIES_DIRECTORY_EXCLUDED),
-  engine('network', 250, registerNetworkTools, NETWORK_ANNOTATIONS, NETWORK_DIRECTORY_EXCLUDED),
-  engine('audit', 280, registerAuditTools, AUDIT_ANNOTATIONS, AUDIT_DIRECTORY_EXCLUDED),
+  engine('proxy', 170, registerProxyTools, PROXY_ANNOTATIONS),
+  engine('authority', 180, registerAuthorityTools, AUTHORITY_ANNOTATIONS),
+  engine('missions', 190, registerMissionsTools, MISSIONS_ANNOTATIONS),
+  engine('signed-records', 200, registerSignedRecordsTools, SIGNED_RECORDS_ANNOTATIONS),
+  engine('security', 220, registerSecurityTools, SECURITY_ANNOTATIONS),
+  engine('control-socket', 230, registerControlSocketTools, CONTROL_SOCKET_ANNOTATIONS),
+  engine('control-policies', 240, registerControlPolicyTools, CONTROL_POLICIES_ANNOTATIONS),
+  engine('network', 250, registerNetworkTools, NETWORK_ANNOTATIONS),
+  engine('audit', 280, registerAuditTools, AUDIT_ANNOTATIONS),
   engine('llm', 290, registerLlmTools, LLM_ANNOTATIONS),
-  engine('notifications', 300, registerNotificationsTools, NOTIFICATIONS_ANNOTATIONS, NOTIFICATIONS_DIRECTORY_EXCLUDED),
+  engine('notifications', 300, registerNotificationsTools, NOTIFICATIONS_ANNOTATIONS),
   engine('webhooks', 320, registerWebhooksTools, WEBHOOKS_ANNOTATIONS),
-  engine('partners', 330, registerPartnersTools, PARTNERS_ANNOTATIONS, PARTNERS_DIRECTORY_EXCLUDED),
+  engine('partners', 330, registerPartnersTools, PARTNERS_ANNOTATIONS),
   engine('approvals', 340, registerApprovalsTools, APPROVALS_ANNOTATIONS),
 ];
 

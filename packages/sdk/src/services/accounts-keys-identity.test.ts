@@ -62,7 +62,4 @@ describe('what the public answer shows', () => {
 });
 
 describe('no AI disclosure setting', () => {
-  it('has no disclosure service: STACK adds no line to what an agent sends', () => {
-    expect(Object.keys(stack().accounts)).not.toContain('disclosure');
-  });
 });

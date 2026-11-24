@@ -2,13 +2,13 @@ import { eq, and, isNull, inArray, sql } from 'drizzle-orm';
 import { DATA_TRAIL_WINDOW_SECONDS, type Database, passportClaims, passports } from '@stack/shared';
 
 /** Observations kept per (Mission, source) for the data-flow rule. */
-export const OBSERVATIONS_PER_SOURCE = 100;
+const OBSERVATIONS_PER_SOURCE = 100;
 /** Distinct sources one Mission's observations may span inside the window before the read refuses. */
 export const MAX_OBSERVED_SOURCES = 64;
 /** Newest observations of one agent the undeclared-counterparty check reads as the agent's "seen" set. */
-export const AGENT_SEEN_OBSERVATIONS = 1000;
+const AGENT_SEEN_OBSERVATIONS = 1000;
 /** Sources of any age one read walks past before it refuses (each costs one index probe). */
-export const MAX_WALKED_SOURCES = 1024;
+const MAX_WALKED_SOURCES = 1024;
 
 /**
  * passport_claims repo. Append-only with soft-revoke; no UPDATE of

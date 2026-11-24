@@ -10,7 +10,8 @@
 // identity.ts, audit.ts, events.ts, team.ts. Anything that hits the
 // REST API should go through here, not bare fetch().
 
-import { env, stderr, exit } from 'node:process';
+import { env, stderr } from 'node:process';
+import { exit } from './exit.js';
 import { findAgentByName } from './agent-lookup.js';
 import { getAccessToken, invokeHint, stringifyOAuthError } from './auth.js';
 
@@ -178,6 +179,9 @@ export async function api<T = unknown>(
       if (error.status === 403 && isRoleRefusal(error.message)) {
         // The API refused the signed-in team member's role. No new sign-in or scope changes that.
         stderr.write('hint: your team role cannot make this change. Ask the account owner or an admin to change your role.\n');
+      } else if (error.status === 403 && /requires a non-agent principal/.test(error.message)) {
+        // An agent's Passport reached an owner-only action. Signing in again changes nothing.
+        stderr.write("hint: an agent's Passport cannot do this; the account owner must. Run it signed in as the owner, not with a Passport.\n");
       } else if (error.status === 403) {
       // Guardrail: a 403 on a write verb is easy to misread as "the CLI is
       // broken." An intentionally narrow OAuth family may need a fresh login
@@ -202,6 +206,13 @@ export async function api<T = unknown>(
  * so the caller's positional parsing isn't polluted.
  */
 export function takeFlag(args: string[], name: string): string | boolean | undefined {
+  // `--name value` and `--name=value` are the same flag.
+  const joined = args.findIndex((arg) => arg.startsWith(`${name}=`));
+  if (joined !== -1 && (args.indexOf(name) === -1 || joined < args.indexOf(name))) {
+    const value = args[joined]!.slice(name.length + 1);
+    args.splice(joined, 1);
+    return value === '' ? true : value;
+  }
   const idx = args.indexOf(name);
   if (idx === -1) return undefined;
   const next = args[idx + 1];

@@ -15,7 +15,7 @@ type Target = Record<string, unknown>;
 type Amount = ControlDecisionRequest['amount'];
 
 /** An origin and a path with no query or fragment, or nulls for something that is not a URL. */
-export function originAndPath(raw: string): { origin: string | null; host: string | null; path: string | null } {
+function originAndPath(raw: string): { origin: string | null; host: string | null; path: string | null } {
   try {
     const url = new URL(raw);
     return { origin: url.origin, host: url.host, path: url.pathname };

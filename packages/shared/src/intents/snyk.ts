@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Constraint } from '../schemas/passport.js';
 import { defineIntent } from './types.js';
+import { toList } from './support/constraint-helpers.js';
 
 // Snyk REST API — https://apidocs.snyk.io. Base: api.snyk.io/rest/…
 // (and /v1/… for legacy endpoints). Most resources live under
@@ -12,7 +13,6 @@ const orgId = z
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'org_id must be UUID');
 const orgList = z.union([orgId, z.array(orgId).min(1)]);
 type OrgList = z.infer<typeof orgList>;
-const toList = (v: OrgList): string[] => (Array.isArray(v) ? v : [v]);
 
 function orgPathConstraint(org: OrgList, suffix: string): Constraint {
   const list = toList(org);

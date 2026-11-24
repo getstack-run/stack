@@ -25,7 +25,7 @@ export interface DecisionContext {
   signal?: AbortSignal;
 }
 
-export interface DecisionReason {
+interface DecisionReason {
   code: string;
   message: string | null;
 }

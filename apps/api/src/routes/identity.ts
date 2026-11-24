@@ -62,7 +62,7 @@ export function registerIdentityRoutes(app: FastifyInstance, services: Services)
 
   // ── Provider discovery ────────────────────────────────────────────
 
-  app.get('/v1/identity/providers', { preHandler: auth }, async (request) => {
+  app.get('/v1/identity/providers', { preHandler: [auth, denyAgentContexts] }, async (request) => {
     return listProviders(request, services);
   });
 
@@ -72,11 +72,11 @@ export function registerIdentityRoutes(app: FastifyInstance, services: Services)
     return initiateVerification(request, reply, services);
   });
 
-  app.get('/v1/identity/verify/sessions', { preHandler: auth }, async (request) => {
+  app.get('/v1/identity/verify/sessions', { preHandler: [auth, denyAgentContexts] }, async (request) => {
     return listPendingSessions(request, services);
   });
 
-  app.get('/v1/identity/verify/sessions/:id', { preHandler: auth }, async (request) => {
+  app.get('/v1/identity/verify/sessions/:id', { preHandler: [auth, denyAgentContexts] }, async (request) => {
     return getVerificationSession(request, services);
   });
 
@@ -102,7 +102,7 @@ export function registerIdentityRoutes(app: FastifyInstance, services: Services)
 
   // ── Claim management ──────────────────────────────────────────────
 
-  app.get('/v1/identity/claims', { preHandler: auth }, async (request) => {
+  app.get('/v1/identity/claims', { preHandler: [auth, denyAgentContexts] }, async (request) => {
     return listClaims(request, services);
   });
 
@@ -118,7 +118,7 @@ export function registerIdentityRoutes(app: FastifyInstance, services: Services)
 
   app.get<{ Params: { id: string } }>(
     '/v1/services/:id/requirements',
-    { preHandler: auth },
+    { preHandler: [auth, denyAgentContexts] },
     async (request) => {
       return getServiceRequirements(request, services);
     },
@@ -191,13 +191,13 @@ export function registerIdentityRoutes(app: FastifyInstance, services: Services)
 
   // ── SPIFFE trust domains ──────────────────────────────────────────
 
-  app.get('/v1/identity/spiffe/trust-domains', { preHandler: auth }, async (request) => {
+  app.get('/v1/identity/spiffe/trust-domains', { preHandler: [auth, denyAgentContexts] }, async (request) => {
     return listTrustDomains(request, services);
   });
 
   app.get<{ Params: { id: string } }>(
     '/v1/identity/spiffe/trust-domains/:id',
-    { preHandler: auth },
+    { preHandler: [auth, denyAgentContexts] },
     async (request) => {
       return getTrustDomain(request, services);
     },
@@ -225,13 +225,13 @@ export function registerIdentityRoutes(app: FastifyInstance, services: Services)
 
   // ── WIMSE issuers ─────────────────────────────────────────────────
 
-  app.get('/v1/identity/wimse/issuers', { preHandler: auth }, async (request) => {
+  app.get('/v1/identity/wimse/issuers', { preHandler: [auth, denyAgentContexts] }, async (request) => {
     return listWimseIssuers(request, services);
   });
 
   app.get<{ Params: { id: string } }>(
     '/v1/identity/wimse/issuers/:id',
-    { preHandler: auth },
+    { preHandler: [auth, denyAgentContexts] },
     async (request) => {
       return getWimseIssuer(request, services);
     },

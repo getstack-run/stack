@@ -71,7 +71,7 @@ async function audit(
  * A cap with behaviour `pause` was reached: pause the Mission for its owner's review. Returns true when this call paused
  * it (the owner is told once); false when it was already paused or has ended.
  */
-export async function pauseForCap(
+async function pauseForCap(
   deps: MissionServiceDeps,
   missionId: string,
   cap: MissionCapName,
@@ -95,7 +95,7 @@ export async function pauseForCap(
 }
 
 /** A cap with behaviour `end_mission` was reached: the Mission ends as cap breached, and its Passports with it. */
-export async function endForCap(deps: MissionServiceDeps, missionId: string, cap: MissionCapName): Promise<void> {
+async function endForCap(deps: MissionServiceDeps, missionId: string, cap: MissionCapName): Promise<void> {
   try {
     await complete(deps, missionId, { capBreached: true });
   } catch (error) {

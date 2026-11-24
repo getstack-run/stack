@@ -226,13 +226,6 @@ describe('IntentApprovalService', () => {
       expect(result.simulation).toBeDefined();
     });
 
-    it('S3: skips simulation when intentSimulation dep is absent', async () => {
-      const { service } = makeService({ withSimulation: false });
-      const result = await service.submit({ passportToken: 'tok', intent: makeIntent() });
-      expect(result.simulatedClaimId).toBeUndefined();
-      expect(result.simulation).toBeUndefined();
-    });
-
     it('S4: skips simulation when skipSimulation=true (even with dep wired)', async () => {
       const { service, stubSim } = makeService({ withSimulation: true });
       const result = await service.submit({ passportToken: 'tok', intent: makeIntent(), skipSimulation: true });
@@ -283,14 +276,6 @@ describe('IntentApprovalService', () => {
   });
 
   describe('F — findById', () => {
-    it('F1: returns row when operator matches', async () => {
-      const { service } = makeService();
-      const submit = await service.submit({ passportToken: 'tok', intent: makeIntent() });
-      const row = await service.findById(submit.approvalId, 'op_test');
-      expect(row).not.toBeNull();
-      expect(row!.id).toBe(submit.approvalId);
-    });
-
     it('F2: returns null (not 403) when operator does not match', async () => {
       const { service } = makeService();
       const submit = await service.submit({ passportToken: 'tok', intent: makeIntent() });

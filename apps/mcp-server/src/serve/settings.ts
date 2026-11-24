@@ -57,6 +57,8 @@ export interface ServerSettings {
   elicitationAttestationKey: string;
   elicitationTimeoutMs: number;
   sseKeepaliveMs: number;
+  /** Whether a standard-profile session lists by tool group (when the deployment names groups). */
+  toolGroups: boolean;
   /** Session affinity across machines; undefined when no machine id is set, where session ids stay plain. */
   machineId: string | undefined;
   /** A staging deployment (`STACK_STAGING=true`): every answer carries `X-Robots-Tag: noindex, nofollow`. */
@@ -105,6 +107,7 @@ export function resolveServerSettings(options: StackMcpHttpServerOptions): Serve
   const elicitationAttestationKey = (options.elicitationAttestationKey ?? process.env['MCP_ELICITATION_ATTESTATION_KEY'] ?? '').trim();
   const elicitationTimeoutMs = options.elicitationTimeoutMs ?? CHAT_CONFIRMATION_TIMEOUT_MS;
   const sseKeepaliveMs = options.sseKeepaliveMs ?? DEFAULT_SSE_KEEPALIVE_MS;
+  const toolGroups = options.toolGroups ?? !['off', 'false', '0'].includes((process.env['MCP_TOOL_GROUPS'] ?? '').trim().toLowerCase());
   const rawMachineId = (options.machineId ?? process.env['FLY_MACHINE_ID'] ?? '').trim().toLowerCase();
   // Session affinity across machines: a session id names the machine that
   // holds it, and a request that lands elsewhere is replayed there with
@@ -178,6 +181,7 @@ export function resolveServerSettings(options: StackMcpHttpServerOptions): Serve
     elicitationAttestationKey,
     elicitationTimeoutMs,
     sseKeepaliveMs,
+    toolGroups,
     machineId,
     noindex,
     logger,

@@ -5,6 +5,7 @@ import {
   safeErrorSummary,
   safeSentryRelease,
   sanitizeSentryEvent,
+  sentryEnvironment,
 } from './safe-telemetry.js';
 
 const CANARY = 'synthetic-canary-not-a-real-secret';
@@ -65,6 +66,22 @@ describe('safe telemetry', () => {
     // Summarising a summary keeps the same fields (callers pass summaries
     // through the console guard, which summarises again).
     expect(safeErrorSummary(summary)).toEqual(summary);
+  });
+
+  it('reduces a PgBouncer 08P01 refusal to a fixed reason token, and never passes the message on', () => {
+    const refused = (message: string) => Object.assign(new Error(message), { name: 'PostgresError', severity: 'FATAL', code: '08P01' });
+    const summary = safeErrorSummary(refused('query_wait_timeout'));
+    expect(summary).toEqual({ name: 'PostgresError', pg_code: '08P01', pg_reason: 'query_wait_timeout' });
+    expect(safeErrorSummary(summary)).toEqual(summary);
+    expect(safeErrorSummary(refused('no more connections allowed (max_client_conn)')).pg_reason).toBe('max_client_conn');
+    // A message that is not on the closed list yields no reason, and the canary never appears.
+    const other = safeErrorSummary(refused(`something else ${CANARY}`));
+    expect(other).toEqual({ name: 'PostgresError', pg_code: '08P01' });
+    // Another SQLSTATE never gets a reason, even with a matching message.
+    const unrelated = safeErrorSummary(Object.assign(new Error('query_wait_timeout'), { name: 'PostgresError', severity: 'ERROR', code: '42P01' }));
+    expect(unrelated.pg_reason).toBeUndefined();
+    const event = sanitizeSentryEvent({ tags: {} }, { originalException: refused('query_wait_timeout') }) as { tags: Record<string, string> };
+    expect(event.tags).toEqual({ pg_code: '08P01', pg_reason: 'query_wait_timeout' });
   });
 
   it('rejects hostile values in the diagnostic fields', () => {
@@ -191,6 +208,13 @@ describe('safe telemetry', () => {
     expect(values[1]!.stacktrace.frames.map((f) => f['filename'])).toEqual([undefined, 'usage-rollup.js', 'worker.ts']);
   });
 
+  it('names staging as staging even though it runs with NODE_ENV=production', () => {
+    expect(sentryEnvironment({ STACK_STAGING: 'true', NODE_ENV: 'production' })).toBe('staging');
+    expect(sentryEnvironment({ STACK_STAGING: 'false', NODE_ENV: 'production' })).toBe('production');
+    expect(sentryEnvironment({ NODE_ENV: 'production' })).toBe('production');
+    expect(sentryEnvironment({})).toBe('development');
+  });
+
   it('builds a release only from a 40-character lowercase hex commit', () => {
     const sha = '0123456789abcdef0123456789abcdef01234567';
     expect(safeSentryRelease('api', sha)).toBe(`stack-api@${sha}`);
@@ -237,10 +261,88 @@ describe('safe telemetry', () => {
         '',
       ];
       for (const label of hostile) console.warn(label);
-      for (const call of warnSpy.mock.calls) expect(call).toEqual(['Application warn']);
+      for (const call of warnSpy.mock.calls) {
+        expect(call[0]).toBe('Application warn');
+        expect(call).toHaveLength(2);
+        expect(call[1]).toMatchObject({ first: 'string', args: 1 });
+      }
       expect(JSON.stringify(warnSpy.mock.calls)).not.toContain(CANARY);
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+  describe('a line whose first argument is not a label', () => {
+    it('names the type, the argument count and the caller, and never any argument text', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        installFreshConsoleGuard();
+        console.error(`failed for ${CANARY}@example.test at https://x.example.test/${CANARY}?k=${CANARY}`, 42, { note: CANARY });
+        console.error(7);
+        console.error({ message: CANARY });
+        console.error(undefined);
+        console.error(`retry 3 ${CANARY}`, new Error(CANARY));
+        const serialized = JSON.stringify(errorSpy.mock.calls);
+        expect(serialized).not.toContain(CANARY);
+        expect(serialized).not.toContain('example.test');
+        const [first, second, third, fourth, fifth] = errorSpy.mock.calls;
+        expect(first?.[0]).toBe('Application error');
+        expect(first?.[1]).toMatchObject({ first: 'string', args: 3 });
+        expect(second?.[1]).toMatchObject({ first: 'number', args: 1 });
+        expect(third?.[1]).toMatchObject({ first: 'object', args: 1 });
+        expect(fourth?.[1]).toMatchObject({ first: 'undefined', args: 1 });
+        expect(fifth?.[1]).toMatchObject({ first: 'string', args: 2 });
+        expect(fifth?.[2]).toEqual({ name: 'Error' });
+        // The caller is this test file: basename and line only, no directory.
+        const at = (first?.[1] as { at: string[] }).at;
+        expect(at[0]).toMatch(/^safe-telemetry\.test\.ts:\d+$/u);
+        for (const frame of at) expect(frame).toMatch(/^[\w@./-]+:\d+$/u);
+        expect(serialized).not.toMatch(/[A-Za-z]:\\|\/Projects\//u);
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('names the package and file of a dependency frame', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const realStack = Object.getOwnPropertyDescriptor(Error.prototype, 'stack');
+      try {
+        installFreshConsoleGuard();
+        const dependency = () => {
+          // Emulates a console.error call made inside a pnpm-installed package.
+          const original = Error;
+          const fake = function FakeError(this: unknown) {
+            const error = new original();
+            error.stack = [
+              'Error',
+              '    at Object.guarded [as error] (file:///C:/repo/packages/shared/src/utils/safe-telemetry.ts:300:7)',
+              String.raw`    at RedisConnection.onError (C:\repo\node_modules\.pnpm\bullmq@5.1.0\node_modules\bullmq\dist\cjs\classes\redis-connection.js:83:17)`,
+              '    at Client.emit (node:events:519:28)',
+              '    at run (/home/app/node_modules/.pnpm/@scope+pkg@1.0.0/node_modules/@scope/pkg/lib/x.mjs:9:3)',
+              '    at handle (/app/apps/api/dist/server.js:120:5)',
+              '    at weird (/app/apps/api/dist/not a file name.js:1:1)',
+            ].join(String.fromCharCode(10));
+            return error;
+          };
+          (globalThis as { Error: unknown }).Error = fake;
+          try {
+            console.error(`connect ECONNRESET 10.0.0.1:6379 ${CANARY}`);
+          } finally {
+            (globalThis as { Error: unknown }).Error = original;
+          }
+        };
+        dependency();
+        const hint = errorSpy.mock.calls[0]?.[1] as { at: string[] };
+        expect(hint.at).toEqual([
+          'bullmq/redis-connection.js:83',
+          '@scope/pkg/x.mjs:9',
+          'server.js:120',
+        ]);
+        expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(CANARY);
+      } finally {
+        void realStack;
+        errorSpy.mockRestore();
+      }
+    });
   });
 });

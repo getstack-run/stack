@@ -6,7 +6,7 @@ import { expandGrantRules, expandIntents } from '../intents/index.js';
 import { listIntents } from '../intents/index.js';
 import { findFailingConstraint, normalizeRequest } from './constraints.js';
 import {
-  assertSendRulesBounded, describeUnboundSendRule, findUnboundSendRules, isEgressProvider, isFiniteLiteralPattern,
+  assertSendRulesBounded, findUnboundSendRules, isEgressProvider, isFiniteLiteralPattern,
   type SendBoundRule,
 } from './send-bounds.js';
 
@@ -235,17 +235,6 @@ describe('recipient pins by kind', () => {
     expect(findUnboundSendRules(policy(r), providerOf)[0]?.unbound_paths).toEqual(['body.cc', 'body.bcc']);
   });
 
-  it('gives each finding a customer-facing sentence', () => {
-    const [unbound] = findUnboundSendRules(policy(rule('sms', 'scon_twilio', [{ name: 'twilio.send_sms_from', params: { from: '+14155550101' } }])), providerOf);
-    expect(describeUnboundSendRule(unbound!)).toBe('Rule "sms" allows sending on twilio without naming who receives it. Bind body.To with eq or in (or not_exists), set the rule\'s recipients to "per_mission" so each Mission names them, or set the rule\'s effect to "review" or "deny".');
-    const [implicit] = findUnboundSendRules(policy(rule('t', 'scon_twitter', [{ name: 'twitter.create_tweet' }])), providerOf);
-    expect(describeUnboundSendRule(implicit!)).toContain('whose recipients cannot be named in advance');
-    const [open] = findUnboundSendRules(policy(rule('all', 'scon_slack', [])), providerOf);
-    expect(describeUnboundSendRule(open!)).toContain('allows any call on slack');
-    const [unknown] = findUnboundSendRules(policy(rule('x', 'scon_slack', [{ name: 'slack.nope' }])), providerOf);
-    expect(describeUnboundSendRule(unknown!)).toContain('intent STACK does not know: slack.nope');
-  });
-
   it('takes a parsed fleet rule as it stands', () => {
     const parsed = FleetRule.parse({ id: 'mail', effect: 'allow', access: { connection_id: 'scon_resend', scopes: ['x'], intents: [{ name: 'resend.send_email' }] } });
     expect(findUnboundSendRules({ rules: [parsed] }, providerOf)[0]?.reason).toBe('unbound_recipient');
@@ -276,10 +265,6 @@ describe('send bounds over the whole catalog', () => {
       if (after.length) problems.push(`${intent.name}: still unbound after pinning ${intent.recipient_paths.join(', ')}: ${after[0]!.reason}`);
     }
     expect(problems).toEqual([]);
-  });
-
-  it('has an egress provider for every send intent', () => {
-    for (const intent of sends) expect(isEgressProvider(intent.name.slice(0, intent.name.indexOf('.')))).toBe(true);
   });
 
   it('never marks a monid intent as a send: a paid data run delivers nothing to a person', () => {

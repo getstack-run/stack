@@ -7,8 +7,9 @@ import {
   AUDIT_HASH_VERSION_CURRENT,
   computeAuditEntryHash,
   type AuditClaimBindingStatus,
+  type AuditHashActorKind,
 } from '@stack/shared';
-import type { AuditLayer, AuditOutcome } from '@stack/shared';
+import type { AuditActor, AuditLayer, AuditOutcome } from '@stack/shared';
 import { eq, and, gt, gte, inArray, lt, or, sql, desc, asc, like } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 
@@ -35,6 +36,19 @@ export interface AuditContext {
   operator_id: string;
   agent_id: string;
   passport_jti: string;
+  /**
+   * Who acted. Stored beside the row, not hashed. When a caller leaves it out the row names the agent whose Passport
+   * the call ran under, or STACK itself when there was none (a job, a webhook).
+   */
+  actor?: AuditActor;
+}
+
+/** The actor a row is written with: the one the caller named, else the Passport's agent, else STACK. */
+export function resolveAuditActor(ctx: AuditContext): AuditActor {
+  if (ctx.actor) return ctx.actor;
+  const underPassport = ctx.passport_jti.length > 0 && ctx.passport_jti !== 'none';
+  if (underPassport && ctx.agent_id.length > 0 && ctx.agent_id !== 'system') return { kind: 'agent', id: ctx.agent_id };
+  return { kind: 'system', id: 'system' };
 }
 
 export interface AuditInput {
@@ -267,6 +281,7 @@ export class AuditService {
     const sortedHashes =
       claimHashes && claimHashes.length > 0 ? [...claimHashes].sort() : undefined;
 
+    const actor = resolveAuditActor(input.ctx);
     let entryHash: string;
     let prevHash: string;
 
@@ -321,6 +336,8 @@ export class AuditService {
         response_entropy: input.response_entropy ?? null,
         actor_grant_id: input.actor_grant_id ?? null,
         actor_partner_operator_id: input.actor_partner_operator_id ?? null,
+        actor_kind: actor.kind,
+        actor_id: actor.id,
       });
 
       await tx.insert(auditLog).values({
@@ -348,6 +365,8 @@ export class AuditService {
         response_entropy: input.response_entropy ?? null,
         actor_grant_id: input.actor_grant_id ?? null,
         actor_partner_operator_id: input.actor_partner_operator_id ?? null,
+        actor_kind: actor.kind,
+        actor_id: actor.id,
         hash_version: AUDIT_HASH_VERSION_CURRENT,
         claim_binding_status: claimBindingStatus,
       });
@@ -664,7 +683,7 @@ export class AuditService {
         // unknown versions remain a hard verification failure.
         const hashVersion = row.hash_version ?? 1;
         const claimBindingStatus = row.claim_binding_status ?? 'legacy_unbound';
-        if (hashVersion !== 1 && hashVersion !== 2) {
+        if (hashVersion !== 1 && hashVersion !== 2 && hashVersion !== 3) {
           return {
             valid: false,
             total_checked: checked,
@@ -673,7 +692,7 @@ export class AuditService {
               entry_id: row.entry_id,
               timestamp: Number(row.timestamp),
               reason: 'hash_mismatch',
-              expected: 'supported hash version (1 or 2)',
+              expected: 'supported hash version (1, 2 or 3)',
               actual: String(hashVersion),
             },
           };
@@ -704,6 +723,8 @@ export class AuditService {
           response_entropy: row.response_entropy,
           actor_grant_id: row.actor_grant_id,
           actor_partner_operator_id: row.actor_partner_operator_id,
+          actor_kind: (row.actor_kind ?? null) as AuditHashActorKind | null,
+          actor_id: row.actor_id ?? null,
         });
         if (recomputed !== row.entry_hash) {
           return {

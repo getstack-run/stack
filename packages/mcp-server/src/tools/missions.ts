@@ -23,13 +23,6 @@ export const MISSIONS_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>>
   stack_add_mission_recipients: hint.write('Add Mission recipients'),
 };
 
-/** The tools of this group the directory profile leaves out, each with its reason. */
-export const MISSIONS_DIRECTORY_EXCLUDED: Readonly<Record<string, string>> = {
-  stack_download_mission_operator_review: 'Owner download of a signed review. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_review_paused_mission: 'The owner\'s decision on a Mission a cap paused. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_set_mission_making_allowance: 'The owner\'s pre-approval of spending. Kept out of the directory profile, whose reviewed tool set does not change.',
-  stack_add_mission_recipients: 'The owner widens who a running Mission may send to. Kept out of the directory profile, whose reviewed tool set does not change.',
-};
 
 /** Mission lifecycle, activity replay and operator reviews. */
 export function registerMissionsTools(server: ToolRegistrar, ctx: ToolContext): void {

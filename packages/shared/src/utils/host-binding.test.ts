@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isHostAllowed, hostOfUrl } from './host-binding.js';
+import { isHostAllowed, hostOfUrl, assertPublicAllowedHosts, InvalidAllowedHostError } from './host-binding.js';
 
 describe('isHostAllowed', () => {
   describe('exact entries', () => {
@@ -104,5 +104,24 @@ describe('hostOfUrl', () => {
     expect(hostOfUrl('https://api.stripe.com@attacker.example.com/v1')).toBe(
       'attacker.example.com',
     );
+  });
+});
+
+describe('assertPublicAllowedHosts', () => {
+  it('takes public hosts and dot-led suffixes', () => {
+    expect(() => assertPublicAllowedHosts(['api.acme.example', '.acme.example', '8.8.8.8'])).not.toThrow();
+  });
+
+  it.each([
+    '169.254.169.254', '127.0.0.1', '127.1', '10.0.0.5', '172.16.0.1', '192.168.1.1', '100.64.0.1', '0.0.0.0',
+    '0x7f.0.0.1', '2130706433.1', 'metadata.google.internal', 'db.internal', '.internal.corp.internal', 'printer.local',
+    'app.localhost', 'localhost.localdomain.local',
+  ])('refuses %s, a host that is not public', (host) => {
+    expect(() => assertPublicAllowedHosts([host])).toThrow(InvalidAllowedHostError);
+    expect(() => assertPublicAllowedHosts([host])).toThrow(/not a public host/);
+  });
+
+  it('refuses the whole list when one host is not public', () => {
+    expect(() => assertPublicAllowedHosts(['api.acme.example', '169.254.169.254'])).toThrow(/169\.254\.169\.254/);
   });
 });
