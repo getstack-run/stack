@@ -168,35 +168,58 @@ export async function api<T = unknown>(
   try {
     return await requestApi<T>(method, path, opts);
   } catch (error) {
-    if (error instanceof ApiRequestError) {
-      stderr.write(`error: API ${error.status} ${method} ${path}: ${error.message}\n`);
-      if (error.code === 'CONNECTION_AMBIGUOUS') {
-        // The service has several connections and the call named none: list what it could have named.
-        const rows = Array.isArray(error.details?.['connections']) ? (error.details['connections'] as Array<{ id?: unknown; name?: unknown }>) : [];
-        for (const row of rows) stderr.write(`  ${String(row.name ?? '')} (${String(row.id ?? '')})\n`);
-        stderr.write('hint: pass --connection <name|id> to choose one.\n');
-      }
-      if (error.status === 403 && isRoleRefusal(error.message)) {
-        // The API refused the signed-in team member's role. No new sign-in or scope changes that.
-        stderr.write('hint: your team role cannot make this change. Ask the account owner or an admin to change your role.\n');
-      } else if (error.status === 403 && /requires a non-agent principal/.test(error.message)) {
-        // An agent's Passport reached an owner-only action. Signing in again changes nothing.
-        stderr.write("hint: an agent's Passport cannot do this; the account owner must. Run it signed in as the owner, not with a Passport.\n");
-      } else if (error.status === 403) {
-      // Guardrail: a 403 on a write verb is easy to misread as "the CLI is
-      // broken." An intentionally narrow OAuth family may need a fresh login
-      // with an explicit scope set. Refresh never widens a family. This stays
-      // generic because other 403s can be governance denials.
-      stderr.write(
-        `hint: if this is a write command, your CLI token may be read-only.\n` +
-          `      Set STACK_OAUTH_SCOPE to the exact scopes you intend, then re-run\n` +
-          `      \`${invokeHint('auth login')}\`; refresh tokens cannot widen scope.\n`,
-      );
-      }
-      exit(1);
-    }
-    throw error;
+    return reportApiError(error, method, path);
   }
+}
+
+/**
+ * `api`, for a route that was renamed: when this API has no such route (404) the older name is tried, as a self-hosted API that has
+ * not been updated answers. Any other refusal is reported as `api` reports it.
+ */
+export async function apiWithOldRoute<T = unknown>(
+  method: ApiMethod,
+  path: string,
+  oldPath: string,
+  opts?: ApiOptions,
+): Promise<T> {
+  try {
+    return await requestApi<T>(method, path, opts);
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.status === 404) return api<T>(method, oldPath, opts);
+    return reportApiError(error, method, path);
+  }
+}
+
+/** Print an API refusal with its hints and end the run; any other error is the caller's. */
+function reportApiError(error: unknown, method: ApiMethod, path: string): never {
+  if (error instanceof ApiRequestError) {
+    stderr.write(`error: API ${error.status} ${method} ${path}: ${error.message}\n`);
+    if (error.code === 'CONNECTION_AMBIGUOUS') {
+      // The service has several connections and the call named none: list what it could have named.
+      const rows = Array.isArray(error.details?.['connections']) ? (error.details['connections'] as Array<{ id?: unknown; name?: unknown }>) : [];
+      for (const row of rows) stderr.write(`  ${String(row.name ?? '')} (${String(row.id ?? '')})\n`);
+      stderr.write('hint: pass --connection <name|id> to choose one.\n');
+    }
+    if (error.status === 403 && isRoleRefusal(error.message)) {
+      // The API refused the signed-in team member's role. No new sign-in or scope changes that.
+      stderr.write('hint: your team role cannot make this change. Ask the account owner or an admin to change your role.\n');
+    } else if (error.status === 403 && /requires a non-agent principal/.test(error.message)) {
+      // An agent's Passport reached an owner-only action. Signing in again changes nothing.
+      stderr.write("hint: an agent's Passport cannot do this; the account owner must. Run it signed in as the owner, not with a Passport.\n");
+    } else if (error.status === 403) {
+    // Guardrail: a 403 on a write verb is easy to misread as "the CLI is
+    // broken." An intentionally narrow OAuth family may need a fresh login
+    // with an explicit scope set. Refresh never widens a family. This stays
+    // generic because other 403s can be governance denials.
+    stderr.write(
+      `hint: if this is a write command, your CLI token may be read-only.\n` +
+        `      Set STACK_OAUTH_SCOPE to the exact scopes you intend, then re-run\n` +
+        `      \`${invokeHint('auth login')}\`; refresh tokens cannot widen scope.\n`,
+    );
+    }
+    exit(1);
+  }
+  throw error;
 }
 
 /**

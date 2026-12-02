@@ -76,7 +76,7 @@ def test_the_pick_up_and_the_reads_send_only_what_was_given() -> None:
             w.resume(KEY, branch="feat/x", work_id=WORK),
             w.resume(KEY, passport_token="ppt"),
             w.list(status="open", limit=5),
-            w.list_owed(state="all", owner_kind="agent"),
+            w.list_todos(state="all", owner_kind="agent"),
             w.list_unit_sets(status="signed"),
             w.board(),
             w.get(WORK),
@@ -93,7 +93,7 @@ def test_the_pick_up_and_the_reads_send_only_what_was_given() -> None:
     )
     assert calls[1] == ("GET", "/v1/work/resume", None, {"repository_key": KEY}, PASSPORT)
     assert calls[2] == ("GET", "/v1/work", None, {"status": "open", "limit": 5}, None)
-    assert calls[3] == ("GET", "/v1/work/owed", None, {"state": "all", "owner_kind": "agent"}, None)
+    assert calls[3] == ("GET", "/v1/work/todos", None, {"state": "all", "owner_kind": "agent"}, None)
     assert calls[4] == ("GET", "/v1/work/unit-sets", None, {"status": "signed"}, None)
     assert calls[5] == ("GET", "/v1/work/board", None, None, None)
     assert calls[6][1] == f"/v1/work/{WORK}"
@@ -135,21 +135,21 @@ def test_a_client_that_is_not_known_is_refused_before_any_request() -> None:
     assert capture.calls == []
 
 
-def test_notes_owed_items_and_claims() -> None:
+def test_notes_todo_items_and_claims() -> None:
     calls = both(
         lambda w: [
             w.write_notes(WORK, "n", based_on_version=3),
             w.close(WORK, reason="done"),
-            w.open_owed({"text": "x", "owner_kind": "agent"}),
-            w.close_owed("owe_0123456789abcdef", "r", passport_token="ppt"),
+            w.open_todo({"text": "x", "owner_kind": "agent"}),
+            w.close_todo("owe_0123456789abcdef", "r", passport_token="ppt"),
             w.declare_claims(SESSION, [{"kind": "path", "value": "a/**"}]),
             w.release_claims(SESSION),
         ]
     )
     assert calls[0] == ("PUT", f"/v1/work/{WORK}/notes", {"notes": "n", "based_on_version": 3}, None, None)
     assert calls[1] == ("POST", f"/v1/work/{WORK}/close", {"reason": "done"}, None, None)
-    assert calls[2] == ("POST", "/v1/work/owed", {"text": "x", "owner_kind": "agent"}, None, None)
-    assert calls[3] == ("POST", "/v1/work/owed/owe_0123456789abcdef/close", {"reason": "r"}, None, PASSPORT)
+    assert calls[2] == ("POST", "/v1/work/todos", {"text": "x", "owner_kind": "agent"}, None, None)
+    assert calls[3] == ("POST", "/v1/work/todos/owe_0123456789abcdef/close", {"reason": "r"}, None, PASSPORT)
     assert calls[4][2] == {"session_id": SESSION, "areas": [{"kind": "path", "value": "a/**"}]}
     assert calls[5] == ("POST", "/v1/work/claims/release", {"session_id": SESSION}, None, None)
 
@@ -225,6 +225,8 @@ def test_every_call_is_a_route_the_api_has() -> None:
     for path in files:
         text = path.read_text(encoding="utf8")
         for verb, route in re.findall(r"app\.(get|post|put)\(\s*'(/v1/work[^']*)'", text):
+            if route.startswith("/v1/work/owed"):
+                continue  # old names of the to-do routes, reached by the new paths
             declared.add(f"{verb.upper()} {re.sub(r':[A-Za-z]+', ':p', route)}")
 
     sent = Capture()
@@ -239,6 +241,9 @@ def test_every_call_is_a_route_the_api_has() -> None:
     service.board()
     service.write_notes(WORK, "n")
     service.close(WORK)
+    service.list_todos()
+    service.open_todo({"text": "t"})
+    service.close_todo("owe_0123456789abcdef", "r")
     service.list_owed()
     service.open_owed({"text": "t"})
     service.close_owed("owe_0123456789abcdef", "r")

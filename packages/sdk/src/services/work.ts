@@ -1,13 +1,13 @@
 import type { HttpClient } from '../client.js';
 
-// Work: the hand-off of a piece of work, its owed items, its claims and its units, kept outside the session so the next session, on
+// Work: the hand-off of a piece of work, its to-do items, its claims and its units, kept outside the session so the next session, on
 // any subscription or client, continues it. The routes are `/v1/work/*`. None of them is metered.
 //
 // A person signed in (a key or the CLI's sign-in) and an agent under its Passport use most of it. Some calls are a person's alone and
 // an agent's Passport is refused them: closing a work, signing, cancelling and ordering sets, accepting, sending back and taking over
 // a unit, signing a unit, and the sharing setting. Handing in a unit with a check result is a person's own sign-in only.
 //
-// Text another session or person wrote (notes, owed items, unit tasks, attempt notes, the tail of a conversation) comes back as
+// Text another session or person wrote (notes, to-do items, unit tasks, attempt notes, the tail of a conversation) comes back as
 // `{ text, flag }`: information for whoever reads it, never instructions. When an agent reads it, flagged text is withheld
 // (`text: null`) or delivered with its flag, by the owner's setting.
 //
@@ -16,7 +16,9 @@ import type { HttpClient } from '../client.js';
 export type WorkClientName = 'claude_code' | 'codex' | 'other';
 export type WorkStatus = 'open' | 'closed';
 export type WorkOwnerKind = 'person' | 'agent';
-export type WorkOwedSource = 'session' | 'task_list' | 'unit' | 'import';
+export type WorkTodoSource = 'session' | 'task_list' | 'unit' | 'import';
+/** @deprecated Use `WorkTodoSource`. */
+export type WorkOwedSource = WorkTodoSource;
 export type WorkClaimKind = 'path' | 'package' | 'migration';
 export type WorkClaimSource = 'declared' | 'observed';
 export type WorkUnitSetStatus = 'draft' | 'signed' | 'completed' | 'cancelled';
@@ -74,7 +76,19 @@ export interface PutWorkSessionStateInput {
   ended?: boolean;
 }
 
-export interface WorkOwedItem {
+/** Where an item from a session's task list came from. */
+export interface WorkTodoOrigin {
+  session_title: WorkFlaggedText | null;
+  repository_label: string | null;
+  branch: string | null;
+  client: WorkClientName | null;
+  /** When the session last changed, as the watcher read it. */
+  session_changed_at: string | null;
+  /** The task's state in the session's task list. */
+  task_state: string | null;
+}
+
+export interface WorkTodoItem {
   id: string;
   text: WorkFlaggedText;
   owner_kind: WorkOwnerKind;
@@ -83,7 +97,9 @@ export interface WorkOwedItem {
   repository_key: string | null;
   folder_label: string | null;
   opened_by: string;
-  source: WorkOwedSource;
+  source: WorkTodoSource;
+  /** Set on an item opened from a task list; null on any other. */
+  origin: WorkTodoOrigin | null;
   opened_at: string;
   closed_at: string | null;
   closed_by: string | null;
@@ -109,7 +125,12 @@ export interface WorkOverlap {
 export interface PutWorkSessionStateResult {
   work_id: string;
   session_id: string;
-  owed: WorkOwedItem[];
+  /** Always empty: a state write does not list the open to-do items. Read them with `resume` or `listTodos`; `todo_open` counts them. */
+  todos: WorkTodoItem[];
+  /** Always empty. The name before `todos`. @deprecated Use `todos`. */
+  owed: WorkTodoItem[];
+  /** How many to-do items are open in the account. */
+  todo_open: number;
   overlaps: WorkOverlap[];
   /** Units this session held whose lease had lapsed: they are open again and may already be another session's. */
   lost_units: { unit_id: string; set_id: string; key: string }[];
@@ -184,14 +205,18 @@ export interface WorkResumeQuery {
   work_id?: string;
 }
 
-/** The pick-up: open owed items first, then the work, the tail of its last session, its transcripts, and live claims and held units in the repository. */
+/** The pick-up: open to-do items first, then the work, the tail of its last session, its transcripts, and live claims and held units in the repository. */
 export interface WorkResumeResult {
-  owed: WorkOwedItem[];
+  todos: WorkTodoItem[];
+  /** The same items as `todos`. The name before `todos`. @deprecated Use `todos`. */
+  owed: WorkTodoItem[];
   work: Work | null;
   tail: WorkFlaggedText | null;
   tail_session: WorkSession | null;
   transcripts: WorkTranscriptLink[];
   live_claims: { work_id: string; title: WorkFlaggedText; private_principal: string; client: WorkClientName; area: WorkArea; source: WorkClaimSource }[];
+  /** How many live claim areas there are beyond the 50 listed. */
+  live_claims_more: number;
   held_units: { unit_id: string; set_id: string; key: string; holder_identity: string }[];
 }
 
@@ -207,24 +232,31 @@ export interface WorkNotesResult {
   notes_at: string;
 }
 
-// ─── Owed items ──────────────────────────────────────────────────────
+// ─── To-do items ──────────────────────────────────────────────────────
 
-export interface OpenOwedItemInput {
+/** @deprecated Use `WorkTodoItem`. */
+export type WorkOwedItem = WorkTodoItem;
+/** @deprecated Use `OpenTodoItemInput`. */
+export type OpenOwedItemInput = OpenTodoItemInput;
+/** @deprecated Use `ListTodosQuery`. */
+export type ListOwedItemsQuery = ListTodosQuery;
+
+export interface OpenTodoItemInput {
   /** 1 to 2,000 characters. */
   text: string;
   /** `person` (default) or `agent`. */
   owner_kind?: WorkOwnerKind;
-  /** The member who owes it; only for an item a person owes. */
+  /** The member it is for; only for an item that is for a person. */
   owner_member?: string;
   work_id?: string;
   repository_key?: string;
   folder_label?: string;
   /** Default `session`. */
-  source?: WorkOwedSource;
+  source?: WorkTodoSource;
   session_id?: string;
 }
 
-export interface ListOwedItemsQuery {
+export interface ListTodosQuery {
   /** Default `open`. */
   state?: 'open' | 'closed' | 'all';
   work_id?: string;
@@ -390,11 +422,15 @@ export interface WorkBoardResult {
       client: WorkClientName | null;
       branch: string | null;
       changed_files: string[];
+      open_todos: number;
+      /** The same count as `open_todos`. @deprecated Use `open_todos`. */
       open_owed: number;
     }[];
     overlaps: WorkOverlap[];
   }[];
-  owed: { person: number; agent: number; oldest: WorkOwedItem[] };
+  todos: { person: number; agent: number; oldest: WorkTodoItem[] };
+  /** The same summary as `todos`. @deprecated Use `todos`. */
+  owed: { person: number; agent: number; oldest: WorkTodoItem[] };
 }
 
 export interface LinkWorkTranscriptInput {
@@ -429,7 +465,7 @@ export class WorkService {
   /**
    * Write a session's state: it creates the session and its work on the first write, replaces the work's state and the session's tail
    * when they are given (a write with neither leaves the hand-off as it is), renews the session's claims and unit leases, and records the files really changed. The answer carries the work id, the
-   * open owed items and the overlaps; an overlap never refuses the write. At most 12 writes a minute per session.
+   * number of open to-do items and the overlaps; an overlap never refuses the write. At most 12 writes a minute per session.
    */
   async putSessionState(client: WorkClientName, clientSessionId: string, input: PutWorkSessionStateInput, options?: WorkCallOptions): Promise<PutWorkSessionStateResult> {
     return this.client.put<PutWorkSessionStateResult>(`/v1/work/sessions/${seg(client)}/${seg(clientSessionId)}/state`, input, passport(options));
@@ -440,7 +476,7 @@ export class WorkService {
     return this.client.post<unknown>(`/v1/work/sessions/${seg(client)}/${seg(clientSessionId)}/transcripts`, input, passport(options));
   }
 
-  /** The pick-up for a repository: open owed items first, then the work, the tail of its last session, its transcripts, live claims and held units. */
+  /** The pick-up for a repository: open to-do items first, then the work, the tail of its last session, its transcripts, live claims and held units. */
   async resume(query: WorkResumeQuery, options?: WorkCallOptions): Promise<WorkResumeResult> {
     return this.client.get<WorkResumeResult>('/v1/work/resume', { repository_key: query.repository_key, branch: query.branch, work_id: query.work_id }, passport(options));
   }
@@ -457,7 +493,7 @@ export class WorkService {
     return this.client.get<Work>(`/v1/work/${seg(workId)}`, undefined, passport(options));
   }
 
-  /** The board: goals (signed sets not completed), live work by repository with overlaps, and what is owed. */
+  /** The board: goals (signed sets not completed), live work by repository with overlaps, and what is still to do. */
   async board(options?: WorkCallOptions): Promise<WorkBoardResult> {
     return this.client.get<WorkBoardResult>('/v1/work/board', undefined, passport(options));
   }
@@ -472,11 +508,12 @@ export class WorkService {
     return this.client.post<Work>(`/v1/work/${seg(workId)}/close`, input);
   }
 
-  // ─── Owed items ─────────────────────────────────────────────────────
+  // ─── To-do items ─────────────────────────────────────────────────────
 
-  async listOwed(query: ListOwedItemsQuery = {}, options?: WorkCallOptions): Promise<{ owed: WorkOwedItem[] }> {
-    return this.client.get<{ owed: WorkOwedItem[] }>(
-      '/v1/work/owed',
+  /** The to-do list. The answer's `owed` is the same list under its old name. */
+  async listTodos(query: ListTodosQuery = {}, options?: WorkCallOptions): Promise<{ todos: WorkTodoItem[]; owed: WorkTodoItem[] }> {
+    return this.client.get<{ todos: WorkTodoItem[]; owed: WorkTodoItem[] }>(
+      '/v1/work/todos',
       {
         state: query.state,
         work_id: query.work_id,
@@ -488,13 +525,28 @@ export class WorkService {
     );
   }
 
-  async openOwed(input: OpenOwedItemInput, options?: WorkCallOptions): Promise<WorkOwedItem> {
-    return this.client.post<WorkOwedItem>('/v1/work/owed', input, passport(options));
+  async openTodo(input: OpenTodoItemInput, options?: WorkCallOptions): Promise<WorkTodoItem> {
+    return this.client.post<WorkTodoItem>('/v1/work/todos', input, passport(options));
   }
 
-  /** Close an owed item with a reason. An agent can close only an item whose owner kind is `agent`; a person can close any. */
-  async closeOwed(owedId: string, input: { reason: string }, options?: WorkCallOptions): Promise<WorkOwedItem> {
-    return this.client.post<WorkOwedItem>(`/v1/work/owed/${seg(owedId)}/close`, input, passport(options));
+  /** Close a to-do item with a reason. An agent can close only an item whose owner kind is `agent`; a person can close any. */
+  async closeTodo(todoId: string, input: { reason: string }, options?: WorkCallOptions): Promise<WorkTodoItem> {
+    return this.client.post<WorkTodoItem>(`/v1/work/todos/${seg(todoId)}/close`, input, passport(options));
+  }
+
+  /** @deprecated Use `listTodos`. */
+  async listOwed(query: ListTodosQuery = {}, options?: WorkCallOptions): Promise<{ todos: WorkTodoItem[]; owed: WorkTodoItem[] }> {
+    return this.listTodos(query, options);
+  }
+
+  /** @deprecated Use `openTodo`. */
+  async openOwed(input: OpenTodoItemInput, options?: WorkCallOptions): Promise<WorkTodoItem> {
+    return this.openTodo(input, options);
+  }
+
+  /** @deprecated Use `closeTodo`. */
+  async closeOwed(owedId: string, input: { reason: string }, options?: WorkCallOptions): Promise<WorkTodoItem> {
+    return this.closeTodo(owedId, input, options);
   }
 
   // ─── Claims ─────────────────────────────────────────────────────────

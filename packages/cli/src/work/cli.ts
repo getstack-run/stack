@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { stderr } from 'node:process';
-import { api } from '../api.js';
+import { api, apiWithOldRoute } from '../api.js';
 import { flag, positional, takeSwitch } from '../account-args.js';
 import { invokeHint } from '../auth.js';
 import { fmt, printJson, printTable } from '../format.js';
@@ -10,9 +10,12 @@ import { workPaths, type WorkPaths } from './local.js';
 import { redact } from './redact.js';
 import { FROM_EARLIER_SESSIONS, day, firstLine, flagged, out, safe, when, type FlaggedText } from './render.js';
 import { confirmYes, type ConfirmOptions } from './prompt.js';
+import { askServer, localCopy } from './resume.js';
+import { todoSectionOf } from './pickup.js';
+import { exit } from '../exit.js';
 import { requireSession, serverSessionId } from './session.js';
 
-/** `work`, `owed` and `claim`. */
+/** `work`, `todo` (`owed`, its old name, still works) and `claim`. */
 
 const SHARING_OFF = 'Your transcripts are private to you.';
 const SHARING_ON = 'Your transcripts can be read and searched by the other members of this account.';
@@ -93,9 +96,13 @@ export async function cmdWork(argv: string[], options: CommandOptions = {}): Pro
     noExtra(args, 'work board');
     const board = await api<{
       goals: Array<{ outcome: FlaggedText; units_completed: number; units_total: number; units_blocked: number; units_waiting_for_person: number; sessions_working: number }>;
-      repositories: Array<{ repository_label: string; work: Array<{ title: FlaggedText; private_principal: string; client: string | null; branch: string | null; changed_files: string[]; open_owed: number }>; overlaps: Array<{ title: FlaggedText; mine: { value: string }; theirs: { value: string } }> }>;
-      owed: { person: number; agent: number; oldest: Array<{ id: string; text: FlaggedText; opened_at: string; owner_kind: string }> };
+      repositories: Array<{ repository_label: string; work: Array<{ title: FlaggedText; private_principal: string; client: string | null; branch: string | null; changed_files: string[]; open_todos?: number; open_owed?: number }>; overlaps: Array<{ title: FlaggedText; mine: { value: string }; theirs: { value: string } }> }>;
+      todos?: { person: number; agent: number; oldest: Array<{ id: string; text: FlaggedText; opened_at: string; owner_kind: string }> };
+      /** @deprecated The old name of `todos`, sent by an API before the rename. */
+      owed?: { person: number; agent: number; oldest: Array<{ id: string; text: FlaggedText; opened_at: string; owner_kind: string }> };
     }>('GET', '/v1/work/board');
+    // The to-do list of the account: `todos`, or `owed` from an API before the rename.
+    const todos = board.todos ?? board.owed ?? { person: 0, agent: 0, oldest: [] };
     if (json) return printJson(board);
     out(FROM_EARLIER_SESSIONS);
     out('\nGoals');
@@ -107,12 +114,12 @@ export async function cmdWork(argv: string[], options: CommandOptions = {}): Pro
     for (const repository of board.repositories) {
       out(`  ${safe(repository.repository_label)}`);
       for (const work of repository.work) {
-        out(`    ${firstLine(flagged(work.title), 70)} (${safe(work.private_principal)}, ${work.client ?? 'no session'}${work.branch ? `, ${safe(work.branch)}` : ''}): ${work.changed_files.length} changed, ${work.open_owed} owed`);
+        out(`    ${firstLine(flagged(work.title), 70)} (${safe(work.private_principal)}, ${work.client ?? 'no session'}${work.branch ? `, ${safe(work.branch)}` : ''}): ${work.changed_files.length} changed, ${work.open_todos ?? work.open_owed ?? 0} to-do`);
       }
       for (const overlap of repository.overlaps) out(`    overlap: ${flagged(overlap.title)} touches ${safe(overlap.theirs.value)} against ${safe(overlap.mine.value)}`);
     }
-    out(`\nOwed: ${board.owed.person} for people, ${board.owed.agent} for agents`);
-    for (const item of board.owed.oldest) out(`  - ${item.id} since ${day(item.opened_at)} [${item.owner_kind}]: ${firstLine(flagged(item.text), 90)}`);
+    out(`\nTo-do: ${todos.person} for people, ${todos.agent} for agents`);
+    for (const item of todos.oldest) out(`  - ${item.id} since ${day(item.opened_at)} [${item.owner_kind}]: ${firstLine(flagged(item.text), 90)}`);
     return;
   }
 
@@ -172,7 +179,7 @@ export async function cmdWork(argv: string[], options: CommandOptions = {}): Pro
   throw new Error(`Invalid input: work takes list, show <id>, note <id>, close <id>, board or share [status|on|off] (try \`${invokeHint('work --help')}\`)`);
 }
 
-interface OwedRow {
+interface TodoRow {
   id: string;
   text: FlaggedText;
   owner_kind: string;
@@ -183,49 +190,63 @@ interface OwedRow {
   source: string;
 }
 
-export async function cmdOwed(argv: string[], options: CommandOptions = {}): Promise<void> {
+/** Whom a to-do item is for, in words. */
+const forWhom = (item: Pick<TodoRow, 'owner_kind' | 'owner_member'>): string =>
+  item.owner_kind === 'person' ? `a person${item.owner_member ? ` ${item.owner_member}` : ''}` : 'an agent';
+
+/** `todo list|open|close`. `owed`, the command's old name, runs the same code, and `add` is the old word for `open`. */
+export async function cmdTodo(argv: string[], options: CommandOptions = {}): Promise<void> {
   const args = [...argv];
   const json = takeSwitch(args, '--json');
   const sub = args[0] && !args[0].startsWith('--') ? (args.shift() as string) : 'list';
 
   if (sub === 'list') {
     const all = takeSwitch(args, '--all');
-    noExtra(args, 'owed list');
-    const result = await api<{ owed: OwedRow[] }>('GET', '/v1/work/owed', { query: { state: all ? 'all' : 'open' } });
+    noExtra(args, 'todo list');
+    const answer = await askServer<{ todos?: TodoRow[]; owed?: TodoRow[] }>('GET', '/v1/work/todos', { state: all ? 'all' : 'open' }, '/v1/work/owed');
+    if (!answer.ok) {
+      const copy = localCopy(options.paths ?? workPaths(), options.cwd ?? process.cwd(), answer.reason);
+      if (!copy) return exit(1);
+      const section = todoSectionOf(copy.text);
+      if (json) return printJson({ fallback: true, reason: answer.reason, written_at: copy.written_at, todos: section });
+      out(`${copy.head}${all ? ' Only open items are kept locally; closed ones need STACK.' : ''}\n\n${FROM_EARLIER_SESSIONS}\n${section ?? 'The to-do list is empty.'}`);
+      return;
+    }
+    const result = answer.value;
     if (json) return printJson(result);
     out(FROM_EARLIER_SESSIONS);
     printTable(
-      ['id', 'owner', 'since', 'state', 'text'],
-      result.owed.map((item) => [item.id, item.owner_kind === 'person' ? `person${item.owner_member ? ` ${item.owner_member}` : ''}` : 'agent', day(item.opened_at), item.closed_at ? `closed ${day(item.closed_at)}` : fmt.warn('open'), firstLine(flagged(item.text), 80)]),
+      ['id', 'for', 'since', 'state', 'text'],
+      (result.todos ?? result.owed ?? []).map((item) => [item.id, forWhom(item), day(item.opened_at), item.closed_at ? `closed ${day(item.closed_at)}` : fmt.warn('open'), firstLine(flagged(item.text), 80)]),
     );
     return;
   }
 
-  if (sub === 'add') {
+  if (sub === 'open' || sub === 'add') {
     const text = positional(args, 'text');
     const owner = flag(args, '--owner');
     const workId = flag(args, '--work');
-    noExtra(args, 'owed add');
-    if (owner !== 'person' && owner !== 'agent') throw new Error('Invalid input: --owner person|agent is required');
+    noExtra(args, 'todo open');
+    if (owner !== 'person' && owner !== 'agent') throw new Error('Invalid input: --owner person|agent is required (whom the item is for)');
     const context = options.context ?? repoContext(options.cwd ?? process.cwd());
     const body = { text: redact(text), owner_kind: owner, ...(workId ? { work_id: workId } : { repository_key: context.key.key, folder_label: redact(context.key.label).slice(0, 200) }), source: 'session' };
-    const item = await api<OwedRow>('POST', '/v1/work/owed', { body });
+    const item = await apiWithOldRoute<TodoRow>('POST', '/v1/work/todos', '/v1/work/owed', { body });
     if (json) return printJson(item);
-    out(`Opened ${item.id}, owed by ${owner}. Only a close with a reason ends it.`);
+    out(`Opened to-do item ${item.id}, for ${forWhom({ owner_kind: owner, owner_member: null })}. Only a close with a reason ends it.`);
     return;
   }
 
   if (sub === 'close') {
-    const id = positional(args, 'owed id');
+    const id = positional(args, 'to-do id');
     const reason = flag(args, '--reason');
-    noExtra(args, 'owed close');
-    if (!reason?.trim()) throw new Error('Invalid input: --reason <text> is required; only a close with a reason ends an item');
-    await api('POST', `/v1/work/owed/${encodeURIComponent(id)}/close`, { body: { reason: redact(reason) } });
-    out(`Closed ${id}.`);
+    noExtra(args, 'todo close');
+    if (!reason?.trim()) throw new Error('Invalid input: --reason <text> is required; only a close with a reason ends a to-do item');
+    await apiWithOldRoute('POST', `/v1/work/todos/${encodeURIComponent(id)}/close`, `/v1/work/owed/${encodeURIComponent(id)}/close`, { body: { reason: redact(reason) } });
+    out(`Closed to-do item ${id}.`);
     return;
   }
 
-  throw new Error('Invalid input: owed takes list, add <text> --owner person|agent, or close <id> --reason <text>');
+  throw new Error('Invalid input: todo takes list, open <text> --owner person|agent, or close <id> --reason <text>');
 }
 
 /** A path or glob as the repository sees it: relative to its top folder, written with "/". */

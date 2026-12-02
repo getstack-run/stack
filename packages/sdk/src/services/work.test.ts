@@ -43,11 +43,11 @@ afterEach(() => {
 
 describe('WorkService', () => {
   it('reads the pick-up, the lists and the board with their queries, and the Passport only on an agent call', async () => {
-    const calls = stubFetch({ status: 200, body: { owed: [], work: null } });
+    const calls = stubFetch({ status: 200, body: { todos: [], owed: [], work: null } });
     await stack().work.resume({ repository_key: KEY, branch: 'feat/x', work_id: WORK });
     await stack().work.resume({ repository_key: KEY }, { passportToken: TOKEN });
     await stack().work.list({ repository_key: KEY, status: 'open', limit: 5 });
-    await stack().work.listOwed({ state: 'all', owner_kind: 'agent', limit: 10 });
+    await stack().work.listTodos({ state: 'all', owner_kind: 'agent', limit: 10 });
     await stack().work.listUnitSets({ status: 'signed' });
     await stack().work.board();
     expect(calls[0]).toMatchObject({ method: 'GET', path: '/v1/work/resume' });
@@ -62,7 +62,7 @@ describe('WorkService', () => {
   });
 
   it('writes a session state to the path the client and its session id make, encoding the id', async () => {
-    const calls = stubFetch({ status: 200, body: { work_id: WORK, session_id: SESSION, owed: [], overlaps: [], lost_units: [] } });
+    const calls = stubFetch({ status: 200, body: { work_id: WORK, session_id: SESSION, todos: [], owed: [], todo_open: 0, overlaps: [], lost_units: [] } });
     const result = await stack().work.putSessionState('codex', 'a/b', {
       state: { client: 'codex', at: '2026-12-01T10:00:00.000Z' },
       repository_key: KEY,
@@ -81,14 +81,14 @@ describe('WorkService', () => {
     expect(calls[1]!.body).toEqual({ repository_key: KEY, repository_label: 'acme/app' });
   });
 
-  it('calls each route of a work, an owed item, a claim, a set and a unit with the verb and path the API has', async () => {
+  it('calls each route of a work, a to-do item, a claim, a set and a unit with the verb and path the API has', async () => {
     const calls = stubFetch();
     const s = stack();
     await s.work.get(WORK);
     await s.work.writeNotes(WORK, { notes: 'n' });
     await s.work.close(WORK, { reason: 'done' });
-    await s.work.openOwed({ text: 'x' });
-    await s.work.closeOwed('owe_0123456789abcdef', { reason: 'r' });
+    await s.work.openTodo({ text: 'x' });
+    await s.work.closeTodo('owe_0123456789abcdef', { reason: 'r' });
     await s.work.declareClaims({ session_id: SESSION, areas: [{ kind: 'path', value: 'a/**' }] });
     await s.work.releaseClaims({ session_id: SESSION });
     await s.work.getUnitSet(SET);
@@ -108,8 +108,8 @@ describe('WorkService', () => {
       `GET /v1/work/${WORK}`,
       `PUT /v1/work/${WORK}/notes`,
       `POST /v1/work/${WORK}/close`,
-      'POST /v1/work/owed',
-      'POST /v1/work/owed/owe_0123456789abcdef/close',
+      'POST /v1/work/todos',
+      'POST /v1/work/todos/owe_0123456789abcdef/close',
       'POST /v1/work/claims',
       'POST /v1/work/claims/release',
       `GET /v1/work/unit-sets/${SET}`,

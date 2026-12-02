@@ -5,6 +5,10 @@ import { repoContext, type RepoContext } from './git.js';
 import {
   readConfig,
   writeWatcherState,
+  writeWatcherStatus,
+  readWatcherStatus,
+  emptyWatcherStatus,
+  type WatcherStatus,
   type SessionMemory,
   type UploadedPart,
   type WatchConfig,
@@ -16,7 +20,9 @@ import {
 import { ClaudeCodeReader } from './records/claude-code.js';
 import { CodexReader, readCodexRollout } from './records/codex.js';
 import { pushBytes } from './records/shared.js';
+import { writePickup } from './pickup.js';
 import { redact } from './redact.js';
+import { formatResume, type ResumeResult } from './resume.js';
 import { buildState, type WorkState } from './state.js';
 import { TokenSourceError } from './token-source.js';
 import { buildTranscriptParts, tailOf } from './transcript.js';
@@ -33,7 +39,17 @@ export const MIN_WRITE_GAP_MS = 6_000;
 export const QUIET_CLOSE_MS = 20 * 60_000;
 export const QUIET_CLOSE_MIN_CHARS = 4_000;
 const DISCOVER_MS = 10_000;
-const RECENT_DAYS = 7;
+/** How many days back past sessions are gone through unless the person says otherwise (`watch backlog --days`). */
+export const DEFAULT_BACKLOG_DAYS = 30;
+/** The session's start, read from its record's first line, goes with every state write as `started_at`. */
+export const SEND_SESSION_START = true;
+/** A record not touched for this long when the watcher first sees it is a past session, caught up gently, one at a time. */
+export const BACKLOG_AFTER_MS = QUIET_CLOSE_MS;
+/** Past sessions looked at in one pass; live sessions are always served first. */
+export const BACKLOG_PER_PASS = 5;
+/** Transcript files sent in any 60 seconds, so a first run cannot spend hundreds of metered actions in a minute. */
+export const UPLOADS_PER_MINUTE = 30;
+const SAVE_EVERY_MS = 5_000;
 const WINDOW_BYTES = 64 * 1024 * 1024;
 const UPLOAD_RETRY_MS = 10 * 60_000;
 const BACKOFF_MS = 60_000;
@@ -51,6 +67,7 @@ export interface WatcherDeps {
   /** Called with a code only, never with content. */
   log?: (code: string) => void;
   save?: (state: WatcherState) => void;
+  saveStatus?: (status: WatcherStatus) => void;
   config?: () => WatchConfig | null;
   platform?: NodeJS.Platform;
 }
@@ -67,6 +84,9 @@ interface Tracked {
   facts: SessionFacts | null;
   size: number;
   mtime: number;
+  /** The record's size and time as of the last look, which is not always the last read: a change is noticed once, when it first shows. */
+  seenSize: number;
+  seenMtime: number;
   lastChangeAt: number;
   lastProcessedAt: number;
   lastWriteAt: number;
@@ -80,6 +100,12 @@ interface Tracked {
   stuck: boolean;
   /** The final write of a quiet session has been sent (and the record has not changed since). */
   endedDone: boolean;
+  /** Found already quiet: a past session, written once as a plain write and never as ended unless it changes later. */
+  backlog: boolean;
+  /** When the record says the session began. */
+  startedAt: string | null;
+  /** Closed transcript parts are waiting for the upload budget. */
+  pendingUploads: boolean;
 }
 
 export class WatcherStop extends Error {
@@ -140,6 +166,94 @@ export function insideFolders(cwd: string, folders: readonly string[], platform:
   });
 }
 
+export interface RecordFile {
+  file: string;
+  client: WorkClient;
+  fileId: string;
+  zst: boolean;
+  mtime: number;
+  size: number;
+}
+
+const UUID_IN_NAME = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl/i;
+
+/** The session records of Claude Code and Codex under a home folder that were touched in the last `days` days. */
+export function listRecords(home: string, now: number, days: number = DEFAULT_BACKLOG_DAYS): RecordFile[] {
+  const oldest = now - days * 86_400_000;
+  const found: RecordFile[] = [];
+  const consider = (file: string, client: WorkClient, fileId: string, zst: boolean): void => {
+    try {
+      const stat = statSync(file);
+      if (stat.mtimeMs >= oldest) found.push({ file, client, fileId, zst, mtime: stat.mtimeMs, size: stat.size });
+    } catch {
+      /* gone */
+    }
+  };
+  const claudeRoot = join(home, '.claude', 'projects');
+  if (existsSync(claudeRoot)) {
+    for (const project of safeReaddir(claudeRoot)) {
+      for (const name of safeReaddir(join(claudeRoot, project))) {
+        if (UUID_FILE.test(name)) consider(join(claudeRoot, project, name), 'claude_code', name.slice(0, -'.jsonl'.length), false);
+      }
+    }
+  }
+  const walk = (dir: string, depth: number): void => {
+    for (const name of safeReaddir(dir)) {
+      const full = join(dir, name);
+      if (ROLLOUT_FILE.test(name)) consider(full, 'codex', UUID_IN_NAME.exec(name)?.[1] ?? name, name.endsWith('.zst'));
+      else if (depth < 4 && !name.includes('.')) walk(full, depth + 1);
+    }
+  };
+  const codexRoot = join(home, '.codex', 'sessions');
+  if (existsSync(codexRoot)) walk(codexRoot, 0);
+  return found;
+}
+
+/** The working folder a record names near its start, read from its first 256 KiB; null when it names none. */
+export function recordCwd(record: Pick<RecordFile, 'file' | 'zst' | 'size'>): string | null {
+  try {
+    if (record.zst) return readCodexRollout(new Uint8Array(readFileSync(record.file))).facts.cwd ?? null;
+    const fd = openSync(record.file, 'r');
+    let text: string;
+    try {
+      const buffer = Buffer.alloc(Math.min(256 * 1024, record.size));
+      readSync(fd, buffer, 0, buffer.length, 0);
+      text = buffer.toString('utf8');
+    } finally {
+      closeSync(fd);
+    }
+    const match = /"cwd"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(text);
+    return match?.[1] ? (JSON.parse(match[1]) as string) : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface BacklogCount {
+  sessions: number;
+  bytes: number;
+  /** A rough count of the transcript parts those sessions will make, from the size of their records. */
+  parts: number;
+}
+
+/** Roughly one transcript part for each megabyte of record: tool output, which is left out, is most of a record. */
+const RECORD_BYTES_PER_PART = 1024 * 1024;
+
+/** The past sessions `watch on` would send for these folders: records touched in the last days whose folder is inside one of them. */
+export function countBacklog(home: string, folders: readonly string[], days: number = DEFAULT_BACKLOG_DAYS, now: number = Date.now(), platform: NodeJS.Platform = process.platform): BacklogCount {
+  let sessions = 0;
+  let bytes = 0;
+  let parts = 0;
+  for (const record of listRecords(home, now, days)) {
+    const cwd = recordCwd(record);
+    if (!cwd || !insideFolders(cwd, folders, platform)) continue;
+    sessions += 1;
+    bytes += record.size;
+    parts += Math.max(1, Math.ceil(record.size / RECORD_BYTES_PER_PART));
+  }
+  return { sessions, bytes, parts };
+}
+
 const memoryOf = (state: WatcherState, client: string, id: string): SessionMemory => {
   const key = `${client}:${id}`;
   return (state.sessions[key] ??= { client, client_session_id: id, state_writes: 0, last_state_at: null, last_upload_at: null, uploaded: [], last_sent: null });
@@ -152,11 +266,23 @@ export class Watcher {
   private readonly gitCache = new Map<string, { at: number; ctx: RepoContext }>();
   private readonly now: () => number;
   private dirtyState = false;
+  private lastSaveAt = Number.NEGATIVE_INFINITY;
+  private readonly uploadTimes: number[] = [];
+  /** Folders whose state was written and whose local copy of the pick-up is to be refreshed. */
+  private readonly pickupDue = new Map<string, { repositoryKey: string; branch: string | null }>();
+  private readonly pickupAt = new Map<string, number>();
+  private backlogTotal = 0;
+  private backlogDone = 0;
+  private writesTotal = 0;
+  private readonly startedAt: string;
+  private lastStatus: WatcherStatus = emptyWatcherStatus();
   /** Set when the loop must stop: the sign-in is gone. */
   fatal: string | null = null;
 
   constructor(private readonly deps: WatcherDeps) {
     this.now = deps.now ?? Date.now;
+    this.startedAt = new Date(this.now()).toISOString();
+    this.writesTotal = readWatcherStatus(deps.paths)?.writes_total ?? 0;
   }
 
   private get platform(): NodeJS.Platform {
@@ -191,42 +317,31 @@ export class Watcher {
   // ── Finding records ─────────────────────────────────────────────────
 
   private discover(now: number): void {
-    const home = this.deps.paths.home;
-    const oldest = now - RECENT_DAYS * 86_400_000;
-    const consider = (file: string, client: WorkClient, fileId: string, zst: boolean): void => {
-      if (this.tracked.has(file)) return;
-      let mtime: number;
-      try {
-        mtime = statSync(file).mtimeMs;
-      } catch {
-        return;
-      }
-      if (mtime < oldest) return;
-      this.tracked.set(file, {
-        file, client, zst, fileId, reader: null, events: [], base: 0, facts: null, size: -1, mtime: -1,
-        lastChangeAt: Math.min(now, mtime), lastProcessedAt: 0, lastWriteAt: Number.NEGATIVE_INFINITY, dirty: true, ignored: null, resumedFrom: null,
+    const days = (this.deps.config ?? (() => readConfig(this.deps.paths)))()?.backlog_days ?? DEFAULT_BACKLOG_DAYS;
+    for (const record of listRecords(this.deps.paths.home, now, days)) {
+      if (this.tracked.has(record.file)) continue;
+      const memory = this.deps.state.sessions[`${record.client}:${record.fileId}`];
+      const t: Tracked = {
+        file: record.file, client: record.client, zst: record.zst, fileId: record.fileId, reader: null, events: [], base: 0, facts: null, size: -1, mtime: -1, seenSize: -1, seenMtime: -1,
+        lastChangeAt: Math.min(now, record.mtime), lastProcessedAt: 0, lastWriteAt: Number.NEGATIVE_INFINITY, dirty: true, ignored: null, resumedFrom: null,
         scanned: false, openChars: 0, holdUntil: 0, uploadHoldUntil: 0, stuck: false, endedDone: false,
-      });
-    };
-    const claudeRoot = join(home, '.claude', 'projects');
-    if (existsSync(claudeRoot)) {
-      for (const project of safeReaddir(claudeRoot)) {
-        for (const name of safeReaddir(join(claudeRoot, project))) {
-          if (UUID_FILE.test(name)) consider(join(claudeRoot, project, name), 'claude_code', name.slice(0, -'.jsonl'.length), false);
-        }
+        backlog: now - record.mtime >= BACKLOG_AFTER_MS, startedAt: memory?.started_at ?? null, pendingUploads: false,
+      };
+      // A record the watcher already wrote exactly as it is now needs neither reading nor sending again after a restart.
+      const known = memory?.record_seen;
+      if (memory && known && known.size === record.size && known.mtime === record.mtime && (memory.open_chars ?? 0) < QUIET_CLOSE_MIN_CHARS) {
+        t.size = record.size;
+        t.mtime = record.mtime;
+        t.seenSize = record.size;
+        t.seenMtime = record.mtime;
+        t.dirty = false;
+        t.backlog = false;
+        t.openChars = memory.open_chars ?? 0;
+        t.endedDone = Boolean(memory.ended_sent_at);
       }
+      if (t.backlog) this.backlogTotal += 1;
+      this.tracked.set(record.file, t);
     }
-    const walk = (dir: string, depth: number): void => {
-      for (const name of safeReaddir(dir)) {
-        const full = join(dir, name);
-        if (ROLLOUT_FILE.test(name)) {
-          const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl/i.exec(name)?.[1] ?? name;
-          consider(full, 'codex', id, name.endsWith('.zst'));
-        } else if (depth < 4 && !name.includes('.')) walk(full, depth + 1);
-      }
-    };
-    const codexRoot = join(home, '.codex', 'sessions');
-    if (existsSync(codexRoot)) walk(codexRoot, 0);
   }
 
   // ── Reading ─────────────────────────────────────────────────────────
@@ -244,7 +359,7 @@ export class Watcher {
     return mem?.uploaded.length ? Math.max(...mem.uploaded.map((part) => part.event_end)) : 0;
   }
 
-  private readNew(t: Tracked): void {
+  private async readNew(t: Tracked): Promise<void> {
     const stat = statSync(t.file);
     if (t.zst) {
       if (stat.size === t.size) return;
@@ -253,6 +368,7 @@ export class Watcher {
       t.events = result.events;
       t.base = 0;
       t.facts = result.facts;
+      t.startedAt ??= result.events.find((event) => event.at)?.at ?? null;
       t.size = stat.size;
       t.mtime = stat.mtimeMs;
       this.trimTo(t, this.uploadedEnd(t));
@@ -280,6 +396,7 @@ export class Watcher {
           t.resumedFrom = resumedFromOf(t.client, chunk.toString('utf8'), t.fileId);
         }
         for (const event of pushBytes(reader, chunk)) t.events.push(event);
+        await yieldToLoop();
         if (reader.cursor === cursor) {
           t.stuck = length === WINDOW_BYTES;
           break;
@@ -291,6 +408,7 @@ export class Watcher {
     t.facts = reader.facts();
     t.size = stat.size;
     t.mtime = stat.mtimeMs;
+    t.startedAt ??= t.base === 0 ? (t.events.find((event) => event.at)?.at ?? null) : null;
     this.trimTo(t, this.uploadedEnd(t));
   }
 
@@ -304,46 +422,175 @@ export class Watcher {
 
   // ── One pass ────────────────────────────────────────────────────────
 
+  private takeUploadSlot(now: number): boolean {
+    while (this.uploadTimes.length > 0 && (this.uploadTimes[0] as number) <= now - 60_000) this.uploadTimes.shift();
+    if (this.uploadTimes.length >= UPLOADS_PER_MINUTE) return false;
+    this.uploadTimes.push(now);
+    return true;
+  }
+
+  private writeStatus(now: number, passStarted: number, writesLastPass: number): void {
+    const state = this.deps.state;
+    this.lastStatus = {
+      version: 1,
+      started_at: this.startedAt,
+      last_pass_at: new Date(now).toISOString(),
+      last_pass_ms: Math.max(0, now - passStarted),
+      sessions_followed: [...this.tracked.values()].filter((t) => !t.ignored).length,
+      writes_last_pass: writesLastPass,
+      writes_total: this.writesTotal,
+      catching_up: this.backlogDone < this.backlogTotal ? { done: this.backlogDone, total: this.backlogTotal } : null,
+      last_error: state.last_error,
+      sessions: Object.values(state.sessions).map((memory) => ({
+        session: `${memory.client}:${memory.client_session_id.slice(0, 8)}`,
+        state_writes: memory.state_writes,
+        last_state_at: memory.last_state_at,
+        transcript_parts_uploaded: memory.uploaded.length,
+        last_upload_at: memory.last_upload_at,
+        ended_sent_at: memory.ended_sent_at ?? null,
+      })),
+    };
+    try {
+      (this.deps.saveStatus ?? ((status) => writeWatcherStatus(this.deps.paths, status)))(this.lastStatus);
+    } catch {
+      /* the status is for a person to read; a failure to write it must not stop the watcher */
+    }
+  }
+
+  /** After each session: the heavy state at most every few seconds, the small status always, so a long first pass shows progress. */
+  private checkpoint(now: number, passStarted: number, writes: number, force = false): void {
+    if (this.dirtyState && (force || now - this.lastSaveAt >= SAVE_EVERY_MS)) {
+      this.dirtyState = false;
+      this.lastSaveAt = now;
+      (this.deps.save ?? ((state) => writeWatcherState(this.deps.paths, state)))(this.deps.state);
+    }
+    this.writeStatus(now, passStarted, writes);
+  }
+
   /** One pass over every record. Returns the number of state writes it made. */
   async tick(): Promise<number> {
-    const now = this.now();
+    const started = this.now();
     const config = this.loadConfig();
-    this.deps.state.last_run_at = new Date(now).toISOString();
-    if (!config || config.folders.length === 0) return 0;
-    if (now - this.lastDiscover >= DISCOVER_MS) {
-      this.lastDiscover = now;
-      this.discover(now);
+    this.deps.state.last_run_at = new Date(started).toISOString();
+    if (!config || config.folders.length === 0) {
+      this.checkpoint(started, started, 0, true);
+      return 0;
     }
-    let writes = 0;
+    if (started - this.lastDiscover >= DISCOVER_MS) {
+      this.lastDiscover = started;
+      this.discover(started);
+    }
+
+    // What is due. Live sessions come first; past sessions (found already quiet) follow, newest first, a few a pass.
+    const live: Array<{ t: Tracked; quiet: boolean }> = [];
+    const past: Array<{ t: Tracked; quiet: boolean }> = [];
     for (const t of this.tracked.values()) {
-      if (this.fatal) break;
       if (t.ignored) continue;
       try {
         const stat = statSync(t.file);
-        if (stat.size !== t.size || stat.mtimeMs !== t.mtime) {
-          if (t.size !== -1 || !t.dirty) t.lastChangeAt = now;
-          t.dirty = true;
+        if (stat.size !== t.seenSize || stat.mtimeMs !== t.seenMtime) {
+          if (t.seenSize !== -1) {
+            // It changed while this process watched: the session is live, and no longer a past one. The time is taken once, when the
+            // change first shows, so a record being written keeps pushing it forward and a still one lets the quiet time run.
+            t.lastChangeAt = started;
+            if (t.backlog) {
+              t.backlog = false;
+              this.backlogTotal -= 1;
+            }
+          }
+          t.seenSize = stat.size;
+          t.seenMtime = stat.mtimeMs;
         }
-        const quiet = now - t.lastChangeAt >= QUIET_CLOSE_MS;
-        const due = t.dirty && (now - t.lastChangeAt >= STILL_MS || now - t.lastProcessedAt >= BUSY_MS);
+        if (stat.size !== t.size || stat.mtimeMs !== t.mtime) t.dirty = true;
+        const quiet = started - t.lastChangeAt >= QUIET_CLOSE_MS;
+        const due = t.dirty && (started - t.lastChangeAt >= STILL_MS || started - t.lastProcessedAt >= BUSY_MS);
         const quietDue = !t.dirty && quiet && (!t.endedDone || t.openChars >= QUIET_CLOSE_MIN_CHARS);
-        if (!due && !quietDue) continue;
-        if (now < t.holdUntil) continue;
-        if ((t.dirty || !t.endedDone) && now - t.lastWriteAt < MIN_WRITE_GAP_MS) continue;
-        if (await this.process(t, now, quiet, config)) writes += 1;
+        const uploadDue = t.pendingUploads && started >= t.uploadHoldUntil;
+        if (!due && !quietDue && !uploadDue) continue;
+        if (started < t.holdUntil) continue;
+        if ((t.dirty || !t.endedDone) && started - t.lastWriteAt < MIN_WRITE_GAP_MS) continue;
+        (t.backlog ? past : live).push({ t, quiet });
       } catch (error) {
         this.fail(error, t);
       }
     }
-    if (this.dirtyState) {
-      this.dirtyState = false;
-      (this.deps.save ?? ((state) => writeWatcherState(this.deps.paths, state)))(this.deps.state);
+    past.sort((a, b) => b.t.lastChangeAt - a.t.lastChangeAt);
+
+    let writes = 0;
+    const handle = async (item: { t: Tracked; quiet: boolean }): Promise<void> => {
+      const { t } = item;
+      const wasBacklog = t.backlog;
+      try {
+        if (await this.process(t, this.now(), item.quiet, config)) {
+          writes += 1;
+          this.writesTotal += 1;
+        }
+      } catch (error) {
+        this.fail(error, t);
+        if (wasBacklog) t.holdUntil = this.now() + BACKOFF_MS;
+      }
+      if (wasBacklog) {
+        t.backlog = false;
+        this.backlogDone += 1;
+      }
+      // A session quiet for good keeps no events in memory: the next one is read on its own.
+      if (item.quiet && t.endedDone && !t.dirty && !t.pendingUploads) {
+        t.reader = null;
+        t.events = [];
+        t.base = 0;
+      }
+      this.checkpoint(this.now(), started, writes);
+    };
+    for (const item of live) {
+      if (this.fatal) break;
+      await handle(item);
     }
+    for (const item of past.slice(0, BACKLOG_PER_PASS)) {
+      if (this.fatal) break;
+      await handle(item);
+      await yieldToLoop();
+    }
+    await this.refreshPickups();
+    this.checkpoint(this.now(), started, writes, true);
     return writes;
   }
 
+  /**
+   * The local copy of the pick-up of each folder whose state was just written: what `resume` prints, from a free read of the same
+   * route, kept on disk so a client with no network still finds it. At most once in the write gap for a folder; no model, not metered.
+   */
+  private async refreshPickups(): Promise<void> {
+    for (const [folder, due] of [...this.pickupDue]) {
+      if (this.fatal) return;
+      const now = this.now();
+      if (now - (this.pickupAt.get(folder) ?? Number.NEGATIVE_INFINITY) < MIN_WRITE_GAP_MS) continue;
+      this.pickupDue.delete(folder);
+      this.pickupAt.set(folder, now);
+      try {
+        const result = await this.deps.api.call<ResumeResult>('GET', '/v1/work/resume', { query: { repository_key: due.repositoryKey, branch: due.branch ?? undefined } });
+        if (result && (Array.isArray(result.todos) || Array.isArray(result.owed))) writePickup(this.deps.paths, folder, formatResume(result, null), { repository_key: due.repositoryKey, branch: due.branch }, new Date(now));
+      } catch (error) {
+        this.fail(error);
+      }
+    }
+  }
+
   private async process(t: Tracked, now: number, quiet: boolean, config: WatchConfig): Promise<boolean> {
-    if (t.dirty) this.readNew(t);
+    // A first look at a record that names a folder nobody asked to follow reads no more of it than its first lines.
+    if (!t.facts && t.size === -1 && !t.zst) {
+      let size: number;
+      try {
+        size = statSync(t.file).size;
+      } catch {
+        return false;
+      }
+      const cwd = recordCwd({ file: t.file, zst: false, size });
+      if (cwd && !insideFolders(cwd, config.folders, this.platform)) {
+        t.ignored = 'outside';
+        return false;
+      }
+    }
+    if (t.dirty || !t.facts) await this.readNew(t);
     const facts = t.facts;
     if (!facts) return false;
     if (facts.skipped) {
@@ -362,20 +609,27 @@ export class Watcher {
     const ctx = this.repo(facts.cwd, now);
     let wrote = false;
 
+    if (t.startedAt && memory.started_at !== t.startedAt) {
+      memory.started_at = t.startedAt;
+      this.dirtyState = true;
+    }
+
     // A restart reads the record again: if the final write was sent for exactly this record, it is not sent again, and nothing else is written.
     if (t.dirty && memory.ended_sent_at && memory.ended_record?.size === t.size && memory.ended_record?.mtime === t.mtime) {
       t.dirty = false;
       t.endedDone = true;
     }
-    // A session whose record has not changed for the quiet time has ended: one last write says so, so the task list it left open becomes owed.
-    const endedWrite = !t.dirty && quiet && !t.endedDone;
+    // A session whose record has not changed for the quiet time has ended, whether it ended a minute ago or before the watcher existed:
+    // one write says so (a past session's first write is that write), so the task list it left open is not forgotten.
+    const endedWrite = quiet && !t.endedDone;
 
     if (t.dirty || endedWrite) {
       const label = t.client === 'codex' ? 'Codex' : 'Claude Code';
-      const state = buildState(facts, ctx.summary, { now: isoOf(facts.lastAt, now) });
+      // `at` is when the session last changed: the time of its last line, else the record's own time; never the time of this pass.
+      const state = buildState(facts, ctx.summary, { now: isoOf(facts.lastAt, t.mtime) });
       const tail = tailOf(t.events, 0, { clientLabel: label, replyLabel: t.client === 'codex' ? 'Codex' : 'Claude' });
       const body = redactDeep({
-        state: toApiState(state, now),
+        state: toApiState(state, t.mtime),
         ...(tail ? { tail } : {}),
         repository_key: ctx.key.key,
         repository_label: ctx.key.label.slice(0, 200) || 'folder',
@@ -386,11 +640,15 @@ export class Watcher {
         machine_label: config.machine_label,
         observed_paths: ctx.summary.changed.slice(0, 200),
         ended: endedWrite,
+        ...(SEND_SESSION_START && memory.started_at ? { started_at: isoOf(memory.started_at, t.mtime) } : {}),
       });
       t.lastWriteAt = now;
       const result = await this.deps.api.call<{ work_id: string; session_id: string }>('PUT', `/v1/work/sessions/${t.client}/${encodeURIComponent(sessionId)}/state`, { body });
+      memory.record_seen = { size: t.size, mtime: t.mtime };
       if (endedWrite) {
         t.endedDone = true;
+        t.dirty = false;
+        t.lastProcessedAt = now;
         memory.ended_sent_at = new Date(now).toISOString();
         memory.ended_record = { size: t.size, mtime: t.mtime };
       } else {
@@ -414,6 +672,7 @@ export class Watcher {
         tail: (body as { tail?: string }).tail ?? null,
       };
       rememberSessionId(this.deps.paths, `${t.client}:${sessionId}`, result.session_id);
+      this.pickupDue.set(ctx.topLevel ?? facts.cwd, { repositoryKey: ctx.key.key, branch: ctx.branch });
       this.dirtyState = true;
     }
 
@@ -440,9 +699,16 @@ export class Watcher {
     const open = parts.find((part) => !part.closed);
     if (open && quiet && open.text.length >= QUIET_CLOSE_MIN_CHARS) open.closed = true;
     t.openChars = open && !open.closed ? open.text.length : 0;
+    memory.open_chars = t.openChars;
 
     let lastEnd = -1;
+    t.pendingUploads = false;
     for (const part of parts.filter((candidate) => candidate.closed)) {
+      // A past session can hold many parts: they go at a bounded rate, the rest on a later pass.
+      if (!this.takeUploadSlot(now)) {
+        t.pendingUploads = true;
+        break;
+      }
       const file_id = await this.deps.uploader.uploadMarkdown(part.name, part.text);
       const uploaded: UploadedPart = {
         number: part.number,
@@ -462,6 +728,7 @@ export class Watcher {
     if (lastEnd >= 0) {
       this.trimTo(t, t.base + lastEnd);
       if (open && !open.closed) t.openChars = open.text.length;
+      memory.open_chars = t.openChars;
     }
 
     const toAdd = memory.uploaded.filter((part) => !part.brain_added);
@@ -515,3 +782,5 @@ export function resumedFromOf(client: WorkClient, text: string, ownId: string): 
   }
   return null;
 }
+
+const yieldToLoop = (): Promise<void> => new Promise((resolveYield) => setImmediate(resolveYield));

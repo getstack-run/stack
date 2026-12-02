@@ -17,7 +17,7 @@ from ..work import (
 
 
 class AsyncWorkService:
-    """The hand-off, owed items, claims and units of a piece of work; see ``WorkService``."""
+    """The hand-off, to-do items, claims and units of a piece of work; see ``WorkService``."""
 
     def __init__(self, client: AsyncHttpClient):
         self._client = client
@@ -53,6 +53,10 @@ class AsyncWorkService:
 
         ``body`` is ``{"state", "repository_key", "repository_label", "tail"?, "branch"?, "on_default_branch"?,
         "linked_worktree"?, "resumed_from"?, "machine_label"?, "observed_paths"?, "ended"?}``.
+
+        The answer is ``{"work_id", "session_id", "todos", "owed", "todo_open", "overlaps", "lost_units"}``:
+        ``todos`` (and ``owed``, its old name) is always empty (read the items with ``resume`` or ``list_todos``)
+        and ``todo_open`` counts the open ones.
         """
         return cast(
             "dict[str, Any]",
@@ -89,7 +93,7 @@ class AsyncWorkService:
         work_id: str | None = None,
         passport_token: str | None = None,
     ) -> dict[str, Any]:
-        """The pick-up: open owed items first, then the work, the tail of its last session, its transcripts,
+        """The pick-up: open to-do items first, then the work, the tail of its last session, its transcripts,
         live claims and held units."""
         return cast(
             "dict[str, Any]",
@@ -125,7 +129,7 @@ class AsyncWorkService:
         )
 
     async def board(self, *, passport_token: str | None = None) -> dict[str, Any]:
-        """Goals (signed sets not completed), live work by repository with overlaps, and what is owed."""
+        """Goals (signed sets not completed), live work by repository with overlaps, and what is still to do."""
         return cast("dict[str, Any]", await self._client.get("/v1/work/board", extra_headers=_passport(passport_token)))
 
     async def write_notes(
@@ -152,7 +156,52 @@ class AsyncWorkService:
             await self._client.post(f"/v1/work/{seg(work_id)}/close", json=optional_body(reason=reason)),
         )
 
-    # Owed items
+    # To-do items
+
+    async def list_todos(
+        self,
+        *,
+        state: str | None = None,
+        work_id: str | None = None,
+        repository_key: str | None = None,
+        owner_kind: str | None = None,
+        limit: int | None = None,
+        passport_token: str | None = None,
+    ) -> dict[str, Any]:
+        """To-do items (``{"todos": [...], "owed": [...]}``, ``owed`` being the same list under its old name).
+
+        ``state`` is ``open`` (default), ``closed`` or ``all``.
+        """
+        return cast(
+            "dict[str, Any]",
+            await self._client.get(
+                "/v1/work/todos",
+                params=query_params(
+                    state=state, work_id=work_id, repository_key=repository_key, owner_kind=owner_kind, limit=limit
+                ),
+                extra_headers=_passport(passport_token),
+            ),
+        )
+
+    async def open_todo(self, item: dict[str, Any], *, passport_token: str | None = None) -> dict[str, Any]:
+        """Open a to-do item.
+
+        ``item`` is ``{"text", "owner_kind"?, "owner_member"?, "work_id"?, "repository_key"?, "folder_label"?,
+        "source"?, "session_id"?}``.
+        """
+        return cast(
+            "dict[str, Any]",
+            await self._client.post("/v1/work/todos", json=item, extra_headers=_passport(passport_token)),
+        )
+
+    async def close_todo(self, todo_id: str, reason: str, *, passport_token: str | None = None) -> dict[str, Any]:
+        """Close a to-do item with a reason. An agent can close only an item that is for an agent."""
+        return cast(
+            "dict[str, Any]",
+            await self._client.post(
+                f"/v1/work/todos/{seg(todo_id)}/close", json={"reason": reason}, extra_headers=_passport(passport_token)
+            ),
+        )
 
     async def list_owed(
         self,
@@ -164,37 +213,23 @@ class AsyncWorkService:
         limit: int | None = None,
         passport_token: str | None = None,
     ) -> dict[str, Any]:
-        """Owed items (``{"owed": [...]}``); ``state`` is ``open`` (default), ``closed`` or ``all``."""
-        return cast(
-            "dict[str, Any]",
-            await self._client.get(
-                "/v1/work/owed",
-                params=query_params(
-                    state=state, work_id=work_id, repository_key=repository_key, owner_kind=owner_kind, limit=limit
-                ),
-                extra_headers=_passport(passport_token),
-            ),
+        """Deprecated: use ``list_todos``."""
+        return await self.list_todos(
+            state=state,
+            work_id=work_id,
+            repository_key=repository_key,
+            owner_kind=owner_kind,
+            limit=limit,
+            passport_token=passport_token,
         )
 
     async def open_owed(self, item: dict[str, Any], *, passport_token: str | None = None) -> dict[str, Any]:
-        """Open an owed item.
-
-        ``item`` is ``{"text", "owner_kind"?, "owner_member"?, "work_id"?, "repository_key"?, "folder_label"?,
-        "source"?, "session_id"?}``.
-        """
-        return cast(
-            "dict[str, Any]",
-            await self._client.post("/v1/work/owed", json=item, extra_headers=_passport(passport_token)),
-        )
+        """Deprecated: use ``open_todo``."""
+        return await self.open_todo(item, passport_token=passport_token)
 
     async def close_owed(self, owed_id: str, reason: str, *, passport_token: str | None = None) -> dict[str, Any]:
-        """Close an owed item with a reason. An agent can close only an item whose owner kind is ``agent``."""
-        return cast(
-            "dict[str, Any]",
-            await self._client.post(
-                f"/v1/work/owed/{seg(owed_id)}/close", json={"reason": reason}, extra_headers=_passport(passport_token)
-            ),
-        )
+        """Deprecated: use ``close_todo``."""
+        return await self.close_todo(owed_id, reason, passport_token=passport_token)
 
     # Claims
 

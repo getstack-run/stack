@@ -208,3 +208,29 @@ describe('a controls feature without controls', () => {
     expect(out.toLowerCase()).not.toContain('read-only');
   });
 });
+
+describe('apiWithOldRoute()', () => {
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  it('uses the new route, and the old one only when the new one does not exist', async () => {
+    const fetchMock = vi.fn(async (url: string) => (String(url).endsWith('/v1/work/todos') ? json(404, { error: { code: 'NOT_FOUND', message: 'no route' } }) : json(200, { id: 'owe_x' })));
+    vi.stubGlobal('fetch', fetchMock);
+    const { apiWithOldRoute } = await import('./api.js');
+    await expect(apiWithOldRoute('POST', '/v1/work/todos', '/v1/work/owed', { body: { text: 'x' } })).resolves.toEqual({ id: 'owe_x' });
+    expect(fetchMock.mock.calls.map((call) => new URL(String(call[0])).pathname)).toEqual(['/v1/work/todos', '/v1/work/owed']);
+
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => json(200, { id: 'owe_y' }));
+    await apiWithOldRoute('POST', '/v1/work/todos', '/v1/work/owed', { body: { text: 'x' } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports any other refusal under the new route\'s name, without trying the old one', async () => {
+    const fetchMock = vi.fn(async () => json(403, { error: { code: 'FORBIDDEN', message: 'This action requires standard access or higher' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { apiWithOldRoute } = await import('./api.js');
+    await expect(apiWithOldRoute('POST', '/v1/work/todos', '/v1/work/owed', { body: {} })).rejects.toThrow('__exit__:1');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(stderrChunks.join('')).toContain('error: API 403 POST /v1/work/todos');
+  });
+});

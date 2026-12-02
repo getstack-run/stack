@@ -251,7 +251,7 @@ The judge runs on the person's machine, signed in as the person. To judge a unit
 
 ### 9.3 A unit with no check
 
-A unit with no check is handed in without a check result, by a person or an agent. It becomes `input_required`, its attempt stays open with the commit and notes recorded, and the server opens an item that a person owes: to accept the unit or send it back. The holder keeps the unit. A person then does one of two things.
+A unit with no check is handed in without a check result, by a person or an agent. It becomes `input_required`, its attempt stays open with the commit and notes recorded, and the server opens a to-do item for a person: to accept the unit or send it back. The holder keeps the unit. A person then does one of two things.
 
 - **Accepts** it, with optional notes. The attempt ends `accepted`, the unit is `completed`, the item is closed and the acceptance is recorded (section 9.4).
 - **Sends it back** with a reason (section 11).
@@ -296,8 +296,8 @@ The holder of a unit may replace it with two to four children, all in one reques
 All of these are person-only, and each is recorded in the account's audit record.
 
 - **Take over.** A person gives a unit that is `working` with a holder to another session, with a reason of 1 to 2,000 characters. The attempt in progress ends `taken_over` with the reason, a new attempt begins for the other session, the lease begins now for it, and `lease_transitions` goes up.
-- **Send back.** A person sends a unit that is `input_required` back with a reason. The attempt ends `rejected` with the reason, the unit is `open` with no holder, the item that was owed is closed, and `lease_transitions` goes up.
-- **Cancel.** A person cancels a set that is not `completed` or `cancelled`. Every unit that is not completed is `cancelled`, an attempt in progress ends `released`, and the items that were owed for the set's units are closed with the reason. The set's status is `cancelled`. Nothing is deleted.
+- **Send back.** A person sends a unit that is `input_required` back with a reason. The attempt ends `rejected` with the reason, the unit is `open` with no holder, the to-do item is closed, and `lease_transitions` goes up.
+- **Cancel.** A person cancels a set that is not `completed` or `cancelled`. Every unit that is not completed is `cancelled`, an attempt in progress ends `released`, and the to-do items for the set's units are closed with the reason. The set's status is `cancelled`. Nothing is deleted.
 
 ## 12. Limits
 

@@ -98,6 +98,16 @@ describe('router parity', () => {
   });
 });
 
+describe('the old name of todo', () => {
+  it('still runs, answers its own help, and is not shown in help or in the README command list', () => {
+    expect(routedVerbs()).toContain('owed');
+    expect(COMMAND_ALIASES['todo']).toEqual(['owed']);
+    expect(registeredVerbs()).not.toContain('owed');
+    expect(renderHelp()).not.toMatch(/\bowed\b/i);
+    expect(renderReadmeCommands()).not.toMatch(/\bowed\b/i);
+  });
+});
+
 describe('invocation name', () => {
   it('prints the documented npx form from one place', () => {
     expect(CLI_COMMAND).toBe('npx @getstackrun/cli');

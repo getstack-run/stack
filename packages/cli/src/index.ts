@@ -30,7 +30,7 @@ import { cmdCatalogue } from './catalogue.js';
 import { cmdChat } from './chat-channels.js';
 import { cmdDrive } from './drive.js';
 import { cmdMemory } from './memory.js';
-import { cmdClaim, cmdOwed, cmdWork } from './work/cli.js';
+import { cmdClaim, cmdTodo, cmdWork } from './work/cli.js';
 import { cmdImport } from './work/import.js';
 import { cmdResume } from './work/resume.js';
 import { cmdUnits } from './work/units.js';
@@ -473,8 +473,8 @@ async function main(): Promise<void> {
     await cmdWork(argv.slice(3));
     return;
   }
-  if (command === 'owed') {
-    await cmdOwed(argv.slice(3));
+  if (command === 'todo' || command === 'owed') {
+    await cmdTodo(argv.slice(3));
     return;
   }
   if (command === 'claim') {

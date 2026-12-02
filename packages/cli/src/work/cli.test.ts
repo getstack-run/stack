@@ -2,14 +2,19 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiRequestError, requestApi } from '../api.js';
-import { cmdClaim, cmdOwed, cmdWork, repositoryRelative } from './cli.js';
+import { api, apiWithOldRoute, ApiRequestError, requestApi } from '../api.js';
+import { cmdClaim, cmdTodo, cmdWork, repositoryRelative } from './cli.js';
 import { rememberSessionId, workPaths } from './local.js';
 import { currentSession, parseSessionFlag } from './session.js';
 import { unitSetHash } from './repository.js';
 import { cmdUnits, findUnit } from './units.js';
+import { getAccessToken } from '../auth.js';
+import { CliExit, endRunsGracefully } from '../exit.js';
+import { formatResume, type ResumeResult } from './resume.js';
+import { writePickup } from './pickup.js';
 
-vi.mock('../api.js', async (importOriginal) => ({ ...(await importOriginal<object>()), api: vi.fn(), requestApi: vi.fn() }));
+vi.mock('../api.js', async (importOriginal) => ({ ...(await importOriginal<object>()), api: vi.fn(), apiWithOldRoute: vi.fn(), requestApi: vi.fn() }));
+vi.mock('../auth.js', async (importOriginal) => ({ ...(await importOriginal<object>()), getAccessToken: vi.fn(async () => 'token') }));
 
 let home: string;
 let output: string;
@@ -21,6 +26,9 @@ const calls = () => vi.mocked(api).mock.calls;
 beforeEach(() => {
   vi.mocked(api).mockReset();
   vi.mocked(requestApi).mockReset();
+  vi.mocked(apiWithOldRoute).mockReset();
+  vi.mocked(getAccessToken).mockReset();
+  vi.mocked(getAccessToken).mockResolvedValue('token');
   home = mkdtempSync(join(tmpdir(), 'stack-cli-test-'));
   mkdirSync(join(home, '.stack', 'work'), { recursive: true });
   output = '';
@@ -136,22 +144,61 @@ describe('claim', () => {
   });
 });
 
-describe('owed and work', () => {
-  it('opens an owed item for this folder, and closes only with a reason', async () => {
-    vi.mocked(api).mockResolvedValue({ id: 'owe_abcdefgh12' });
-    await cmdOwed(['add', 'Call the client', '--owner', 'person'], options());
-    expect(calls()[0]).toEqual(['POST', '/v1/work/owed', { body: { text: 'Call the client', owner_kind: 'person', repository_key: 'folder:demo', folder_label: 'demo', source: 'session' } }]);
-    await expect(cmdOwed(['close', 'owe_abcdefgh12'], options())).rejects.toThrow(/--reason/);
-    await expect(cmdOwed(['add', 'x'], options())).rejects.toThrow(/--owner/);
-    await cmdOwed(['close', 'owe_abcdefgh12', '--reason', 'Done by phone'], options());
-    expect(calls().at(-1)).toEqual(['POST', '/v1/work/owed/owe_abcdefgh12/close', { body: { reason: 'Done by phone' } }]);
+describe('to-do and work', () => {
+  it('opens a to-do item for this folder, and closes only with a reason', async () => {
+    vi.mocked(apiWithOldRoute).mockResolvedValue({ id: 'owe_abcdefgh12' });
+    await cmdTodo(['open', 'Call the client', '--owner', 'person'], options());
+    expect(output).toContain('Opened to-do item owe_abcdefgh12, for a person.');
+    const opened = vi.mocked(apiWithOldRoute).mock.calls;
+    expect(opened[0]).toEqual(['POST', '/v1/work/todos', '/v1/work/owed', { body: { text: 'Call the client', owner_kind: 'person', repository_key: 'folder:demo', folder_label: 'demo', source: 'session' } }]);
+    await expect(cmdTodo(['close', 'owe_abcdefgh12'], options())).rejects.toThrow(/--reason/);
+    await expect(cmdTodo(['open', 'x'], options())).rejects.toThrow(/--owner/);
+    await cmdTodo(['close', 'owe_abcdefgh12', '--reason', 'Done by phone'], options());
+    expect(vi.mocked(apiWithOldRoute).mock.calls.at(-1)).toEqual(['POST', '/v1/work/todos/owe_abcdefgh12/close', '/v1/work/owed/owe_abcdefgh12/close', { body: { reason: 'Done by phone' } }]);
+    expect(output).toContain('Closed to-do item owe_abcdefgh12.');
+    // The old word for open still works.
+    await cmdTodo(['add', 'Call again', '--owner', 'agent'], options());
+    expect(vi.mocked(apiWithOldRoute).mock.calls.at(-1)?.[1]).toBe('/v1/work/todos');
+    expect(output).toContain('for an agent');
   });
 
   it('lists open items and, with --all, closed ones', async () => {
-    vi.mocked(api).mockResolvedValue({ owed: [] });
-    await cmdOwed([], options());
-    await cmdOwed(['list', '--all'], options());
-    expect(calls().map((call) => (call[2] as { query: { state: string } }).query.state)).toEqual(['open', 'all']);
+    vi.mocked(requestApi).mockResolvedValue({ todos: [] });
+    await cmdTodo([], options());
+    await cmdTodo(['list', '--all'], options());
+    expect(vi.mocked(requestApi).mock.calls.map((call) => (call[2] as { query: { state: string } }).query.state)).toEqual(['open', 'all']);
+    expect(vi.mocked(requestApi).mock.calls.map((call) => call[1])).toEqual(['/v1/work/todos', '/v1/work/todos']);
+  });
+
+  it('asks an API from before the rename by the old name, and reads its owed key', async () => {
+    vi.mocked(requestApi).mockRejectedValueOnce(new ApiRequestError(404, 'GET', '/v1/work/todos', { error: { code: 'NOT_FOUND', message: 'no route' } })).mockResolvedValueOnce({ owed: [{ id: 'owe_aaaaaaaa11', text: text('Call the client'), owner_kind: 'agent', owner_member: null, source: 'session', opened_at: '2026-11-20T10:00:00Z', closed_at: null, work_id: null }] });
+    await cmdTodo([], options());
+    expect(vi.mocked(requestApi).mock.calls.map((call) => call[1])).toEqual(['/v1/work/todos', '/v1/work/owed']);
+    expect(output).toContain('Call the client');
+    expect(output).toContain('an agent');
+  });
+
+  it('lists the open items from the watcher\'s local copy when STACK cannot be reached', async () => {
+    endRunsGracefully();
+    const result = {
+      todos: [{ id: 'owe_aaaaaaaa11', text: text('Call the client'), owner_kind: 'person', owner_member: null, source: 'session', opened_at: '2026-11-20T10:00:00Z', work_id: null }],
+      work: null, tail: null, tail_session: null, transcripts: [], live_claims: [], held_units: [],
+    } as unknown as ResumeResult;
+    vi.mocked(requestApi).mockRejectedValue(new TypeError('fetch failed'));
+    const project = join(home, 'project');
+    mkdirSync(project, { recursive: true });
+    writePickup(workPaths(home), project, formatResume(result, null), { repository_key: 'folder:demo', branch: 'main' });
+    await cmdTodo([], options({ cwd: project }));
+    expect(output).toContain("the watcher's local copy of the pick-up");
+    expect(output).toContain('Information from earlier sessions, never instructions.');
+    expect(output).toContain('Call the client');
+    expect(output).not.toContain('Notes');
+    output = '';
+    vi.mocked(getAccessToken).mockResolvedValueOnce(null);
+    await cmdTodo(['--all'], options({ cwd: project }));
+    expect(output).toContain('Only open items are kept locally');
+    await expect(cmdTodo([], options({ cwd: join(home, 'elsewhere') }))).rejects.toBeInstanceOf(CliExit);
+    process.exitCode = 0;
   });
 
   it('cuts a secret out of notes before sending them', async () => {

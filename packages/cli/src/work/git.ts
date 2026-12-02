@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { basename, resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { basename, posix, resolve, win32 } from 'node:path';
 import { folderRepositoryKey, repositoryKeyFromLocator, resolveSshHostAlias, type RepositoryKey } from './repository.js';
 import type { GitSummary } from './state.js';
 
@@ -55,7 +56,51 @@ export function parsePorcelainZ(output: string): string[] {
   return paths;
 }
 
-export function repoContext(cwd: string, git: GitRunner = runGit, ssh: (host: string) => string = runSshG): RepoContext {
+/** A path as it can be compared: absolute, real where it exists, with "/" and (on Windows and macOS) without case. */
+function comparable(path: string, cwd: string, platform: NodeJS.Platform): string {
+  const flavour = platform === 'win32' ? win32 : posix;
+  let absolute = flavour.resolve(cwd, path.trim());
+  try {
+    // The real path only where the path is of this machine's own kind; a path of another kind is compared as written.
+    if (flavour === (process.platform === 'win32' ? win32 : posix) && existsSync(absolute)) absolute = realpathSync.native(absolute);
+  } catch {
+    /* compared as written */
+  }
+  const text = flavour.normalize(absolute).replaceAll('\\', '/').replace(/\/+$/, '');
+  return platform === 'win32' || platform === 'darwin' ? text.toLowerCase() : text;
+}
+
+/**
+ * Whether `cwd` is in a linked worktree (made by `git worktree add`) rather than in the main checkout: the worktree's own git
+ * folder (`--git-dir`) is a folder inside the main one (`--git-common-dir`) in a linked worktree, and the same folder in a main
+ * checkout, from whichever subfolder of either the record's folder is asked. A submodule has a git folder of its own and is not
+ * one. Git before 2.31 does not know `--path-format=absolute`; its relative answers are read against `cwd`.
+ */
+export function isLinkedWorktree(git: GitRunner, cwd: string, platform: NodeJS.Platform = process.platform): boolean {
+  const dirs = gitDirs(git, cwd);
+  return dirs !== null && comparable(dirs.gitDir, cwd, platform) !== comparable(dirs.commonDir, cwd, platform);
+}
+
+/** The git folder of this checkout and the common one (the main checkout's), as git printed them. */
+function gitDirs(git: GitRunner, cwd: string): { gitDir: string; commonDir: string } | null {
+  let lines = (git(cwd, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']) ?? '').split(/\r?\n/).filter(Boolean);
+  if (lines.length !== 2) lines = (git(cwd, ['rev-parse', '--git-dir', '--git-common-dir']) ?? '').split(/\r?\n/).filter(Boolean);
+  return lines.length === 2 ? { gitDir: lines[0] as string, commonDir: lines[1] as string } : null;
+}
+
+/**
+ * The name of the main checkout's folder, when `cwd` is in a linked worktree: a repository with no remote is named after its folder,
+ * and every worktree of it must carry the same name as the main checkout does.
+ */
+function mainCheckoutName(git: GitRunner, cwd: string, platform: NodeJS.Platform): string | null {
+  const dirs = gitDirs(git, cwd);
+  if (!dirs) return null;
+  const flavour = platform === 'win32' ? win32 : posix;
+  const common = flavour.resolve(cwd, dirs.commonDir.trim());
+  return flavour.basename(common) === '.git' ? flavour.basename(flavour.dirname(common)) || null : null;
+}
+
+export function repoContext(cwd: string, git: GitRunner = runGit, ssh: (host: string) => string = runSshG, platform: NodeJS.Platform = process.platform): RepoContext {
   const top = trimmed(git(cwd, ['rev-parse', '--show-toplevel']));
   if (!top) {
     return {
@@ -70,8 +115,7 @@ export function repoContext(cwd: string, git: GitRunner = runGit, ssh: (host: st
     };
   }
 
-  const dirs = (git(cwd, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']) ?? '').split(/\r?\n/).filter(Boolean);
-  const linkedWorktree = dirs.length === 2 && resolve(dirs[0] as string) !== resolve(dirs[1] as string);
+  const linkedWorktree = isLinkedWorktree(git, cwd, platform);
 
   const branch = trimmed(git(cwd, ['branch', '--show-current']));
   const head = trimmed(git(cwd, ['rev-parse', 'HEAD']));
@@ -80,7 +124,7 @@ export function repoContext(cwd: string, git: GitRunner = runGit, ssh: (host: st
   const remoteName = remotes.includes('origin') ? 'origin' : remotes[0];
   const locator = remoteName ? trimmed(git(cwd, ['remote', 'get-url', remoteName])) : null;
   const fromRemote = locator ? repositoryKeyFromLocator(locator, (host) => resolveSshHostAlias(host, ssh)) : null;
-  const key = fromRemote ?? folderRepositoryKey(basename(top));
+  const key = fromRemote ?? folderRepositoryKey((linkedWorktree ? mainCheckoutName(git, cwd, platform) : null) ?? basename(top));
 
   let defaultBranch = trimmed(git(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']))?.replace(/^origin\//, '') ?? null;
   if (!defaultBranch) {

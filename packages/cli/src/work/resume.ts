@@ -1,9 +1,13 @@
-import { api } from '../api.js';
+import { stderr } from 'node:process';
+import { ApiRequestError, requestApi } from '../api.js';
+import { getAccessToken } from '../auth.js';
+import { exit } from '../exit.js';
 import { takeSwitch, flag } from '../account-args.js';
 import { printJson } from '../format.js';
 import { repoContext, type RepoContext } from './git.js';
 import { readWatcherState, workPaths, type SentState, type WatcherState, type WorkPaths } from './local.js';
 import { FROM_EARLIER_SESSIONS, day, flagged, indent, out, safe, when, type FlaggedText } from './render.js';
+import { ageOf, findPickup } from './pickup.js';
 import { currentSession, sessionKey } from './session.js';
 
 /**
@@ -11,7 +15,7 @@ import { currentSession, sessionKey } from './session.js';
  * newer state where the watcher has seen the work's last session more recently than the server has.
  */
 
-interface OwedView {
+interface TodoView {
   id: string;
   text: FlaggedText;
   owner_kind: string;
@@ -21,8 +25,11 @@ interface OwedView {
   work_id: string | null;
 }
 
-interface ResumeResult {
-  owed: OwedView[];
+export interface ResumeResult {
+  /** The to-do list. An API before the rename sends it as `owed`. */
+  todos?: TodoView[];
+  /** @deprecated The old name of `todos`; read only where the CLI talks to an older API. */
+  owed?: TodoView[];
   work: {
     id: string;
     title: FlaggedText;
@@ -75,7 +82,7 @@ export function newerLocalState(
 
 const asList = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
 
-function printState(state: Record<string, unknown>, at: string | null, origin: string): void {
+function printState(out: (text?: string) => void, state: Record<string, unknown>, at: string | null, origin: string): void {
   out(`State (${origin}, written ${when(at)}):`);
   out(`  The last turn ${state['turn_finished'] === true ? 'finished.' : 'did NOT finish.'}`);
   const asked = asList(state['asked']);
@@ -107,19 +114,25 @@ function printState(state: Record<string, unknown>, at: string | null, origin: s
   if (typeof state['in_flight'] === 'string' && state['in_flight']) out(`  In flight when the record was last read: ${safe(state['in_flight'])}`);
 }
 
-export function renderResume(result: ResumeResult, override: LocalOverride | null): void {
-  const hasContent = result.owed.length > 0 || result.work !== null || result.tail !== null || result.live_claims.length > 0 || result.held_units.length > 0;
-  if (!hasContent) {
-    out('No earlier work was found for this folder.');
-    return;
-  }
+/** What `resume` prints, as text: also what the watcher keeps as the local copy of the pick-up. */
+/** The to-do list of an answer: `todos`, or `owed` from an API before the rename. */
+export const todosOf = (result: Pick<ResumeResult, 'todos' | 'owed'>): TodoView[] => result.todos ?? result.owed ?? [];
+
+export function formatResume(result: ResumeResult, override: LocalOverride | null): string {
+  const lines: string[] = [];
+  const out = (text = ''): void => {
+    lines.push(text);
+  };
+  const todos = todosOf(result);
+  const hasContent = todos.length > 0 || result.work !== null || result.tail !== null || result.live_claims.length > 0 || result.held_units.length > 0;
+  if (!hasContent) return 'No earlier work was found for this folder.\n';
   out(FROM_EARLIER_SESSIONS);
   out();
 
-  out(`Owed (open, ${result.owed.length}):`);
-  if (result.owed.length === 0) out('  Nothing is owed.');
-  for (const item of result.owed) {
-    const owner = item.owner_kind === 'person' ? `person${item.owner_member ? ` ${safe(item.owner_member)}` : ''}` : 'agent';
+  out(`To-do (open, ${todos.length}):`);
+  if (todos.length === 0) out('  The to-do list is empty.');
+  for (const item of todos) {
+    const owner = item.owner_kind === 'person' ? `for a person${item.owner_member ? ` ${safe(item.owner_member)}` : ''}` : 'for an agent';
     out(`  - [${owner}] since ${day(item.opened_at)}, ${item.id}: ${flagged(item.text)}`);
   }
   out();
@@ -130,8 +143,8 @@ export function renderResume(result: ResumeResult, override: LocalOverride | nul
     out();
     out(work.notes ? `Notes (version ${work.notes_version}, written ${when(work.notes_at)}):\n${indent(flagged(work.notes))}` : 'Notes: none written yet.');
     out();
-    if (override) printState(override.state, override.at, `from this machine's watcher, newer than the server's`);
-    else if (work.state) printState(work.state, work.state_at, 'from the server');
+    if (override) printState(out, override.state, override.at, `from this machine's watcher, newer than the server's`);
+    else if (work.state) printState(out, work.state, work.state_at, 'from the server');
     else out('State: none written yet.');
     out();
   }
@@ -162,6 +175,57 @@ export function renderResume(result: ResumeResult, override: LocalOverride | nul
     for (const unit of result.held_units) out(`  - ${safe(unit.key)} of ${unit.set_id}, held by ${safe(unit.holder_identity)}`);
     out();
   }
+  return `${lines.join('\n')}\n`;
+}
+
+export function renderResume(result: ResumeResult, override: LocalOverride | null): void {
+  out(formatResume(result, override).replace(/\n+$/, ''));
+}
+
+export type ServerAnswer<T> = { ok: true; value: T } | { ok: false; reason: string };
+
+/**
+ * The API's answer, or the reason there is none: no network, or a sign-in that cannot be read or renewed here (a sandbox). An answer
+ * the API itself gives, a 401, 403 or 404 included, is not "none": it ends the command as it always has. The fallback path never
+ * tries to renew a sign-in; the one attempt before it is the same one every command makes.
+ */
+export async function askServer<T>(method: 'GET', path: string, query: Record<string, string | undefined>, oldPath?: string): Promise<ServerAnswer<T>> {
+  let token: string | null;
+  try {
+    token = await getAccessToken();
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : 'the sign-in could not be used' };
+  }
+  if (!token) return { ok: false, reason: 'no sign-in could be read here' };
+  try {
+    try {
+      return { ok: true, value: await requestApi<T>(method, path, { query, bearer: token }) };
+    } catch (error) {
+      // An API from before a route was renamed has no such route: ask it by the old name.
+      if (oldPath !== undefined && error instanceof ApiRequestError && error.status === 404) return { ok: true, value: await requestApi<T>(method, oldPath, { query, bearer: token }) };
+      throw error;
+    }
+  } catch (error) {
+    if (error instanceof ApiRequestError) {
+      stderr.write(`error: API ${error.status} ${method} ${path}: ${error.message}\n`);
+      exit(1);
+    }
+    return { ok: false, reason: 'STACK could not be reached' };
+  }
+}
+
+/** The watcher's copy for this folder, with the line that says what it is. Null, after saying so, when there is none. */
+export function localCopy(paths: WorkPaths, cwd: string, reason: string): { head: string; text: string; written_at: string } | null {
+  const found = findPickup(paths, cwd);
+  if (!found) {
+    stderr.write(`STACK could not be reached (${reason}), and the watcher has no local copy of the pick-up for this folder. Nothing earlier can be read from here; do not assume the work is finished.\n`);
+    return null;
+  }
+  return {
+    head: `This is the watcher's local copy of the pick-up, written ${ageOf(found.entry.written_at)} (${found.entry.written_at}); STACK could not be reached (${reason}).`,
+    text: found.text,
+    written_at: found.entry.written_at,
+  };
 }
 
 export interface ResumeOptions {
@@ -181,9 +245,15 @@ export async function cmdResume(argv: string[], options: ResumeOptions = {}): Pr
 
   const paths = options.paths ?? workPaths();
   const context = options.context ?? repoContext(options.cwd ?? process.cwd());
-  const result = await api<ResumeResult>('GET', '/v1/work/resume', {
-    query: { repository_key: context.key.key, branch: workId ? undefined : (context.branch ?? undefined), work_id: workId },
-  });
+  const answer = await askServer<ResumeResult>('GET', '/v1/work/resume', { repository_key: context.key.key, branch: workId ? undefined : (context.branch ?? undefined), work_id: workId });
+  if (!answer.ok) {
+    const copy = localCopy(paths, options.cwd ?? process.cwd(), answer.reason);
+    if (!copy) return exit(1);
+    if (json) printJson({ notice: FROM_EARLIER_SESSIONS, fallback: true, reason: answer.reason, written_at: copy.written_at, text: copy.text });
+    else out(`${copy.head}\n\n${copy.text.replace(/\n+$/, '')}`);
+    return;
+  }
+  const result = answer.value;
 
   const current = currentSession(sessionFlag, options.env);
   const override = newerLocalState(result, readWatcherState(paths), context, current ? sessionKey(current) : null);

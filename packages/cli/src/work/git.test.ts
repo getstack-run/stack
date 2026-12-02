@@ -1,0 +1,78 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { isLinkedWorktree, repoContext, type GitRunner } from './git.js';
+
+let root: string;
+let main: string;
+let linked: string;
+const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.test', ...args], { encoding: 'utf8' });
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'stack-git-test-')));
+  main = join(root, 'main');
+  linked = join(root, 'linked');
+  execFileSync('git', ['init', '-q', main]);
+  mkdirSync(join(main, 'src', 'deep'), { recursive: true });
+  writeFileSync(join(main, 'src', 'a.txt'), 'one\n');
+  git(main, 'add', '.');
+  git(main, 'commit', '-q', '-m', 'first');
+  git(main, 'worktree', 'add', '-q', '-b', 'feature', linked);
+  mkdirSync(join(linked, 'src', 'deep'), { recursive: true });
+});
+afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+
+describe('linked_worktree in the state write', () => {
+  it('is false in a main checkout, from its root and from any subfolder', () => {
+    for (const cwd of [main, join(main, 'src'), join(main, 'src', 'deep')]) {
+      const context = repoContext(cwd);
+      expect(context.linkedWorktree, cwd).toBe(false);
+      expect(context.isRepo).toBe(true);
+    }
+  }, 60_000);
+
+  it('is true in a linked worktree, from its root and from a subfolder the record names', () => {
+    for (const cwd of [linked, join(linked, 'src'), join(linked, 'src', 'deep')]) {
+      const context = repoContext(cwd);
+      expect(context.linkedWorktree, cwd).toBe(true);
+      expect(context.branch).toBe('feature');
+    }
+  }, 60_000);
+
+  it('is false for a folder that is no repository, and the repository key is the same in both checkouts', () => {
+    const plain = join(root, 'plain');
+    mkdirSync(plain);
+    expect(repoContext(plain)).toMatchObject({ isRepo: false, linkedWorktree: false });
+    expect(repoContext(linked).key.key).toBe(repoContext(main).key.key);
+  }, 60_000);
+});
+
+/** A runner that answers the two questions with what git printed. */
+const answering = (answers: { absolute: string | null; plain?: string | null }): GitRunner => (_cwd, args) => (args.includes('--path-format=absolute') ? answers.absolute : (answers.plain ?? null));
+
+describe('how a linked worktree is told from a main checkout', () => {
+  it('compares Windows paths as Windows does: slashes either way, any case, a trailing slash', () => {
+    const inLinked = answering({ absolute: 'C:/Repo/.git/worktrees/wt\nC:/Repo/.git' });
+    expect(isLinkedWorktree(inLinked, 'C:\\Work\\wt\\src', 'win32')).toBe(true);
+    const inMain = answering({ absolute: 'C:/Repo/.git\nc:\\repo\\.git\\' });
+    expect(isLinkedWorktree(inMain, 'C:\\Repo\\src', 'win32')).toBe(false);
+  });
+
+  it('reads the relative answers of a git that does not know --path-format against the folder asked about', () => {
+    expect(isLinkedWorktree(answering({ absolute: null, plain: '.git\n.git' }), 'C:\\Repo', 'win32')).toBe(false);
+    expect(isLinkedWorktree(answering({ absolute: null, plain: '../../.git\n../../.git' }), 'C:\\Repo\\a\\b', 'win32')).toBe(false);
+    expect(isLinkedWorktree(answering({ absolute: null, plain: 'C:/Repo/.git/worktrees/wt\nC:/Repo/.git' }), 'C:\\Work\\wt', 'win32')).toBe(true);
+    expect(isLinkedWorktree(answering({ absolute: null, plain: '/main/.git/worktrees/wt\n/main/.git' }), '/work/wt/src', 'linux')).toBe(true);
+  });
+
+  it('is false, not a guess, when git gives no answer or a submodule\'s own git folder', () => {
+    expect(isLinkedWorktree(answering({ absolute: null, plain: null }), '/x', 'linux')).toBe(false);
+    expect(isLinkedWorktree(answering({ absolute: '/main/.git/modules/sub\n/main/.git/modules/sub' }), '/main/sub', 'linux')).toBe(false);
+  });
+
+  it('treats paths that differ only in case as different on Linux', () => {
+    expect(isLinkedWorktree(answering({ absolute: '/Main/.git\n/main/.git' }), '/x', 'linux')).toBe(true);
+  });
+});

@@ -1,11 +1,14 @@
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkApiError, type Method, type Uploader, type WorkApi } from './http.js';
 import type { RepoContext } from './git.js';
-import { readSessionIds, readWatcherState, workPaths, type WatchConfig, type WorkPaths } from './local.js';
+import { readConfig, readSessionIds, readWatcherState, readWatcherStatus, workPaths, writeWatcherStatus, type WatchConfig, type WorkPaths } from './local.js';
 import { folderRepositoryKey } from './repository.js';
+import { backlogLines, cmdWatch } from './watch.js';
+import { findPickup, readPickupIndex } from './pickup.js';
+import { formatResume, type ResumeResult } from './resume.js';
 import { insideFolders, Watcher } from './watcher.js';
 
 // Synthetic records: every name, word and key is invented; the key is built from parts at run time.
@@ -41,10 +44,16 @@ const reply = (id: string, cwd: string, text: string): string =>
   line({ type: 'assistant', sessionId: id, cwd, timestamp: stamp(), message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text }] } });
 const recordPath = (id: string): string => join(home, '.claude', 'projects', 'p', `${id}.jsonl`);
 
+const RESUME = {
+  todos: [{ id: 'owe_aaaaaaaa11', text: { text: 'Call the client', flag: null }, owner_kind: 'person', owner_member: null, source: 'session', opened_at: '2026-11-20T10:00:00Z', work_id: null }],
+  work: null, tail: null, tail_session: null, transcripts: [], live_claims: [], held_units: [],
+} as unknown as ResumeResult;
+
 interface Request {
   method: Method;
   path: string;
   body?: unknown;
+  query?: Record<string, string | number | undefined>;
 }
 
 function fakes(): { api: WorkApi; requests: Request[]; uploads: Array<{ name: string; text: string }>; brain: string[][]; uploader: Uploader } {
@@ -52,9 +61,10 @@ function fakes(): { api: WorkApi; requests: Request[]; uploads: Array<{ name: st
   const uploads: Array<{ name: string; text: string }> = [];
   const brain: string[][] = [];
   const api: WorkApi = {
-    async call<T>(method: Method, path: string, options?: { body?: unknown }): Promise<T> {
-      requests.push({ method, path, body: options?.body });
-      if (method === 'PUT') return { work_id: 'wrk_abcdefgh1234', session_id: `wsn_${path.split('/')[4]?.slice(0, 8)}abcdefgh` } as T;
+    async call<T>(method: Method, path: string, options?: { body?: unknown; query?: Record<string, string | number | undefined> }): Promise<T> {
+      requests.push({ method, path, body: options?.body, query: options?.query });
+      if (method === 'GET' && path === '/v1/work/resume') return RESUME as T;
+      if (method === 'PUT') return { work_id: 'wrk_abcdefgh1234', session_id: `wsn_${path.split('/')[5]?.slice(0, 8)}abcdefgh` } as T;
       return undefined as T;
     },
   };
@@ -209,69 +219,84 @@ describe('the watcher', () => {
   });
 });
 
-describe('the end of a session', () => {
-  const unfinished = (): string =>
-    user(INSIDE, followed, 'Build the shelf') +
-    line({
-      type: 'assistant', sessionId: INSIDE, cwd: followed, timestamp: stamp(),
-      message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_1', name: 'TodoWrite', input: { todos: [{ content: 'Write the tests', status: 'in_progress', activeForm: 'Writing' }, { content: 'Ship it', status: 'pending', activeForm: 'Shipping' }, { content: 'Design', status: 'completed', activeForm: 'Designing' }] } }] },
-    });
-  const ended = (f: ReturnType<typeof fakes>): Request[] => puts(f).filter((request) => (request.body as { ended: boolean }).ended);
+const OLD_DAYS = 2 * 86_400_000;
+/** Makes a record look as it does for a session that died days ago. */
+const age = (id: string, ms: number): void => {
+  const when = new Date(Date.now() - ms);
+  utimesSync(recordPath(id), when, when);
+};
 
-  it('sends one final write with the unfinished task list after 20 quiet minutes, and no more', async () => {
-    writeFileSync(recordPath(INSIDE), unfinished());
+const unfinished = (id: string = INSIDE): string =>
+  user(id, followed, 'Build the shelf') +
+  line({
+    type: 'assistant', sessionId: id, cwd: followed, timestamp: stamp(),
+    message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_1', name: 'TodoWrite', input: { todos: [{ content: 'Write the tests', status: 'in_progress', activeForm: 'Writing' }, { content: 'Ship it', status: 'pending', activeForm: 'Shipping' }, { content: 'Design', status: 'completed', activeForm: 'Designing' }] } }] },
+  });
+const endedWrites = (f: ReturnType<typeof fakes>): Request[] => puts(f).filter((request) => (request.body as { ended: boolean }).ended);
+
+/** A record this watcher sees change while it runs, and then go quiet. */
+async function aliveSession(f: ReturnType<typeof fakes>, watcher: Watcher): Promise<void> {
+  writeFileSync(recordPath(INSIDE), unfinished());
+  clock += 9_000;
+  await watcher.tick();
+  appendFileSync(recordPath(INSIDE), user(INSIDE, followed, 'still going'));
+  clock += 1_000;
+  await watcher.tick();
+  clock += 9_000;
+  await watcher.tick();
+  expect(puts(f).at(-1)?.body).toMatchObject({ ended: false, state: { asked: ['Build the shelf', 'still going'] } });
+}
+
+describe('the end of a session', () => {
+  it('sends one final write with the unfinished task list after 20 quiet minutes, for a session that was alive under the watcher, and no more', async () => {
     const f = fakes();
     const watcher = watcherWith(f);
-    clock += 9_000;
-    await watcher.tick();
-    expect(ended(f)).toHaveLength(0);
+    await aliveSession(f, watcher);
+    expect(endedWrites(f)).toHaveLength(0);
     clock += 10 * 60_000;
     await watcher.tick();
-    expect(ended(f)).toHaveLength(0);
+    expect(endedWrites(f)).toHaveLength(0);
     clock += 11 * 60_000;
     await watcher.tick();
-    expect(ended(f)).toHaveLength(1);
-    const body = ended(f)[0]?.body as { state: { turn_finished: boolean; tasks: Array<{ text: string; state: string }> } };
+    expect(endedWrites(f)).toHaveLength(1);
+    const body = endedWrites(f)[0]?.body as { state: { turn_finished: boolean; tasks: Array<{ text: string; state: string }> } };
     expect(body.state.turn_finished).toBe(false);
     expect(body.state.tasks.map((task) => [task.text, task.state])).toEqual([['Write the tests', 'in_progress'], ['Ship it', 'pending'], ['Design', 'completed']]);
     for (let i = 0; i < 5; i += 1) {
       clock += 60 * 60_000;
       await watcher.tick();
     }
-    expect(ended(f)).toHaveLength(1);
-    expect(readWatcherState(paths).sessions[`claude_code:${INSIDE}`]?.ended_sent_at).toBeTruthy();
+    expect(endedWrites(f)).toHaveLength(1);
+    const memory = readWatcherState(paths).sessions[`claude_code:${INSIDE}`];
+    expect(memory?.ended_sent_at).toBeTruthy();
   });
 
   it('writes a session that picks up again as a normal write, and ends it again after another quiet time', async () => {
-    writeFileSync(recordPath(INSIDE), unfinished());
     const f = fakes();
     const watcher = watcherWith(f);
-    clock += 9_000;
-    await watcher.tick();
+    await aliveSession(f, watcher);
     clock += 21 * 60_000;
     await watcher.tick();
-    expect(ended(f)).toHaveLength(1);
+    expect(endedWrites(f)).toHaveLength(1);
     appendFileSync(recordPath(INSIDE), user(INSIDE, followed, 'I am back'));
     clock += 1_000;
     await watcher.tick();
     clock += 9_000;
     await watcher.tick();
-    expect(puts(f).at(-1)?.body).toMatchObject({ ended: false, state: { asked: ['Build the shelf', 'I am back'] } });
+    expect(puts(f).at(-1)?.body).toMatchObject({ ended: false, state: { asked: ['Build the shelf', 'still going', 'I am back'] } });
     expect(readWatcherState(paths).sessions[`claude_code:${INSIDE}`]?.ended_sent_at).toBeNull();
     clock += 21 * 60_000;
     await watcher.tick();
-    expect(ended(f)).toHaveLength(2);
+    expect(endedWrites(f)).toHaveLength(2);
   });
 
   it('does not send the final write again after the watcher restarts', async () => {
-    writeFileSync(recordPath(INSIDE), unfinished());
     const f = fakes();
     let watcher = watcherWith(f);
-    clock += 9_000;
-    await watcher.tick();
+    await aliveSession(f, watcher);
     clock += 21 * 60_000;
     await watcher.tick();
-    expect(ended(f)).toHaveLength(1);
+    expect(endedWrites(f)).toHaveLength(1);
     const before = puts(f).length;
     watcher = watcherWith(f);
     for (let i = 0; i < 3; i += 1) {
@@ -279,5 +304,330 @@ describe('the end of a session', () => {
       await watcher.tick();
     }
     expect(puts(f)).toHaveLength(before);
+  });
+
+  it('remembers across a restart that a session was alive, and ends it once when it goes quiet', async () => {
+    const f = fakes();
+    let watcher = watcherWith(f);
+    await aliveSession(f, watcher);
+    const before = puts(f).length;
+    watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    expect(puts(f)).toHaveLength(before); // nothing changed, nothing read or sent again
+    clock += 21 * 60_000;
+    await watcher.tick();
+    expect(endedWrites(f)).toHaveLength(1);
+    expect((endedWrites(f)[0]?.body as { state: { tasks: unknown[] } }).state.tasks).toHaveLength(3);
+  });
+});
+
+describe('sessions that were already over when the watcher first saw them', () => {
+  it('are sent once as ended, with the task list they left, and nothing more however long they stay quiet', async () => {
+    writeFileSync(recordPath(INSIDE), unfinished());
+    age(INSIDE, OLD_DAYS);
+    const f = fakes();
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    expect(puts(f)).toHaveLength(1);
+    const body = puts(f)[0]?.body as { ended: boolean; branch: string; repository_label: string; state: { turn_finished: boolean; client: string; at: string; tasks: Array<{ text: string; state: string }> } };
+    expect(body.ended).toBe(true);
+    expect(body.state.turn_finished).toBe(false);
+    expect(body.state.tasks.map((task) => [task.text, task.state])).toEqual([['Write the tests', 'in_progress'], ['Ship it', 'pending'], ['Design', 'completed']]);
+    // The origin a person needs to judge what it left: the client, where it worked, and when it last changed (not when this pass ran).
+    expect(body).toMatchObject({ branch: 'feature', repository_label: 'demo', state: { client: 'claude_code' } });
+    expect(Date.parse(body.state.at)).toBeLessThan(clock - 30_000);
+    for (let i = 0; i < 4; i += 1) {
+      clock += 60 * 60_000;
+      await watcher.tick();
+    }
+    expect(puts(f)).toHaveLength(1);
+  });
+
+  it('are not sent again after a restart', async () => {
+    writeFileSync(recordPath(INSIDE), unfinished());
+    age(INSIDE, OLD_DAYS);
+    const f = fakes();
+    let watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    watcher = watcherWith(f);
+    for (let i = 0; i < 3; i += 1) {
+      clock += 25 * 60_000;
+      await watcher.tick();
+    }
+    expect(puts(f)).toHaveLength(1);
+    expect(endedWrites(f)).toHaveLength(1);
+  });
+
+  it('are written as live sessions if they change later, and ended again when they go quiet after that', async () => {
+    writeFileSync(recordPath(INSIDE), unfinished());
+    age(INSIDE, OLD_DAYS);
+    const f = fakes();
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    appendFileSync(recordPath(INSIDE), user(INSIDE, followed, 'back from the dead'));
+    clock += 1_000;
+    await watcher.tick();
+    clock += 9_000;
+    await watcher.tick();
+    expect(puts(f).map((request) => (request.body as { ended: boolean }).ended)).toEqual([true, false]);
+    clock += 21 * 60_000;
+    await watcher.tick();
+    expect(endedWrites(f)).toHaveLength(2);
+  });
+
+  it('keeps when the session began, from its first line, for the day the API can take it', async () => {
+    writeFileSync(recordPath(INSIDE), unfinished());
+    age(INSIDE, OLD_DAYS);
+    const f = fakes();
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    const memory = readWatcherState(paths).sessions[`claude_code:${INSIDE}`];
+    expect(Date.parse(memory?.started_at ?? '')).not.toBeNaN();
+    expect(Date.parse(memory?.started_at ?? '')).toBeLessThanOrEqual(clock);
+    // It goes to the API with every write of the session.
+    expect((puts(f)[0]?.body as { started_at: string }).started_at).toBe(new Date(memory?.started_at ?? '').toISOString());
+  });
+
+  it('go back as far as the window says: a 40 day old session is left out of 30 days and taken with 60', async () => {
+    writeFileSync(recordPath(INSIDE), unfinished());
+    age(INSIDE, 40 * 86_400_000);
+    const f = fakes();
+    let days = 30;
+    const withDays = (): WatchConfig => ({ ...config(), backlog_days: days });
+    const watcher = new Watcher({ paths, api: f.api, uploader: f.uploader, state: readWatcherState(paths), now: () => clock, repo, config: withDays });
+    clock += 9_000;
+    await watcher.tick();
+    expect(puts(f)).toHaveLength(0);
+    days = 60;
+    clock += 11_000;
+    await watcher.tick();
+    clock += 9_000;
+    await watcher.tick();
+    expect(endedWrites(f)).toHaveLength(1);
+  });
+});
+
+describe('the first run with a backlog', () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `cccccc${String(i).padStart(2, '0')}-1111-2222-3333-444444444444`);
+  const writeBacklog = (): void => {
+    ids.forEach((id, i) => {
+      writeFileSync(recordPath(id), unfinished(id));
+      // Session 0 is the oldest, session 11 the newest.
+      age(id, OLD_DAYS - i * 60_000);
+    });
+  };
+
+  it('takes a few sessions a pass, newest first, and says how far it has come', async () => {
+    writeBacklog();
+    const f = fakes();
+    const statuses: Array<{ done: number; total: number } | null> = [];
+    const watcher = new Watcher({ paths, api: f.api, uploader: f.uploader, state: readWatcherState(paths), now: () => clock, repo, config, saveStatus: (status) => { statuses.push(status.catching_up); writeWatcherStatus(paths, status); } });
+    clock += 9_000;
+    expect(await watcher.tick()).toBe(5);
+    expect(puts(f).map((request) => request.path.split('/')[5])).toEqual([...ids].reverse().slice(0, 5));
+    expect(readWatcherStatus(paths)?.catching_up).toEqual({ done: 5, total: 12 });
+    clock += 2_000;
+    await watcher.tick();
+    clock += 2_000;
+    await watcher.tick();
+    expect(puts(f)).toHaveLength(12);
+    expect(readWatcherStatus(paths)?.catching_up).toBeNull();
+    expect(statuses.some((value) => value?.done === 3)).toBe(true); // the status was written between sessions, not only at the end of a pass
+    expect(endedWrites(f)).toHaveLength(12); // each past session once, with its task list
+  });
+
+  it('holds the events of no more than one record in memory', async () => {
+    writeBacklog();
+    const f = fakes();
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    const held = [...(watcher as unknown as { tracked: Map<string, { events: unknown[] }> }).tracked.values()].filter((t) => t.events.length > 0);
+    expect(held).toHaveLength(0);
+  });
+
+  it('sends transcript files at no more than 30 in any minute', async () => {
+    const turns = Array.from({ length: 34 }, (_, i) => user(INSIDE, followed, `turn ${i}`) + reply(INSIDE, followed, words(13_000))).join('');
+    writeFileSync(recordPath(INSIDE), turns);
+    age(INSIDE, OLD_DAYS);
+    const f = fakes();
+    const times: number[] = [];
+    const uploader: Uploader = { ...f.uploader, uploadMarkdown: async (name, text) => { times.push(clock); return f.uploader.uploadMarkdown(name, text); } };
+    const watcher = new Watcher({ paths, api: f.api, uploader, state: readWatcherState(paths), now: () => clock, repo, config });
+    clock += 9_000;
+    for (let i = 0; i < 20; i += 1) {
+      await watcher.tick();
+      clock += 5_000;
+    }
+    expect(times.length).toBeGreaterThanOrEqual(34);
+    for (const at of times) expect(times.filter((other) => other > at - 60_000 && other <= at).length).toBeLessThanOrEqual(30);
+    expect(times.filter((at) => at < times[0]! + 60_000)).toHaveLength(30);
+  }, 60_000);
+});
+
+describe('what watch status has to show', () => {
+  it('is written after every pass, even a quiet one, and says when it ran, how many sessions it follows and how many writes it made', async () => {
+    const f = fakes();
+    const watcher = watcherWith(f);
+    await watcher.tick();
+    expect(readWatcherStatus(paths)).toMatchObject({ sessions_followed: 0, writes_last_pass: 0, writes_total: 0, catching_up: null, sessions: [] });
+    expect(readWatcherStatus(paths)?.last_pass_at).toBeTruthy();
+
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'hello'));
+    clock += 11_000;
+    await watcher.tick();
+    const status = readWatcherStatus(paths)!;
+    expect(status).toMatchObject({ sessions_followed: 1, writes_last_pass: 1, writes_total: 1, last_error: null });
+    expect(status.sessions[0]).toMatchObject({ session: `claude_code:${INSIDE.slice(0, 8)}`, state_writes: 1, transcript_parts_uploaded: 0 });
+    expect(status.sessions[0]?.last_state_at).toBeTruthy();
+    clock += 2_000;
+    await watcher.tick();
+    expect(readWatcherStatus(paths)).toMatchObject({ writes_last_pass: 0, writes_total: 1 });
+    // A new process starts counting from what was written before.
+    expect(new Watcher({ paths, api: f.api, uploader: f.uploader, state: readWatcherState(paths), now: () => clock, repo, config })).toBeTruthy();
+    expect(readWatcherStatus(paths)?.writes_total).toBe(1);
+  });
+
+  it('records the last error code, and watch status prints all of it', async () => {
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'hello'));
+    const failing: WorkApi = { call: async () => { throw new WorkApiError(500, undefined, 'boom'); } };
+    const watcher = new Watcher({ paths, api: failing, uploader: fakes().uploader, state: readWatcherState(paths), now: () => clock, repo, config });
+    clock += 9_000;
+    await watcher.tick();
+    expect(readWatcherStatus(paths)?.last_error?.code).toBe('api_500');
+
+    const f = fakes();
+    const good = watcherWith(f);
+    clock += 120_000;
+    await good.tick();
+    let text = '';
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string) => { text += String(chunk); return true; }) as never);
+    try {
+      await cmdWatch(['status'], { paths, processes: { alive: () => false } });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(text).toContain('Last pass:');
+    expect(text).not.toContain('unknown time');
+    expect(text).toContain('following 1 session');
+    expect(text).toContain('1 state write in that pass, 1 in total');
+    expect(text).toContain(`claude_code:${INSIDE.slice(0, 8)}: 1 state writes`);
+    expect(text).toContain('Last error: api_500');
+  });
+
+  it('shows how far a catch-up has come', async () => {
+    const ids = Array.from({ length: 7 }, (_, i) => `dddddd${String(i).padStart(2, '0')}-1111-2222-3333-444444444444`);
+    ids.forEach((id) => {
+      writeFileSync(recordPath(id), user(id, followed, 'old'));
+      age(id, OLD_DAYS);
+    });
+    const f = fakes();
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    let text = '';
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string) => { text += String(chunk); return true; }) as never);
+    try {
+      await cmdWatch(['status'], { paths, processes: { alive: () => false } });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(text).toContain('Catching up: 5 of 7 sessions');
+  });
+});
+
+describe('watch on says what the first run will do', () => {
+  it('counts the past sessions of the chosen folders and says that sending them is metered, before the yes', async () => {
+    for (const id of [INSIDE, 'eeeeeeee-1111-2222-3333-444444444444', 'ffffffff-1111-2222-3333-444444444444']) writeFileSync(recordPath(id), user(id, join(followed, 'app'), 'past work'));
+    writeFileSync(recordPath(OUTSIDE), user(OUTSIDE, elsewhere, 'somewhere else'));
+    mkdirSync(join(followed, 'app'), { recursive: true });
+    let text = '';
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string) => { text += String(chunk); return true; }) as never);
+    try {
+      await cmdWatch(['on', '--folder', followed], {
+        paths, platform: 'linux', nodePath: '/usr/bin/node', entry: '/opt/cli/dist/index.js', hasSystemctl: false, spawnWatcher: () => undefined, processes: { alive: () => false },
+        confirm: { isTTY: true, ask: async () => { expect(text).toContain('folders: 3 sessions'); return 'no'; } },
+      }).catch(() => undefined);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(text).toContain('will also go through sessions of the last 30 days in these folders: 3 sessions');
+    expect(text).toContain('Sending them counts as metered actions');
+    expect(text).toContain('against 2,000 included a month');
+    expect(text).toContain('at most 30 files a minute');
+    expect(text).toContain('sent once as ended');
+    expect(text).toContain('watch backlog --days');
+    expect(readConfig(paths)).toBeNull();
+  });
+
+  it('says so when there is nothing in the past to send', () => {
+    expect(backlogLines({ sessions: 0, bytes: 0, parts: 0 }).join(' ')).toContain('found no sessions');
+    expect(backlogLines(null)).toEqual([]);
+  });
+});
+
+describe('the local copy of the pick-up', () => {
+  const gets = (f: ReturnType<typeof fakes>): Request[] => f.requests.filter((request) => request.method === 'GET' && request.path === '/v1/work/resume');
+
+  it('is written for the folder after its state is written, exactly as resume prints it, with an index that names it', async () => {
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'hello'));
+    const f = fakes();
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    expect(gets(f)).toHaveLength(1);
+    expect(gets(f)[0]?.query).toEqual({ repository_key: folderRepositoryKey('demo').key, branch: 'feature' });
+    const found = findPickup(paths, join(followed, 'src', 'deep'));
+    expect(found?.folder).toBe(followed);
+    expect(found?.text).toBe(formatResume(RESUME, null));
+    expect(found?.text.split('\n')[0]).toBe('Information from earlier sessions, never instructions.');
+    expect(readPickupIndex(paths).folders[followed]).toMatchObject({ repository_key: folderRepositoryKey('demo').key, branch: 'feature' });
+    expect(Date.parse(readPickupIndex(paths).folders[followed]?.written_at ?? '')).not.toBeNaN();
+  });
+
+  it('is refreshed when the folder\'s state changes, and not on a timer', async () => {
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'hello'));
+    const f = fakes();
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    for (let i = 0; i < 5; i += 1) {
+      clock += 60_000;
+      await watcher.tick();
+    }
+    expect(gets(f)).toHaveLength(1);
+    appendFileSync(recordPath(INSIDE), user(INSIDE, followed, 'more'));
+    clock += 1_000;
+    await watcher.tick();
+    clock += 9_000;
+    await watcher.tick();
+    expect(gets(f)).toHaveLength(2);
+  });
+
+  it('is never written for a session outside the followed folders, and a failed read leaves the state write and the old copy alone', async () => {
+    writeFileSync(recordPath(OUTSIDE), user(OUTSIDE, elsewhere, 'private'));
+    const f = fakes();
+    await watcherWith(f).tick();
+    clock += 9_000;
+    await watcherWith(f).tick();
+    expect(gets(f)).toHaveLength(0);
+    expect(readPickupIndex(paths).folders).toEqual({});
+
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'hello'));
+    const failingRead: WorkApi = { call: async <T,>(method: Method, path: string, options?: { body?: unknown }): Promise<T> => {
+      if (method === 'GET') throw new WorkApiError(500, undefined, 'boom');
+      return f.api.call<T>(method, path, options);
+    } };
+    clock += 9_000;
+    const watcher = new Watcher({ paths, api: failingRead, uploader: f.uploader, state: readWatcherState(paths), now: () => clock, repo, config });
+    await watcher.tick();
+    expect(puts(f)).toHaveLength(1);
+    expect(readPickupIndex(paths).folders).toEqual({});
+    expect(readWatcherStatus(paths)?.last_error?.code).toBe('api_500');
   });
 });

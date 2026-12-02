@@ -23,6 +23,7 @@ export function workPaths(home: string = homedir()): WorkPaths {
 }
 
 export const configFile = (paths: WorkPaths): string => join(paths.workDir, 'config.json');
+export const watcherStatusFile = (paths: WorkPaths): string => join(paths.workDir, 'watcher-status.json');
 export const watcherStateFile = (paths: WorkPaths): string => join(paths.workDir, 'watcher-state.json');
 export const sessionIdsFile = (paths: WorkPaths): string => join(paths.workDir, 'session-ids.json');
 export const pidFile = (paths: WorkPaths): string => join(paths.workDir, 'watch.pid');
@@ -51,6 +52,19 @@ export function writeJson(path: string, value: unknown): void {
   renameSync(temp, path);
 }
 
+/** Writes text through a temporary file in the same folder and renames it, created `0600`. */
+export function writeText(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const temp = `${path}.${randomBytes(4).toString('hex')}.tmp`;
+  writeFileSync(temp, text, { encoding: 'utf8', mode: 0o600 });
+  try {
+    chmodSync(temp, 0o600);
+  } catch {
+    /* a file system with no modes */
+  }
+  renameSync(temp, path);
+}
+
 export function removeFile(path: string): void {
   try {
     rmSync(path, { force: true });
@@ -61,7 +75,7 @@ export function removeFile(path: string): void {
 
 export interface InstalledEntry {
   /** What was written: a start-up file, a unit file, or an instruction file. */
-  kind: 'startup' | 'instructions';
+  kind: 'startup' | 'instructions' | 'launcher';
   path: string;
   /** For an instruction file: the exact text that was added, so `off` takes out exactly that, and whether the file was new. */
   added?: string;
@@ -75,6 +89,8 @@ export interface WatchConfig {
   installed: InstalledEntry[];
   /** The platform the start-up entry was written for. */
   platform: string | null;
+  /** How many days back the watcher goes through past sessions (default 30). */
+  backlog_days?: number;
 }
 
 export function readConfig(paths: WorkPaths): WatchConfig | null {
@@ -86,6 +102,7 @@ export function readConfig(paths: WorkPaths): WatchConfig | null {
     machine_label: typeof config.machine_label === 'string' && config.machine_label ? config.machine_label : defaultMachineLabel(),
     installed: Array.isArray(config.installed) ? config.installed : [],
     platform: typeof config.platform === 'string' ? config.platform : null,
+    ...(typeof config.backlog_days === 'number' && config.backlog_days >= 1 ? { backlog_days: config.backlog_days } : {}),
   };
 }
 
@@ -133,6 +150,12 @@ export interface SessionMemory {
   /** When the final write with `ended: true` was sent, and the record's size and time then; a restart does not send it again while the record is as it was. */
   ended_sent_at?: string | null;
   ended_record?: { size: number; mtime: number } | null;
+  /** When the session's record says it began: its first message. */
+  started_at?: string | null;
+  /** The record's size and time at the last write, so a restart does not read or send again what has not changed. */
+  record_seen?: { size: number; mtime: number } | null;
+  /** Characters in the open (unfinished) transcript part at the last pass. */
+  open_chars?: number;
 }
 
 export interface WatcherState {
@@ -179,3 +202,50 @@ export function approveCheckHash(paths: WorkPaths, hash: string, now: Date = new
 }
 
 export const fileExists = (path: string): boolean => existsSync(path);
+
+// ── What `watch status` shows ─────────────────────────────────────────
+
+/** Counts and times only, never content: written small after every pass, apart from the heavy state, so `status` always has something to show. */
+export interface WatcherStatus {
+  version: 1;
+  started_at: string | null;
+  last_pass_at: string | null;
+  last_pass_ms: number | null;
+  sessions_followed: number;
+  writes_last_pass: number;
+  writes_total: number;
+  /** Records the watcher found already quiet, sent once each as a plain write: `done` of `total`. Null when it has caught up. */
+  catching_up: { done: number; total: number } | null;
+  last_error: { code: string; at: string } | null;
+  sessions: Array<{
+    session: string;
+    state_writes: number;
+    last_state_at: string | null;
+    transcript_parts_uploaded: number;
+    last_upload_at: string | null;
+    ended_sent_at: string | null;
+  }>;
+}
+
+export const emptyWatcherStatus = (): WatcherStatus => ({
+  version: 1,
+  started_at: null,
+  last_pass_at: null,
+  last_pass_ms: null,
+  sessions_followed: 0,
+  writes_last_pass: 0,
+  writes_total: 0,
+  catching_up: null,
+  last_error: null,
+  sessions: [],
+});
+
+export function readWatcherStatus(paths: WorkPaths): WatcherStatus | null {
+  const status = readJson<Partial<WatcherStatus>>(watcherStatusFile(paths));
+  if (!status || typeof status.sessions_followed !== 'number') return null;
+  return { ...emptyWatcherStatus(), ...status, version: 1 } as WatcherStatus;
+}
+
+export function writeWatcherStatus(paths: WorkPaths, status: WatcherStatus): void {
+  writeJson(watcherStatusFile(paths), status);
+}
