@@ -149,8 +149,8 @@ async function loadReference() {
   const vault = await import(need(entry('vault')));
   const mcp = await import(need(entry('mcp-server')));
   const sharedRequire = createRequire(join(ROOT, 'packages', 'shared', 'package.json'));
-  const zodToJsonSchema = sharedRequire('zod-to-json-schema').zodToJsonSchema;
   const zod = sharedRequire('zod');
+  const zodToJsonSchema = (schema) => shared.zodToJsonSchema(schema, { refs: 'inline' });
   const mcpRequire = createRequire(join(ROOT, 'packages', 'mcp-server', 'package.json'));
   const { Client } = await import(pathToFileURL(mcpRequire.resolve('@modelcontextprotocol/sdk/client/index.js')).href);
   const { InMemoryTransport } = await import(pathToFileURL(mcpRequire.resolve('@modelcontextprotocol/sdk/inMemory.js')).href);
@@ -159,10 +159,8 @@ async function loadReference() {
 
 // ─── JSON Schemas from Zod ──────────────────────────────────────────
 
-function schemaBody(ctx, zodSchema, name) {
-  const converted = ctx.zodToJsonSchema(zodSchema, { name, $refStrategy: 'none' });
-  const inner = converted?.definitions?.[name] ?? converted;
-  const { $schema: _dropped, ...rest } = inner;
+function schemaBody(ctx, zodSchema) {
+  const { $schema: _dropped, ...rest } = ctx.zodToJsonSchema(zodSchema);
   return rest;
 }
 
@@ -174,7 +172,7 @@ function emitSchema(ctx, spec, name, zodSchema, subdir = '') {
     emit(file, kept);
     return JSON.parse(kept);
   }
-  const body = schemaBody(ctx, zodSchema, name);
+  const body = schemaBody(ctx, zodSchema);
   const idPath = subdir ? `${subdir}/${name}` : name;
   const schema = {
     $schema: SCHEMA_DIALECT,
@@ -266,7 +264,7 @@ function generateSchemas(ctx) {
   const bundle = JSON.parse(readFileSync(join(ROOT, 'packages/shared/src/generated/schemas-bundle.json'), 'utf8'));
   const claimTypes = [];
   for (const [type, zodSchema] of Object.entries(s.PASSPORT_CLAIM_SCHEMAS)) {
-    const body = schemaBody(ctx, zodSchema, type);
+    const body = schemaBody(ctx, zodSchema);
     const contentHash = `sha256:${sha256(canonicalize(body))}`;
     const pinned = bundle[type]?.content_hash;
     if (pinned && pinned !== contentHash) {
@@ -347,6 +345,8 @@ async function generateMcpTools(ctx) {
   const standard = [...await listTools(ctx, { profile: 'standard' }, 'standard'), ...loader];
   const directoryTools = new Map((await listTools(ctx, { profile: 'directory', directoryClient: 'other' }, 'directory')).map((t) => [t.name, t]));
   const directory = new Set(directoryTools.keys());
+  // The tools a ChatGPT session is listed: the directory without the tools that move money. Claude is listed all of them.
+  const chatgptListed = new Set((await listTools(ctx, { profile: 'directory', directoryClient: 'chatgpt' }, 'directory-chatgpt')).map((t) => t.name));
   // What the directory lists in place of the standard text: a deployment can give it its own (a tool's `forDirectory`
   // text or a module's `directoryDescriptions`), and the specification is the contract for that profile too.
   const directoryDescriptionOf = (tool) => {
@@ -366,6 +366,7 @@ async function generateMcpTools(ctx) {
         openWorldHint: tool.annotations?.openWorldHint ?? false,
       },
       profiles: directory.has(tool.name) ? ['standard', 'directory'] : ['standard'],
+      ...(directory.has(tool.name) ? { directory_clients: chatgptListed.has(tool.name) ? ['claude', 'chatgpt'] : ['claude'] } : {}),
       served_by: servedBy.get(tool.name),
       group: exposure[tool.name]?.group,
       audience: exposure[tool.name]?.audience,
@@ -572,6 +573,11 @@ function blocks(ctx, derived) {
 
   Object.assign(result, identityBlocks(ctx));
   Object.assign(result, interfaceBlocks(ctx));
+  // The work-units tables read STACK's own deployment's constants: the public repository keeps what the specification says.
+  if (!ctx.hostedLayer) {
+    result['work-units-lists'] = KEEP;
+    result['work-units-limits'] = KEEP;
+  }
 
 
   // The wire constants of the agent identity specification are in @stack/shared's own constants (not the hosted layer),
@@ -605,6 +611,7 @@ function blocks(ctx, derived) {
     skill: ['`skill:<skill id>`', 'skills', 'published skills'],
     account: ['`account:<piece>`', 'stack', 'the pieces of the account itself'],
     mcp_tool: ['`mcp_tool:<tool name>`', 'stack', 'the tools of STACK\'s own MCP server'],
+    software: ['`software:<program>`', 'stack', 'the open-source programs every agent workspace has installed'],
   };
   result['catalogue-kinds'] = table(
     ['Kind', 'Id', 'Section', 'Comes from'],
@@ -869,6 +876,7 @@ export async function generate() {
   await extend('rest-api', { ctx, rest, emit, emitCode, pretty });
   const derived = { claimTypes, tools, directoryCount, rest: { document: rest.engine, codes: await memoised('codes', () => errorCodes(ROOT)) } };
   const generated = blocks(ctx, derived);
+  await extend('spec-blocks', { ctx, blocks: generated, prose });
 
   // Fill the blocks of every SPEC.md and README.md that has them.
   const used = new Set();

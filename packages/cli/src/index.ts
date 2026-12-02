@@ -30,6 +30,11 @@ import { cmdCatalogue } from './catalogue.js';
 import { cmdChat } from './chat-channels.js';
 import { cmdDrive } from './drive.js';
 import { cmdMemory } from './memory.js';
+import { cmdClaim, cmdOwed, cmdWork } from './work/cli.js';
+import { cmdImport } from './work/import.js';
+import { cmdResume } from './work/resume.js';
+import { cmdUnits } from './work/units.js';
+import { cmdWatch } from './work/watch.js';
 import { cmdBrain } from './brain.js';
 import { cmdPost } from './post.js';
 import { cmdControlSocket } from './control-socket.js';
@@ -458,6 +463,34 @@ async function main(): Promise<void> {
   }
   if (command === 'memory') {
     await cmdMemory(argv.slice(3));
+    return;
+  }
+  if (command === 'resume') {
+    await cmdResume(argv.slice(3));
+    return;
+  }
+  if (command === 'work') {
+    await cmdWork(argv.slice(3));
+    return;
+  }
+  if (command === 'owed') {
+    await cmdOwed(argv.slice(3));
+    return;
+  }
+  if (command === 'claim') {
+    await cmdClaim(argv.slice(3));
+    return;
+  }
+  if (command === 'units') {
+    await cmdUnits(argv.slice(3));
+    return;
+  }
+  if (command === 'watch') {
+    await cmdWatch(argv.slice(3));
+    return;
+  }
+  if (command === 'import') {
+    await cmdImport(argv.slice(3));
     return;
   }
   if (command === 'brain') {

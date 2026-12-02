@@ -31,7 +31,7 @@ export interface SendEmailOptions {
   /** Provider idempotency key for safe retries of the same logical send. */
   idempotencyKey?: string;
   /** Skip the identifying signature footer. Use only when the body already
-      provides its own branded footer (e.g. the daily digest renders one). */
+      provides its own branded footer (e.g. the welcome email renders one). */
   skipSignature?: boolean;
 }
 

@@ -175,7 +175,10 @@ export interface MakingOrder {
   /** The supplier's own status word, as last read. */
   supplier_status: string | null;
   currency: string;
+  /** What the customer pays, tax included. */
   total_minor: number;
+  /** The tax inside total_minor when the supplier reported it for the order; null when none is known. */
+  tax_minor: number | null;
   total_cents: number;
   /** A checkout page to pay on with the account's card checkout; present while the order awaits payment. */
   checkout: { url: string; origin: string; amount_minor: number; currency: string } | null;

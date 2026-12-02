@@ -13,8 +13,6 @@ from getstack.errors import (
     AccountCallFailedError,
     AccountPieceNotReadyError,
     AgentBudgetExceededError,
-    BrowserSessionLengthRefusedError,
-    BrowserTimeUsedUpError,
     ControlsRequiredError,
     DestinationNotAvailableError,
     ForbiddenError,
@@ -111,13 +109,6 @@ def test_call_and_tool_error_codes_get_their_own_classes() -> None:
     capacity = _raised(503, "PROVIDER_CAPACITY_UNAVAILABLE", {"provider": "telnyx"})
     assert isinstance(capacity, ProviderCapacityUnavailableError)
     assert capacity.provider == "telnyx"
-
-    used_up = _raised(503, "BROWSER_TIME_USED_UP", {"provider": "bb"})
-    assert isinstance(used_up, BrowserTimeUsedUpError)
-    assert used_up.provider == "bb"
-    too_long = _raised(503, "BROWSER_SESSION_LENGTH_REFUSED", {"provider": "bb"})
-    assert isinstance(too_long, BrowserSessionLengthRefusedError)
-    assert too_long.provider == "bb"
 
     maybe_placed = _raised(502, "ACCOUNT_CALL_FAILED", {"reason": "provider_unavailable"})
     assert isinstance(maybe_placed, AccountCallFailedError)

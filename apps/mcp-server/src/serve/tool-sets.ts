@@ -1,4 +1,4 @@
-import { ToolSetController, type ToolGroupPolicy } from '@stack/mcp-server';
+import { LOAD_TOOLS_TOOL, ToolSetController, type ToolGroupPolicy } from '@stack/mcp-server';
 import type { ToolSetSource } from '../extension.js';
 import type { SessionToolSet } from './types.js';
 import type { PiecesMember, ToolPiecesStore } from './tool-pieces-store.js';
@@ -83,8 +83,9 @@ export async function createSessionToolSet(
       if (called.length === 0) return false;
       if (account.readAt === 0) return account.due(now);
       // A tool the rules list but whose group is off is refused with the group to switch on: reading the pieces again
-      // cannot change that, so only a tool the rules do not list asks for a new reading.
-      return called.some((name) => !ownController.listedByRules(name)) && account.dueForUnlistedCall(now);
+      // cannot change that, so only a tool the rules do not list asks for a new reading. The loader is the exception:
+      // what it adds depends on the pieces, so a group loaded right after a piece came on reads them first.
+      return called.some((name) => name === LOAD_TOOLS_TOOL || !ownController.listedByRules(name)) && account.dueForUnlistedCall(now);
     },
     detach() {
       if (detached) return;

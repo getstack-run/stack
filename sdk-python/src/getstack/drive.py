@@ -340,8 +340,9 @@ class DriveService:
 
         A file of any type is taken and stored as it is. ``content_type`` is only the label it carries, any media
         type such as ``model/stl`` (``application/octet-stream`` when left out); the bytes are not checked against it.
-        ``visibility`` is ``agent`` (the default for an agent) or ``account``; the owner's upload is always
-        the account's. Returns the file's facts, never its content.
+        ``visibility`` is ``agent`` (the default for an agent), ``account`` or ``member``; the owner's upload is
+        always the account's. ``member`` makes the file private to the person signed in: their own sign-in names them,
+        never an argument, and a call with no person's sign-in (an API key, an agent's Passport alone) is refused. Returns the file's facts, never its content.
         """
         if sum(item is not None for item in (content_text, content, path)) != 1:
             raise ValueError("send exactly one of content_text, content and path")
@@ -484,7 +485,8 @@ class DriveService:
     ) -> dict[str, Any]:
         """Change who sees a file or when it ends. The agent that wrote it, or the owner.
 
-        ``DRIVE_READ_ONLY`` (409) while the drive is read-only. A file that arrived with an email changes like any file.
+        ``visibility`` is ``agent``, ``account`` or ``member`` (private to the person signed in; it ends the file's
+        share links). ``DRIVE_READ_ONLY`` (409) while the drive is read-only. A file that arrived with an email changes like any file.
         """
         body = update_body(visibility, expires_in_seconds, remove_expiry)
         return cast(
@@ -504,7 +506,7 @@ class DriveService:
         """Copy a file you can see into a new file of your own, with its own id.
 
         The copy never ends unless ``expires_in_seconds`` is given, and is private to the caller unless
-        ``visibility`` is ``"account"``. It counts as an upload: one metered action, put to the account's
+        ``visibility`` is ``"account"`` (or ``"member"``: private to the person signed in). It counts as an upload: one metered action, put to the account's
         controls; ``DRIVE_READ_ONLY`` (409) while the drive is read-only.
         """
         return cast(

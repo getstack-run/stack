@@ -6,17 +6,21 @@ import {
   EmailAttachmentsTooLargeError,
   EmailMessageNotAnswerableError,
   AgentBudgetExceededError,
+  CallHeldByProviderError,
+  CallVoiceFixedError,
+  CallWayNotAvailableError,
   DestinationNotAvailableError,
+  NumberBusyError,
   GovernanceApprovalRequiredError,
   ProviderCapacityUnavailableError,
-  BrowserTimeUsedUpError,
-  BrowserSessionLengthRefusedError,
   StackError,
   ToolPriceRefusedError,
   ToolRunRejectedError,
   ToolsUnavailableError,
   BudgetNeedsControlsError,
   PlatformSubscriptionRequiredError,
+  PhoneNumberNotHeldError,
+  PhoneNumberRequiredError,
   RecipientOptedOutError,
   SharedMailDailyLimitError,
   UnboundedSendRuleError,
@@ -212,6 +216,80 @@ describe('AccountsService', () => {
     ]);
   });
 
+  it('puts `from` on every phone action when it is given, and leaves it off when it is not', async () => {
+    const calls = stubFetch();
+    const accounts = stack().accounts;
+    const NUMBER = '+14155550199';
+    await accounts.sendSms(ACCOUNT, { from: NUMBER, to: '+14155550123', body: 'Hi' });
+    await accounts.calls.place(ACCOUNT, { from: NUMBER, to: '+14155550123' });
+    await accounts.calls.getAccountVoice(ACCOUNT, { from: NUMBER });
+    await accounts.calls.setAccountVoice(ACCOUNT, { from: NUMBER, language: 'fr-FR' });
+    await accounts.tollFreeVerification.get(ACCOUNT, { from: NUMBER });
+    await accounts.resumePiece(ACCOUNT, 'phone', { from: NUMBER });
+    expect(calls.map((c) => [c.method, c.path, c.search, c.body])).toEqual([
+      ['POST', `/v1/accounts/${ACCOUNT}/sms/send`, '', { from: NUMBER, to: '+14155550123', body: 'Hi' }],
+      ['POST', `/v1/accounts/${ACCOUNT}/calls`, '', { from: NUMBER, to: '+14155550123' }],
+      ['GET', `/v1/accounts/${ACCOUNT}/phone/voice`, '?from=%2B14155550199', undefined],
+      ['PUT', `/v1/accounts/${ACCOUNT}/phone/voice`, '', { from: NUMBER, language: 'fr-FR' }],
+      ['GET', `/v1/accounts/${ACCOUNT}/phone/toll-free-verification`, '?from=%2B14155550199', undefined],
+      ['POST', `/v1/accounts/${ACCOUNT}/pieces/resume`, '', { piece: 'phone', from: NUMBER }],
+    ]);
+  });
+
+  it('sends the toll-free verification `from` in the body, and nothing when it is not given', async () => {
+    const calls = stubFetch({ status: 201, body: {} });
+    const tollFree = stack().accounts.tollFreeVerification;
+    const details = {
+      business_name: 'Acme Dental',
+      business_website: 'https://acme.example',
+      business_type: 'SOLE_PROPRIETOR' as const,
+      business_address: { street: '1 Main St', city: 'Austin', region: 'TX', postal_code: '78701', country: 'US' },
+      contact: { first_name: 'Ada', last_name: 'Lee', email: 'ada@acme.example', phone: '+15125550123' },
+      notification_email: 'ada@acme.example',
+      use_case_categories: ['ACCOUNT_NOTIFICATIONS'],
+      use_case_summary: 'Appointment reminders',
+      production_message_sample: 'Your cleaning is tomorrow at 9.',
+      opt_in_type: 'WEB_FORM' as const,
+      opt_in_image_urls: ['https://acme.example/opt-in'],
+      message_volume: '100',
+      privacy_policy_url: 'https://acme.example/privacy',
+      terms_and_conditions_url: 'https://acme.example/terms',
+    };
+    await tollFree.submit(ACCOUNT, { ...details, from: '+18885550100' });
+    await tollFree.submit(ACCOUNT, details);
+    await tollFree.get(ACCOUNT);
+    expect((calls[0]!.body as Record<string, unknown>)['from']).toBe('+18885550100');
+    expect(calls[1]!.body).not.toHaveProperty('from');
+    expect(calls[2]!.search).toBe('');
+  });
+
+  it('releases one phone number with POST /phone/release', async () => {
+    const calls = stubFetch({ status: 200, body: { account: { id: ACCOUNT, phone_numbers: [] }, released: '+14155550199' } });
+    const result = await stack().accounts.releasePhoneNumber(ACCOUNT, '+14155550199');
+    expect(calls.map((c) => [c.method, c.path, c.body])).toEqual([['POST', `/v1/accounts/${ACCOUNT}/phone/release`, { number: '+14155550199' }]]);
+    expect(result.released).toBe('+14155550199');
+  });
+
+  it('releases a number still being opened by its piece id, and refuses both or neither before any request', async () => {
+    const calls = stubFetch({ status: 200, body: { account: { id: ACCOUNT, phone_numbers: [] }, released: 'apc_opening' } });
+    await stack().accounts.releasePhoneNumber(ACCOUNT, { piece_id: 'apc_opening' });
+    expect(calls.map((c) => [c.method, c.path, c.body])).toEqual([['POST', `/v1/accounts/${ACCOUNT}/phone/release`, { piece_id: 'apc_opening' }]]);
+    expect(calls[0]!.body).not.toHaveProperty('number');
+    await expect(stack().accounts.releasePhoneNumber(ACCOUNT, { number: '+14155550199', piece_id: 'apc_opening' })).rejects.toThrow(/exactly one/);
+    await expect(stack().accounts.releasePhoneNumber(ACCOUNT, {})).rejects.toThrow(/exactly one/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('reads every phone number of the account', async () => {
+    const numbers = [
+      { piece_id: 'p1', number: '+14155550199', kind: 'twilio_local', provider: 'twilio', state: 'ready', reaches: 'US', monthly_cents: 200, free: true },
+      { piece_id: 'p2', number: '+18885550100', kind: 'twilio_toll_free', provider: 'twilio', state: 'ready', reaches: 'US and Canada', monthly_cents: 300, free: false },
+    ];
+    stubFetch({ status: 200, body: { id: ACCOUNT, pieces: [], phone_numbers: numbers } });
+    const account = await stack().accounts.get(ACCOUNT);
+    expect(account.phone_numbers.map((n) => n.number)).toEqual(['+14155550199', '+18885550100']);
+  });
+
   it('adds a piece to an open account with an idempotency key', async () => {
     const calls = stubFetch();
     const accounts = stack().accounts;
@@ -244,6 +322,8 @@ describe('AccountsService', () => {
     await browser.act(ACCOUNT, 'bws_1', { action: 'click', target: { role: 'button', name: 'Buy' } });
     await browser.read(ACCOUNT, 'bws_1');
     await browser.screenshot(ACCOUNT, 'bws_1');
+    await browser.upload(ACCOUNT, 'bws_1', { target: { selector: '#doc' }, path: '/home/stackbrowser/report.pdf' });
+    await browser.download(ACCOUNT, 'bws_1');
     await browser.checkout(ACCOUNT, 'bws_1', { merchant_origin: 'https://shop.example', amount_minor: 1299, currency: 'USD' });
     await browser.endSession(ACCOUNT, 'bws_1');
     await purchases.get(ACCOUNT, 'pur_1');
@@ -255,6 +335,8 @@ describe('AccountsService', () => {
       `POST ${base}/browser/sessions/bws_1/act`,
       `POST ${base}/browser/sessions/bws_1/read`,
       `POST ${base}/browser/sessions/bws_1/screenshot`,
+      `POST ${base}/browser/sessions/bws_1/upload`,
+      `POST ${base}/browser/sessions/bws_1/download`,
       `POST ${base}/browser/sessions/bws_1/checkout`,
       `DELETE ${base}/browser/sessions/bws_1`,
       `GET ${base}/purchases/pur_1`,
@@ -539,13 +621,35 @@ describe('AccountsService calls and tools', () => {
 
   it.each([
     ['PROVIDER_CAPACITY_UNAVAILABLE', 503, { provider: 'acme' }, ProviderCapacityUnavailableError, { provider: 'acme' }],
-    ['BROWSER_TIME_USED_UP', 503, { provider: 'acme' }, BrowserTimeUsedUpError, { provider: 'acme' }],
-    ['BROWSER_SESSION_LENGTH_REFUSED', 503, { provider: 'acme' }, BrowserSessionLengthRefusedError, { provider: 'acme' }],
     ['ACCOUNT_CALL_FAILED', 502, { reason: 'provider_unavailable' }, AccountCallFailedError, { reason: 'provider_unavailable', retryable: true }],
     ['ACCOUNT_CALL_FAILED', 422, { reason: 'provider_21216' }, AccountCallFailedError, { reason: 'provider_21216', retryable: false }],
     ['DESTINATION_NOT_AVAILABLE', 422, { reason: 'no_price' }, DestinationNotAvailableError, { reason: 'no_price' }],
     ['DESTINATION_NOT_AVAILABLE', 422, { reason: 'refused_by_twilio' }, DestinationNotAvailableError, { reason: 'refused_by_twilio' }],
     ['RECIPIENT_OPTED_OUT', 403, { account_id: ACCOUNT }, RecipientOptedOutError, { accountId: ACCOUNT }],
+    [
+      'PHONE_NUMBER_REQUIRED',
+      422,
+      { numbers: [{ number: '+14155550199', kind: 'twilio_local', provider: 'twilio' }] },
+      PhoneNumberRequiredError,
+      { numbers: [{ number: '+14155550199', kind: 'twilio_local', provider: 'twilio' }] },
+    ],
+    ['PHONE_NUMBER_NOT_HELD', 404, {}, PhoneNumberNotHeldError, {}],
+    ['DESTINATION_NOT_AVAILABLE', 422, { reason: 'number_cannot_text', from: '+14155550142' }, DestinationNotAvailableError, { reason: 'number_cannot_text', from: '+14155550142' }],
+    ['NUMBER_BUSY', 409, { from: '+14155550142' }, NumberBusyError, { from: '+14155550142' }],
+    [
+      'CALL_WAY_NOT_AVAILABLE',
+      422,
+      { held_by: 'provider', from: '+14155550100', available_with: { kind: 'agentphone', provider: 'agentphone', monthly_cents: 300, reaches: 'Calls the US and Canada.', account_number: null } },
+      CallWayNotAvailableError,
+      { heldBy: 'provider', from: '+14155550100', availableWith: { kind: 'agentphone', provider: 'agentphone', monthlyCents: 300, reaches: 'Calls the US and Canada.', accountNumber: null } },
+    ],
+    [
+      'DESTINATION_NOT_AVAILABLE',
+      422,
+      { reason: 'refused_by_twilio', from: '+14155550199', reachable_with: { kind: 'twilio_toll_free', provider: 'twilio', monthly_cents: 300, reaches: 'US', account_number: null } },
+      DestinationNotAvailableError,
+      { reason: 'refused_by_twilio', from: '+14155550199', reachableWith: { kind: 'twilio_toll_free', provider: 'twilio', monthlyCents: 300, reaches: 'US', accountNumber: null } },
+    ],
   ] as const)('maps %s (%i) on a call to its typed error', async (code, status, details, type, fields) => {
     stubFetch({ status, body: { error: { code, message: 'refused', details } } });
     const error = await stack()
@@ -554,6 +658,23 @@ describe('AccountsService calls and tools', () => {
     expect(error).toBeInstanceOf(type);
     expect(error).toBeInstanceOf(StackError);
     expect(error).toMatchObject({ code, status, ...fields });
+  });
+
+  it.each([
+    ['CALL_VOICE_FIXED', 409, { call_id: 'acall_1' }, CallVoiceFixedError, { callId: 'acall_1' }],
+    ['CALL_HELD_BY_PROVIDER', 409, { call_id: 'acall_1' }, CallHeldByProviderError, { callId: 'acall_1' }],
+  ] as const)('maps %s on a live call to its typed error', async (code, status, details, type, fields) => {
+    stubFetch({ status, body: { error: { code, message: 'refused', details } } });
+    const error = await stack().accounts.calls.say(ACCOUNT, 'acall_1', { text: 'Hi' }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(type);
+    expect(error).toMatchObject({ code, status, ...fields });
+  });
+
+  it('sends held_by and from with a placed call, and reads not_delivered from a turn', async () => {
+    const calls = stubFetch({ status: 201, body: { call: { call_id: 'acall_1' }, events: [{ seq: 1, at: 'now', type: 'not_delivered', what: 'speech', reason: 'no_open_turn' }] } });
+    const turn = await stack().accounts.calls.place(ACCOUNT, { from: '+14155550142', to: '+14155550123', on_behalf_of: 'Acme', brief: 'Book.', held_by: 'provider' });
+    expect(calls[0]?.body).toEqual({ from: '+14155550142', to: '+14155550123', on_behalf_of: 'Acme', brief: 'Book.', held_by: 'provider' });
+    expect(turn.events[0]).toMatchObject({ type: 'not_delivered', what: 'speech' });
   });
 
   it.each([

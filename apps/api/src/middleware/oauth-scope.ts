@@ -469,6 +469,7 @@ const engineRouteEntries: Array<readonly [string, OAuthRouteRequirement]> = [
     'POST /oauth/device/approve',
     'POST /oauth/device/authorize',
     'POST /oauth/device/deny',
+    'POST /oauth/device/request',
     'POST /oauth/register',
     'POST /oauth/revoke',
     'POST /oauth/token',

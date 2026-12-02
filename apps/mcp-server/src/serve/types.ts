@@ -167,7 +167,7 @@ export interface StackMcpHttpServerOptions {
    * Default REDIS_URL. Unset or empty: the server runs without them, and the API's other channels carry the wake.
    */
   redisUrl?: string;
-  logger?: Pick<Console, 'error'>;
+  logger?: Pick<Console, 'error'> & Partial<Pick<Console, 'warn' | 'info'>>;
 }
 
 export interface StackMcpHttpServer {

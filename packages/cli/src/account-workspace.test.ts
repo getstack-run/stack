@@ -30,6 +30,17 @@ describe('the workspace from the CLI', () => {
     expect(api).toHaveBeenLastCalledWith('POST', `${base}/wsp_12345678/commands/read`, { body: { command_id: 'wcmd_s0123456789abcdef_11111111-2222' }, ...PASSPORT });
   });
 
+  it('names the size of the workspace it makes, one of five, and refuses the old names', async () => {
+    await cmdAccounts(['workspace', ACCOUNT, 'run', '--command', 'ls', '--size', 'gpu-medium']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${base}/exec`, { body: { command: 'ls', size: 'gpu-medium' }, ...PASSPORT });
+    await cmdAccounts(['workspace', ACCOUNT, 'run', '--command', 'ls', '--size', 'standard']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${base}/exec`, { body: { command: 'ls', size: 'standard' }, ...PASSPORT });
+    for (const old of ['small', 'medium', 'large', 'xl']) {
+      await expect(cmdAccounts(['workspace', ACCOUNT, 'run', '--command', 'ls', '--size', old])).rejects.toThrow(/--size is standard, gpu-small, gpu-medium, gpu-large or gpu-xl/);
+      await expect(cmdAccounts(['workspace-settings', 'set', '--default-size', old])).rejects.toThrow(/--default-size is standard/);
+    }
+  });
+
   it('runs a command under the Passport, writing only the flags it was given', async () => {
     await cmdAccounts(['workspace', ACCOUNT, 'run', '--command', 'ls -la']);
     expect(api).toHaveBeenLastCalledWith('POST', `${base}/exec`, { body: { command: 'ls -la' }, ...PASSPORT });
@@ -87,7 +98,7 @@ describe('the workspace from the CLI', () => {
       [['workspace', ACCOUNT, 'write', '--workspace', 'wsp_1', '--path', 'a', '--text', 'x', '--mode', 'rwx'], /octal permission bits/],
       [['workspace', ACCOUNT, 'save', '--workspace', 'wsp_1', '--path', 'a', '--visibility', 'public'], /agent or account/],
       [['workspace', ACCOUNT, 'stop'], /--workspace is required/],
-      [['workspace', ACCOUNT, 'nope'], /run, command, read, write, save, list or stop/],
+      [['workspace', ACCOUNT, 'nope'], /run, command, read, write, save, screenshot, click, type, key, scroll, list or stop/],
     ];
     for (const [args, message] of bad) await expect(cmdAccounts(args)).rejects.toThrow(message);
     expect(readSecretFromStdin).not.toHaveBeenCalled();
@@ -142,5 +153,47 @@ describe('the workspace settings from the CLI', () => {
     await expect(cmdAccounts(['workspace-settings', 'set', '--hold-cents', '5'])).rejects.toThrow(/unexpected/);
     await expect(cmdAccounts(['workspace-settings', 'frob'])).rejects.toThrow(/get or set/);
     expect(api).not.toHaveBeenCalled();
+  });
+});
+
+describe('the screen and the watch links from the CLI', () => {
+  it('sends the five screen actions under the agent\'s Passport, with the text only from a flag or a file', async () => {
+    await cmdAccounts(['workspace', ACCOUNT, 'screenshot', '--workspace', 'wsp_12345678']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${base}/wsp_12345678/screen/screenshot`, { body: {}, ...PASSPORT });
+    await cmdAccounts(['workspace', ACCOUNT, 'click', '--workspace', 'wsp_12345678', '--x', '5', '--y', '6', '--button', 'right', '--double']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${base}/wsp_12345678/screen/click`, { body: { x: 5, y: 6, button: 'right', double: true }, ...PASSPORT });
+    await cmdAccounts(['workspace', ACCOUNT, 'type', '--workspace', 'wsp_12345678', '--text', 'hello']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${base}/wsp_12345678/screen/type`, { body: { text: 'hello' }, ...PASSPORT });
+    await cmdAccounts(['workspace', ACCOUNT, 'key', '--workspace', 'wsp_12345678', '--key', 'ctrl+c']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${base}/wsp_12345678/screen/key`, { body: { key: 'ctrl+c' }, ...PASSPORT });
+    await cmdAccounts(['workspace', ACCOUNT, 'scroll', '--workspace', 'wsp_12345678', '--direction', 'down', '--amount', '4']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${base}/wsp_12345678/screen/scroll`, { body: { direction: 'down', amount: 4 }, ...PASSPORT });
+  });
+
+  it('refuses a screen action that is missing what it needs before any request', async () => {
+    for (const [argv, message] of [
+      [['workspace', ACCOUNT, 'click', '--workspace', 'wsp_1', '--x', '5'], /--x and --y are required/],
+      [['workspace', ACCOUNT, 'click', '--workspace', 'wsp_1', '--x', '5', '--y', '6', '--button', 'middle'], /left or right/],
+      [['workspace', ACCOUNT, 'type', '--workspace', 'wsp_1'], /--text or --text-file is required/],
+      [['workspace', ACCOUNT, 'scroll', '--workspace', 'wsp_1', '--direction', 'left'], /up or down/],
+    ] as Array<[string[], RegExp]>) {
+      await expect(cmdAccounts(argv)).rejects.toThrow(message);
+    }
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('makes, lists and ends watch links: as the agent with --passport-stdin, as the owner without', async () => {
+    await cmdAccounts(['watch-link', ACCOUNT, 'create', '--workspace', 'wsp_12345678', '--mode', 'control', '--hours', '2', '--passport-stdin']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${base}/wsp_12345678/watch-links`, { body: { mode: 'control', expires_in_hours: 2 }, ...PASSPORT });
+    await cmdAccounts(['watch-link', ACCOUNT, 'create', '--workspace', 'wsp_12345678']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${base}/wsp_12345678/watch-links`, { body: {} });
+    await cmdAccounts(['watch-link', ACCOUNT, 'list', '--workspace', 'wsp_12345678', '--passport-stdin']);
+    expect(api).toHaveBeenLastCalledWith('GET', `${base}/wsp_12345678/watch-links`, PASSPORT);
+    await cmdAccounts(['watch-link', ACCOUNT, 'end', '--workspace', 'wsp_12345678', '--link', 'wwl_abcdefgh0001']);
+    expect(api).toHaveBeenLastCalledWith('DELETE', `${base}/wsp_12345678/watch-links/wwl_abcdefgh0001`, undefined);
+    await expect(cmdAccounts(['watch-link', ACCOUNT, 'create', '--workspace', 'wsp_1', '--mode', 'edit'])).rejects.toThrow(/watch or control/);
+    await expect(cmdAccounts(['watch-link', ACCOUNT, 'create', '--workspace', 'wsp_1', '--hours', '721'])).rejects.toThrow(/1 to 720/);
+    await expect(cmdAccounts(['watch-link', ACCOUNT, 'end', '--workspace', 'wsp_1'])).rejects.toThrow(/--link is required/);
+    await expect(cmdAccounts(['watch-link', ACCOUNT, 'nope', '--workspace', 'wsp_1'])).rejects.toThrow(/create, list or end/);
   });
 });

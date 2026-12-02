@@ -17,7 +17,14 @@ import { StackError } from '../errors.js';
 // program that cannot send a body itself asks for a one-time upload URL
 // (`createUploadLink`) and sends the bytes there (`uploadToLink`).
 
+/** What a one-time upload URL, a saved answer or a workspace save may carry: who in the account sees the file. */
 export type DriveVisibility = 'agent' | 'account';
+
+/**
+ * What an upload, an update or a copy may ask for. `member` is private to the person signed in: their own sign-in names them,
+ * never an argument, and a call made with no person's sign-in (an agent's Passport alone, an API key) is refused.
+ */
+export type DriveCallerVisibility = DriveVisibility | 'member';
 
 export interface DriveFile {
   id: string;
@@ -25,8 +32,11 @@ export interface DriveFile {
   content_type: string;
   size_bytes: number;
   sha256: string;
-  /** `owner`: only the owner sees it (an attachment of a message STACK withheld); the owner can change it to `agent` or `account`. */
-  visibility: DriveVisibility | 'owner';
+  /**
+   * `owner`: only the owner sees it (an attachment of a message STACK withheld); the owner can change it to `agent` or `account`.
+   * `member`: private to the person who made it (the account's other people read it only when that person shares their transcripts).
+   */
+  visibility: DriveVisibility | 'owner' | 'member';
   /** The agent that wrote it; null for a file the owner uploaded. */
   agent_id: string | null;
   created_at: string;
@@ -49,8 +59,8 @@ export interface UploadDriveFileInput {
   content_type?: string;
   content_text?: string;
   content_base64?: string;
-  /** An agent's file is private to it unless this is `account`; the owner's upload is always `account`. */
-  visibility?: DriveVisibility;
+  /** An agent's file is private to it unless this is `account`; the owner's upload is always `account`. `member` makes it private to the person signed in. */
+  visibility?: DriveCallerVisibility;
   /** 60 seconds to a year from now. Without it the file stays until deleted. */
   expires_in_seconds?: number;
 }
@@ -106,7 +116,8 @@ export interface DriveFileContent {
 }
 
 export interface UpdateDriveFileInput {
-  visibility?: DriveVisibility;
+  /** Changing a file to `member` ends its share links. */
+  visibility?: DriveCallerVisibility;
   /** Seconds from now; `null` removes the expiry. */
   expires_in_seconds?: number | null;
 }
@@ -114,8 +125,8 @@ export interface UpdateDriveFileInput {
 export interface CopyDriveFileInput {
   /** The copy's name; the original's when not given. */
   name?: string;
-  /** Who sees the copy: the caller alone (`agent`, the default for an agent) or every agent of the account. */
-  visibility?: DriveVisibility;
+  /** Who sees the copy: the caller alone (`agent`, the default for an agent), every agent of the account, or `member`: the person signed in alone. */
+  visibility?: DriveCallerVisibility;
   /** Seconds from now until the copy ends; it never ends when not given. */
   expires_in_seconds?: number;
 }
@@ -162,8 +173,8 @@ interface UploadDriveFileFacts {
   name: string;
   /** The label the file carries, any media type; `application/octet-stream` when left out. The drive does not read the file to check it. */
   content_type?: string;
-  /** An agent's file is private to it unless this is `account`; the owner's upload is always `account`. */
-  visibility?: DriveVisibility;
+  /** An agent's file is private to it unless this is `account`; the owner's upload is always `account`. `member` makes it private to the person signed in. */
+  visibility?: DriveCallerVisibility;
   /** 60 seconds to a year from now. Without it the file stays until deleted. */
   expires_in_seconds?: number;
 }
@@ -198,7 +209,9 @@ export interface DriveUploadOptions extends DriveCallOptions {
 }
 
 /** What `createUploadLink` asks for: the facts the one-time URL binds. */
-export interface CreateDriveUploadLinkInput extends UploadDriveFileFacts {
+export interface CreateDriveUploadLinkInput extends Omit<UploadDriveFileFacts, 'visibility'> {
+  /** `agent` or `account` only: a one-time upload URL carries no person's sign-in, so it cannot make a `member` file. */
+  visibility?: DriveVisibility;
   /** The most the upload may send, 1 byte to 1 GB (10 MB for a file declared as plain text, Markdown, CSV or JSON); checked against the drive's room when the URL is made. */
   size_bytes?: number;
 }

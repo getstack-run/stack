@@ -22,7 +22,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 330,
-            "pattern": "^(?:model|tool|service|skill|account|mcp_tool):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$"
+            "pattern": "^(?:model|tool|service|skill|account|mcp_tool|software):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$"
           },
           "provider": {
             "type": "string",
@@ -60,7 +60,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 330,
-            "pattern": "^(?:model|tool|service|skill|account|mcp_tool):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$"
+            "pattern": "^(?:model|tool|service|skill|account|mcp_tool|software):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$"
           },
           "state": {
             "type": "string",
@@ -91,7 +91,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 330,
-            "pattern": "^(?:model|tool|service|skill|account|mcp_tool):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$"
+            "pattern": "^(?:model|tool|service|skill|account|mcp_tool|software):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$"
           },
           "listed": {
             "type": "boolean"

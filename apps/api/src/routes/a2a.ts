@@ -84,7 +84,9 @@ const JsonRpcRequestSchema = z.object({
     .transform((value) => {
       const record = z.record(z.string(), z.unknown()).safeParse(value);
       return record.success ? record.data : undefined;
-    }),
+    })
+    // Absent params are absent: a transform that can answer undefined is not itself optional.
+    .optional(),
 });
 
 type JsonRpcRequest = z.infer<typeof JsonRpcRequestSchema>;

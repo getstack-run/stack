@@ -9,7 +9,7 @@ dist
 .gitignore
 infra/
 scripts/
-# Re-included: the fallback build inside Docker makes the production bundle with these.
+# Re-included: the bundle stages make each production bundle with these.
 docs/
 *.md
 !package.json

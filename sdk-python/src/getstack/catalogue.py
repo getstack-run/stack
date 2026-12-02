@@ -20,7 +20,7 @@ import httpx
 from .client import HttpClient
 from .types import CatalogueAccountView, CatalogueDocument, CatalogueRead, CatalogueSearchResult
 
-_KINDS = ("model", "tool", "service", "skill", "account", "mcp_tool")
+_KINDS = ("model", "tool", "service", "skill", "account", "mcp_tool", "software")
 _LIMIT_MIN = 1
 _LIMIT_MAX = 100
 
@@ -85,7 +85,7 @@ class CatalogueService:
     ) -> CatalogueSearchResult:
         """Entries whose id, name, description or provider contain every word of ``q`` (case-insensitive).
 
-        ``kind`` is model, tool, service, skill, account or mcp_tool (a tool of STACK's own MCP server);
+        ``kind`` is model, tool, service, skill, account, mcp_tool (a tool of STACK's own MCP server) or software (a program every workspace has installed);
         ``limit`` is 1 to 100 (25 when left out); ``offset`` pages on. The answer is
         ``{"version", "total", "entries"}``.
         """

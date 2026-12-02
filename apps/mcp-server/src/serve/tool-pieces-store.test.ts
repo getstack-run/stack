@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { LOADER_GROUP, type ToolGroupPolicy } from '@stack/mcp-server';
 import { createSessionToolSet } from './tool-sets.js';
 import { ToolPiecesStore, type PiecesReadResult } from './tool-pieces-store.js';
 
@@ -62,6 +63,31 @@ test('a notice that arrives during the very first read leaves the reading due', 
   const S = await opening;
   clock += 1_000;
   assert.equal(S.listIsStale(clock), true);
+});
+
+test('loading a tool group reads the pieces again first when the reading is over 30 seconds old, though the loader is listed', async () => {
+  let clock = 1_000;
+  const store = new ToolPiecesStore(() => clock);
+  store.setLive(true);
+  const s = session(async () => ({ audience: 'owner', operatorId: 'op_1', pieces: [] }));
+  // A session that loads groups, as the hosted standard profile does: the loader is then a listed tool.
+  const groups: ToolGroupPolicy = {
+    core: { owner: new Set(), agent: new Set(), both: new Set() } as ToolGroupPolicy['core'],
+    parseConnect: () => ({ ok: true, groups: [] }),
+    connectOrder: ['calls'],
+  };
+  const S = await createSessionToolSet(s.source, store, { ...s.opts, groups });
+  // Registered as the server registers it: a core tool of both audiences in the loader group, so the rules list it.
+  S.controller.attach('stack_load_tools', { enabled: false }, {
+    group: 'tool-groups', audience: 'both', pieces: [], deferred: false, loadGroup: LOADER_GROUP,
+  } as never);
+  assert.equal(S.controller.listedByRules('stack_load_tools'), true);
+  const load ={ method: 'tools/call', params: { name: 'stack_load_tools', arguments: { groups: ['calls'] } } };
+  clock += 10_000;
+  assert.equal(S.callNeedsReread(load, clock), false, 'a fresh reading is used as it is');
+  clock += 25_000;
+  // A phone piece that became ready after this reading must be seen by the loader, or it adds the pieceless tools only.
+  assert.equal(S.callNeedsReread(load, clock), true);
 });
 
 test('a read that is failing is not repeated by every list once a reading exists: it waits out the pause, which grows', async () => {

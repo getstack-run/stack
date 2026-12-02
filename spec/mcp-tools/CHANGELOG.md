@@ -2,6 +2,38 @@
 
 This specification follows semantic versioning applied to the tool catalog (see section 9 of the specification). `tools.json` is regenerated from the code with every change; this file records what a client or integrator needs to know.
 
+## 3.2.0 - 2026-11-29
+
+An addition: an account can hold several phone numbers. No tool is removed or renamed and every new input is optional.
+
+- Added: `stack_release_account_number` (`account_id` and exactly one of `number` and `piece_id`, the id of a number still being opened, which has no number yet), the owner's call that releases one phone number an account holds. Owner audience; an agent session does not list it.
+- Added: `from` (an E.164 number the account holds) on `stack_send_account_sms`, `stack_place_account_call`, `stack_submit_account_toll_free_verification`, `stack_get_account_toll_free_verification`, `stack_get_call_voice`, `stack_set_call_voice` and `stack_resume_account_piece`. It may be left out only while the account holds exactly one usable number; with several the call is refused (`PHONE_NUMBER_REQUIRED`, listing them), and a number the account does not hold is refused (`PHONE_NUMBER_NOT_HELD`).
+- Changed: the descriptions of `stack_list_accounts` and `stack_get_account` say the answer carries `phone_numbers`, every phone number the account holds.
+
+## 3.1.0 - 2026-11-27
+
+An addition to the directory profile. No tool is removed or renamed and no input changes.
+
+- Added: every tool of the directory profile that is not read-only ends its directory description with one sentence that says how approval works for it (whether anything asks a person, whose card or balance is charged, who sets the payee and amount). The standard profile's text is unchanged. The speech tools (`stack_call_say`, `stack_call_set_voice`, `stack_meeting_say`, `stack_set_call_voice`, `stack_set_meeting_voice`) say that text is spoken only inside a live call or meeting and that no tool returns audio.
+- Added: `directory_clients` on each directory tool in `tools.json`, `claude` and `chatgpt` where it is listed, from which the tool names a listing portal takes are read.
+- Changed: a directory session whose client is ChatGPT, or cannot be identified, is no longer listed three more tools: `stack_post_rentahuman_job`, `stack_pay_rentahuman_worker` and `stack_service_call_tool`, which pay or can fund a job. Opening an account (`stack_open_account`, `stack_add_account_piece`) stays listed to ChatGPT. Claude is listed every tool.
+- Changed: the description of `job_id` on the RentAHuman job tools and of `stack_quote_rentahuman_job`, `stack_review_rentahuman_submission` and `stack_get_rentahuman` no longer names a tool that a ChatGPT session is not listed.
+- Added: `site` and `purpose` on `stack_start_browser_session`, and `governance_approval_id` on it, `stack_browser_navigate`, `stack_browser_act`, `stack_browser_upload`, `stack_place_account_call` and `stack_answer_account_call`, all optional. In a connector chat a person approves each browser task (its site and purpose) and each call placed or answered, unless that person turned on Trust my agents themselves; a navigation, action or upload on a site not approved for the task asks again for that exact origin, and a password, one-time code or key pressed into such a field is refused with a control link for the person to type it.
+- Changed: a held action's refusal (`CONTROL_DENIED`, `review_required`) carries `approval_id` and `approval_url` beside the ref, and the RentAHuman job post and worker payment are held for a person on the approval page in a connector chat. The description of `stack_get_trust` and `stack_set_trust` names calls and browser tasks.
+- Changed: the description of `stack_start_browser_session` says a session's time limit counts from when the browser is ready, not from the call, and the description of `stack_workspace_save_file` says the drive takes a file of any size within its per-file limit.
+- Changed: the description of `stack_send_account_sms` says a text goes to a US number (texting is US only for now), where it named any country Twilio can reach. No input changes.
+- Changed: the directory sentence of `stack_place_account_call`, `stack_answer_account_call`, `stack_start_browser_session` and the browser tools that ask per site says a person can approve in the chat, on the approval page, or in a chat app they linked to STACK (Telegram, Slack or text), and that approved there within about 25 seconds the call or task carries on by itself. No input changes.
+- Fixed: this file and section 4 named `stack_join_rentahuman`, `stack_join_rentahuman_complete`, `stack_fund_rentahuman` and `stack_fund_rentahuman_complete` as directory money tools; they were removed in 3.0.0.
+
+## 3.0.0 - 2026-11-25
+
+A breaking change: four tools are removed.
+
+- Removed: `stack_join_rentahuman`, `stack_join_rentahuman_complete`, `stack_fund_rentahuman` and `stack_fund_rentahuman_complete`. RentAHuman no longer offers the USDC sign-up and top-up they called, and both answered 410.
+- Added: fourteen tools for jobs an agent posts and pays through STACK's own RentAHuman account, charged to the account's STACK balance: `stack_quote_rentahuman_job`, `stack_post_rentahuman_job`, `stack_list_rentahuman_jobs`, `stack_get_rentahuman_job`, `stack_list_rentahuman_applications`, `stack_decide_rentahuman_application`, `stack_list_rentahuman_conversations`, `stack_read_rentahuman_conversation`, `stack_message_rentahuman_worker`, `stack_list_rentahuman_submissions`, `stack_review_rentahuman_submission`, `stack_pay_rentahuman_worker`, `stack_cancel_rentahuman_job` and `stack_return_rentahuman_unused_funds`. Posting takes a required `idempotency_key`; cancelling and returning unused money are a preview, then a confirmation.
+- Changed: the five tools that send and read letters and postcards (`stack_send_letter`, `stack_send_postcard`, `stack_check_mailing_address`, `stack_list_letters`, `stack_get_letter`) are listed for every open account, with or without a street address. A postcard to a US address goes with no sender when neither a return address nor a street address is given.
+- Changed: a refused `stack_run_account_tool` says that the endpoint's input goes in `queryParams`, `body` and `pathParams`.
+
 ## 2.6.0 - 2026-11-23
 
 An addition. No tool is removed or renamed and no input changes.

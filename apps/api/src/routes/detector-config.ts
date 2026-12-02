@@ -125,7 +125,7 @@ export function registerDetectorConfigRoutes(app: FastifyInstance, services: Ser
       const parsed = UpsertInput.safeParse(request.body);
       if (!parsed.success) {
         throw new StackError(
-          parsed.error.errors.map((e) => `${e.path.join('.')}: ${e.message}`).join('; '),
+          parsed.error.issues.map((e) => `${e.path.join('.')}: ${e.message}`).join('; '),
           'INVALID_REQUEST',
           400,
         );

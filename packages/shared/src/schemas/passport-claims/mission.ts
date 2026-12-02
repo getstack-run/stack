@@ -160,7 +160,7 @@ export const MissionClaim = z.object({
    * service in the mission carries different risk than others
    * (e.g. mission can do 50 Slack messages but only 1 Stripe charge).
    */
-  max_actions_per_service: z.record(z.string(), z.number().int().positive()).default({}),
+  max_actions_per_service: z.record(z.string(), z.number().int().positive()).prefault({}),
 
   /**
    * Per-cap behavior override. Key is the cap field name; value is the
@@ -173,7 +173,7 @@ export const MissionClaim = z.object({
    * `cap_behavior: { max_actions: 'auto_revoke' }` to escalate any
    * overrun to revocation.
    */
-  cap_behavior: z.record(
+  cap_behavior: z.partialRecord(
     z.enum([
       'coverage_cap_cents',
       'max_dropoff_bytes',
@@ -183,7 +183,7 @@ export const MissionClaim = z.object({
       'max_actions_per_service',
     ]),
     z.enum(['auto_revoke', 'deny_and_flag']),
-  ).default({}),
+  ).prefault({}),
 
   /** unix ms — mission started (claim issued). */
   started_at: z.number().int(),

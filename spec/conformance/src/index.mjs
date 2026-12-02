@@ -45,3 +45,4 @@ export { runPassportOnlineSuite, revocationEventProblem } from './passport-onlin
 export { runFleetEnrollmentSuite, rotationMessage } from './fleet-enrollment.mjs';
 export { runSiemExporterSuite, runSiemCollectorSuite, formatSyslogMessage, parseSyslogMessage, readOctetFrames, octetFrames, ndjson, recordProblem, makeRecords as makeSiemRecords, SIEM } from './siem-export.mjs';
 export { runSsoLoginSuite } from './sso-login.mjs';
+export { runWorkUnitsSuite, loadWorkUnitVectors } from './work-units.mjs';

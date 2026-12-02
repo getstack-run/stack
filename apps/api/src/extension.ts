@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http';
 import type { FastifyInstance } from 'fastify';
 import type { HealthAnswer } from './lib/health-probe.js';
 import type { RequestAnswer } from './lib/request-answer.js';
@@ -23,6 +24,7 @@ import {
   type ControlPolicyRepository,
   type DetectorService,
   type EntitlementResolver,
+  type GovernanceApprovalDeps,
   type HeldPaymentChat,
   type IdentityProviderRegistry,
   type IntentDeviationGrader,
@@ -161,6 +163,8 @@ export interface MoneyParts {
   missionActions: MissionActionCounter | null;
   /** Offers a held payment to the owner's chat, once the chat is built (the hook answers late). */
   heldPaymentChat: HeldPaymentChat | null;
+  /** Offers a new phone call or browser task approval to the owner's chat, once the chat is built (the hook answers late). Null: an install. */
+  governanceChatOffer: NonNullable<GovernanceApprovalDeps['chatOffer']> | null;
   /** Signs the requests an account's agent makes through the proxy; absent on an install. */
   egressSigner: ProxySigner | null;
 }
@@ -252,6 +256,14 @@ export interface ApiExtension<H extends object = object> {
    * limit's key. Absent or empty: an install without such a server, where every call is keyed by its source address as before.
    */
   readonly forwardedClientSecrets?: readonly string[];
+  /**
+   * The address of the end client a request came from, as the deployment's own infrastructure states it (the address its
+   * proxy sets at its edge and overwrites any the client sent), or null when the request has none or it is not an IP address.
+   * The server applies it before anything reads the request: `request.ip` is that address, or the socket's when there is none,
+   * and whatever `X-Forwarded-For` the caller wrote is discarded. Absent: the engine trusts `X-Forwarded-For` as the proxy in
+   * front of it sends it, so that proxy must overwrite the header, never append to it.
+   */
+  readonly clientAddress?: (request: IncomingMessage) => string | null;
   /** Holds the system operator's own OAuth apps to a list of scopes per service. Absent: no app is narrowed (an install has no such app). */
   readonly systemAppScopes?: SystemAppScopes;
   /** Ends a grant of one of the system operator's own OAuth apps at the provider, given the app's provider and the refresh token. Absent: nothing is ended there. */

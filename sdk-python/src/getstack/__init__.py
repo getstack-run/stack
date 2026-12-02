@@ -57,6 +57,7 @@ from ._async.fleets import AsyncFleetsService
 from ._async.memory import AsyncMemoryService
 from ._async.payments import AsyncPaymentsService
 from ._async.website import AsyncWebsiteService
+from ._async.work import AsyncWorkService
 from ._authority_request import create_authority_request_id
 from ._control_ref import scoped_stack
 from .accounts import AccountsService
@@ -89,9 +90,10 @@ from .errors import (
     AccountCallFailedError,
     AccountPieceNotReadyError,
     AgentBudgetExceededError,
-    BrowserSessionLengthRefusedError,
-    BrowserTimeUsedUpError,
     BudgetNeedsControlsError,
+    CallHeldByProviderError,
+    CallVoiceFixedError,
+    CallWayNotAvailableError,
     CatalogueUnavailableError,
     ControlDeniedError,
     ControlLimitExceededError,
@@ -104,8 +106,11 @@ from .errors import (
     MissionEndedError,
     ModelCostCapError,
     NotFoundError,
+    NumberBusyError,
     PassportBlockedError,
     PaymentConnectionRequiredError,
+    PhoneNumberNotHeldError,
+    PhoneNumberRequiredError,
     PlatformSubscriptionRequiredError,
     PostalAddressNotActiveError,
     PostRefusedError,
@@ -244,6 +249,7 @@ from .wallet_key import (
 )
 from .webhook import ReplayGuard, WebhookSignatureError, verify_webhook
 from .website import WebsiteService, site_files
+from .work import WorkService
 from .x402 import X402PaymentError, X402Result, X402Wallet, pay_x402, pay_x402_async, read_x402_ask
 
 if TYPE_CHECKING:
@@ -314,13 +320,15 @@ __all__ = [
     "AsyncPaymentsService",
     "AsyncStack",
     "AsyncWebsiteService",
+    "AsyncWorkService",
     "AuthorityReference",
     "AuthorityService",
     "BrainService",
-    "BrowserSessionLengthRefusedError",
-    "BrowserTimeUsedUpError",
     "BudgetNeedsControlsError",
     "CalendarService",
+    "CallHeldByProviderError",
+    "CallVoiceFixedError",
+    "CallWayNotAvailableError",
     "CatalogueAccountPiece",
     "CatalogueAccountView",
     "CatalogueActionBand",
@@ -383,12 +391,15 @@ __all__ = [
     "NetworkVerificationError",
     "NotFoundError",
     "NotificationChannel",
+    "NumberBusyError",
     "Passport",
     "PassportBlockedError",
     "PassportReport",
     "PassportStackClaims",
     "PaymentConnectionRequiredError",
     "PaymentsService",
+    "PhoneNumberNotHeldError",
+    "PhoneNumberRequiredError",
     "PiiConfigService",
     "PlatformSubscriptionRequiredError",
     "PostRefusedError",
@@ -442,6 +453,7 @@ __all__ = [
     "WebsitePublishRejectedError",
     "WebsiteService",
     "WebsiteSuspendedError",
+    "WorkService",
     "X402PaymentError",
     "X402Result",
     "X402Wallet",
@@ -562,6 +574,7 @@ class Stack:
         self.drive = DriveService(self._client)
         self.memory = MemoryService(self._client)
         self.brain = BrainService(self._client)
+        self.work = WorkService(self._client)
         self.website = WebsiteService(self._client)
         self.payments = PaymentsService(self._client)
         self.post = PostService(self._client)
@@ -803,6 +816,7 @@ class AsyncStack:
         self.drive = AsyncDriveService(self._client)
         self.memory = AsyncMemoryService(self._client)
         self.brain = AsyncBrainService(self._client)
+        self.work = AsyncWorkService(self._client)
         self.website = AsyncWebsiteService(self._client)
         self.payments = AsyncPaymentsService(self._client)
         self.post = AsyncPostService(self._client)

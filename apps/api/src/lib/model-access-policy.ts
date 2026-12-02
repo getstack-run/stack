@@ -49,6 +49,12 @@ export interface ModelAccessPolicy {
    * account for every agent account, so a job is read only by the account that made it.
    */
   ownsJob(operatorId: string, accountId: string, jobId: string): Promise<boolean>;
+  /**
+   * OpenRouter refused a call that ran on the deployment's own key with a 402, or a 403 that names a limit (`limitSource` is
+   * `error.metadata.limit_source`, or null when the body names none). Called for the deployment's own key only, never a customer's.
+   * A deployment with someone to tell implements it; it must not throw and the caller's answer does not change.
+   */
+  onUpstreamFundsRefusal?(refusal: { status: number; limitSource: string | null }): void;
 }
 
 /** Every call runs on the customer's own connection; there is no key of the deployment's to lend. */

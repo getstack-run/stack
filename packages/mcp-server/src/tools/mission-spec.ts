@@ -96,7 +96,7 @@ export const missionSpecShape = {
       'Outbound drop-off envelope byte cap.',
     ),
   cap_behavior: z
-    .record(z.enum(MISSION_CAP_NAMES), z.enum(MISSION_CAP_BEHAVIORS))
+    .partialRecord(z.enum(MISSION_CAP_NAMES), z.enum(MISSION_CAP_BEHAVIORS))
     .optional()
     .describe(
       'Per cap: pause (default: actions refused with MISSION_PAUSED until the owner decides), refuse_action or end_mission.',
@@ -116,14 +116,14 @@ export const missionSpecShape = {
     'Owner-only: cents of print-on-demand orders approved without asking.',
   ),
   baseline_profile: z
-    .record(z.unknown())
+    .record(z.string(), z.unknown())
     .nullable()
     .optional()
     .describe(
       'Behavioral fingerprint recorded at issue time. Stored as provided, or null.',
     ),
   expected_output_shape: z
-    .record(z.unknown())
+    .record(z.string(), z.unknown())
     .nullable()
     .optional()
     .describe(

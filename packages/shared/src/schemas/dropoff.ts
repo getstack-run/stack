@@ -3,7 +3,7 @@ import { DROPOFF_TTL_INT_MAX } from '../constants/index.js';
 import { InvalidRequestError } from '../errors/index.js';
 import { assertBoundedJsonValue, assertSafeJsonSchema } from '../utils/json-schema-policy.js';
 
-const SafeJsonSchema = z.record(z.unknown()).superRefine((schema, ctx) => {
+const SafeJsonSchema = z.record(z.string(), z.unknown()).superRefine((schema, ctx) => {
   try {
     assertSafeJsonSchema(schema);
   } catch (error) {
@@ -14,7 +14,7 @@ const SafeJsonSchema = z.record(z.unknown()).superRefine((schema, ctx) => {
   }
 });
 
-const BoundedPayload = z.record(z.unknown()).superRefine((payload, ctx) => {
+const BoundedPayload = z.record(z.string(), z.unknown()).superRefine((payload, ctx) => {
   try {
     assertBoundedJsonValue(payload);
   } catch (error) {
@@ -96,7 +96,7 @@ export const Dropoff = z.object({
   to_agent_ids: z.array(z.string()),
   /** The agent that collected it; null until then. */
   collected_by_agent_id: z.string().nullable(),
-  schema: z.record(z.unknown()),
+  schema: z.record(z.string(), z.unknown()),
   status: DropoffStatus,
   on_expire: OnExpireAction,
   // Payload fingerprints and encrypted envelopes are deliberately absent:

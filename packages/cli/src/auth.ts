@@ -17,7 +17,8 @@ import { stdout, stderr, env, platform } from 'node:process';
 import { exit } from './exit.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { mkdir, writeFile, readFile, chmod, unlink, stat } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, chmod, unlink } from 'node:fs/promises';
+import { withCredentialsLock } from '@getstackrun/sdk/credentials-file';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -126,59 +127,10 @@ interface Credentials {
 
 const CREDS_DIR = join(homedir(), '.stack');
 const CREDS_PATH = join(CREDS_DIR, 'credentials.json');
-const LOCK_PATH = join(CREDS_DIR, 'credentials.lock');
 
-// Single-flight lock around refresh-token rotation. Two concurrent
-// `npx @getstackrun/cli ...` invocations would otherwise both POST the
-// same refresh_token A; the server rotates A→B for the first caller,
-// then sees A again from the second caller, detects family reuse, and
-// revokes the whole family. This happened twice in practice.
-//
-// Mechanism: atomic exclusive-create writeFile(..., flag: 'wx'). Whoever
-// wins the create holds the lock; losers wait + retry. After acquiring
-// the lock the caller MUST re-read creds from disk, because the
-// previous holder may have just rotated A→B (the disk now holds B —
-// posting A would still fire reuse detection on the server). Stale
-// locks (process crashed without releasing) self-clear after 30s by
-// mtime check.
-const LOCK_ACQUIRE_TIMEOUT_MS = 5_000;
-const LOCK_RETRY_INTERVAL_MS = 50;
-const LOCK_STALE_MS = 30_000;
-
-async function acquireRefreshLock(): Promise<() => Promise<void>> {
-  await mkdir(CREDS_DIR, { recursive: true });
-  const deadline = Date.now() + LOCK_ACQUIRE_TIMEOUT_MS;
-
-  while (Date.now() < deadline) {
-    try {
-      // 'wx' = O_CREAT | O_EXCL — fails with EEXIST if the file exists.
-      // Atomic on every platform Node supports. Write our PID so a
-      // future cross-process diagnostic can identify the holder.
-      await writeFile(LOCK_PATH, String(process.pid), { flag: 'wx' });
-      return async () => {
-        try { await unlink(LOCK_PATH); } catch { /* already gone */ }
-      };
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
-        // Permission error / disk full / etc. Degrade to lock-free —
-        // equivalent to pre-fix behavior, not worse.
-        return async () => {};
-      }
-      // Stale-lock detection: the holder may have crashed without
-      // releasing. mtime older than LOCK_STALE_MS → safe to clear.
-      try {
-        const st = await stat(LOCK_PATH);
-        if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
-          try { await unlink(LOCK_PATH); } catch { /* race with another waiter; retry */ }
-          continue;
-        }
-      } catch { /* lock vanished between EEXIST and stat — loop and retry create */ }
-      await new Promise((r) => setTimeout(r, LOCK_RETRY_INTERVAL_MS));
-    }
-  }
-  // Timed out. Proceed lock-free — same race window as today, no worse.
-  return async () => {};
-}
+// A renewal rotates the refresh token, so two processes must never spend the same one. The lock that prevents it (spec/credentials-files,
+// section 5) is the SDK's `withCredentialsLock`, the one implementation every client of this machine uses: an exclusive create of
+// ~/.stack/credentials.lock (mode 0600), a stale lock taken over after 30 s, and no renewal at all when it cannot be taken.
 
 async function readCreds(): Promise<Credentials | null> {
   try {
@@ -421,7 +373,7 @@ export async function cmdLogout(): Promise<void> {
  * users who haven't migrated. Returns null when no auth source exists.
  *
  * Refresh rotation is single-flight per machine via a file lock at
- * ~/.stack/credentials.lock. See acquireRefreshLock above for the
+ * ~/.stack/credentials.lock (the SDK's `withCredentialsLock`); see the note above for the
  * race this prevents.
  */
 export async function getAccessToken(): Promise<string | null> {
@@ -443,8 +395,9 @@ async function getOperatorAccessToken(): Promise<string | null> {
   const probe = await readCreds();
   if (!probe) return null;
 
-  const releaseLock = await acquireRefreshLock();
-  try {
+  // Without the lock nothing is renewed: `withCredentialsLock` throws a CredentialsLockError ("Another STACK command is renewing the
+  // sign-in. Run the command again."), which ends the command with a non-zero exit and leaves the credentials file as it is.
+  return withCredentialsLock(async () => {
     // CRITICAL: re-read AFTER acquiring the lock. A peer process may
     // have rotated A→B while we waited; the disk now holds B and
     // posting the stale A would fire the server's family-reuse detector
@@ -488,9 +441,7 @@ async function getOperatorAccessToken(): Promise<string | null> {
       refresh_expires_at: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
     });
     return data.access_token;
-  } finally {
-    await releaseLock();
-  }
+  }, { dir: CREDS_DIR, refreshTokenSeen: probe.refresh_token });
 }
 
 // Suppress unused-import warnings for crypto helpers we may need in

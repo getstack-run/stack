@@ -5,6 +5,7 @@ import {
   GovernanceApprovalRepository,
   type AuditService,
   type GovernanceActionPreviews,
+  type GovernanceApprovalDeps,
   type NotificationService,
   type EmailSender,
 } from '@stack/vault';
@@ -30,8 +31,10 @@ export function createAccountSecurityServices(deps: {
   accountEmail: EmailSender | null;
   /** The governance actions the deployment adds to the engine's. */
   actions: GovernanceActionPreviews;
+  /** Offers a new phone call or browser task approval to the owner's chat apps. Null: none (an install). */
+  chatOffer: NonNullable<GovernanceApprovalDeps['chatOffer']> | null;
 }): AccountSecurityServices {
-  const { db, redis, audit, notification, accountEmail, actions } = deps;
+  const { db, redis, audit, notification, accountEmail, actions, chatOffer } = deps;
   const emailChange = new EmailChangeService({
     db,
     email: accountEmail,
@@ -46,6 +49,7 @@ export function createAccountSecurityServices(deps: {
     notification,
     dashboardUrl: env.DASHBOARD_URL,
     actions,
+    ...(chatOffer ? { chatOffer } : {}),
   });
   return { emailChange, governanceApprovals };
 }

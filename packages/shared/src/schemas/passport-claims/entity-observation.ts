@@ -130,7 +130,7 @@ export const EntityObservationClaim = z.object({
    * confidence scores, regex patterns matched, source field).
    * Schema does NOT validate; producers stamp what makes sense.
    */
-  metadata: z.record(z.string(), z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).prefault({}),
 
   /** unix ms — when STACK recorded this observation. */
   observed_at: z.number().int(),

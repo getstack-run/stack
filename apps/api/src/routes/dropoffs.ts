@@ -15,7 +15,7 @@ import { computeDepositProvenance, recordCollectedProvenance } from '../lib/prov
 
 const DepositBody = z.object({
   agent_id: z.string().min(1),
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
   /** Optional stored Passport for account/OAuth/agent-JWT callers. Inbound
    * Passport auth uses the server-verified request context instead. */
   passport_jti: z.string().min(1).optional(),

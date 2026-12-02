@@ -1,0 +1,312 @@
+{
+  "description": "Test vectors for the work piece (the work design). repository_key: the locator is an already host-resolved git remote; canonical is host/path (credentials dropped, a port kept only when it is not the scheme default, trailing .git and slashes removed, lowercased) and key is \"sha256:\" plus the hex SHA-256 of its UTF-8 bytes. folder_key: key is \"folder:\" plus the trimmed, lowercased name. check_hash: hex SHA-256 of the UTF-8 command with trailing space, tab, newline, carriage return, vertical tab and form feed removed. unit_set_hash: canonical is JSON with no whitespace, keys title, outcome, units; units sorted by key in UTF-16 code unit order, each with keys key, task, paths (given order), waits_for (sorted), check (string or null), proves_goal; sha256 is hex SHA-256 of the canonical string UTF-8 bytes. Strings are written as JSON writes them (no escaping of non-ASCII).",
+  "repository_key": [
+    {
+      "locator": "https://github.com/Owner/Repo.git",
+      "canonical": "github.com/owner/repo",
+      "key": "sha256:620c3a937ce854b7477cb2104a95692bbb64e64a90184e0d37d48ddfc20ec6f8",
+      "label": "owner/repo"
+    },
+    {
+      "locator": "git@github.com:owner/repo.git",
+      "canonical": "github.com/owner/repo",
+      "key": "sha256:620c3a937ce854b7477cb2104a95692bbb64e64a90184e0d37d48ddfc20ec6f8",
+      "label": "owner/repo"
+    },
+    {
+      "locator": "ssh://git@github.com/owner/repo",
+      "canonical": "github.com/owner/repo",
+      "key": "sha256:620c3a937ce854b7477cb2104a95692bbb64e64a90184e0d37d48ddfc20ec6f8",
+      "label": "owner/repo"
+    },
+    {
+      "locator": "https://user:s3cret@GitHub.com/OWNER/REPO/",
+      "canonical": "github.com/owner/repo",
+      "key": "sha256:620c3a937ce854b7477cb2104a95692bbb64e64a90184e0d37d48ddfc20ec6f8",
+      "label": "owner/repo"
+    },
+    {
+      "locator": "HTTPS://GITHUB.COM:443/Owner/Repo.git",
+      "canonical": "github.com/owner/repo",
+      "key": "sha256:620c3a937ce854b7477cb2104a95692bbb64e64a90184e0d37d48ddfc20ec6f8",
+      "label": "owner/repo"
+    },
+    {
+      "locator": "ssh://git@git.example.com:2222/team/app.git",
+      "canonical": "git.example.com:2222/team/app",
+      "key": "sha256:5e182acb7b1a110079dfedc89350f493f53e87ea40831b54c4129932adbbda74",
+      "label": "team/app"
+    },
+    {
+      "locator": "git@gitlab.com:group/sub/proj.git",
+      "canonical": "gitlab.com/group/sub/proj",
+      "key": "sha256:65c462e45b4e94261dab0fcde102d48d4a0e70b99c75e88ed8ea087d8ed1b196",
+      "label": "group/sub/proj"
+    },
+    {
+      "locator": "https://dev.azure.com/org/project/_git/Repo",
+      "canonical": "dev.azure.com/org/project/_git/repo",
+      "key": "sha256:402ced169edbd417cccc7888dc0bb6443769c9f060b1d73d665b20558a3b69da",
+      "label": "org/project/_git/repo"
+    },
+    {
+      "locator": "ssh://git@github.com:22/owner/repo.git",
+      "canonical": "github.com/owner/repo",
+      "key": "sha256:620c3a937ce854b7477cb2104a95692bbb64e64a90184e0d37d48ddfc20ec6f8",
+      "label": "owner/repo"
+    },
+    {
+      "locator": "https://github.com/owner/repo.git//",
+      "canonical": "github.com/owner/repo",
+      "key": "sha256:620c3a937ce854b7477cb2104a95692bbb64e64a90184e0d37d48ddfc20ec6f8",
+      "label": "owner/repo"
+    }
+  ],
+  "folder_key": [
+    {
+      "name": "My-App",
+      "key": "folder:my-app",
+      "label": "My-App"
+    },
+    {
+      "name": "  Scratch Pad  ",
+      "key": "folder:scratch pad",
+      "label": "Scratch Pad"
+    },
+    {
+      "name": "ÅNGSTRÖM",
+      "key": "folder:ångström",
+      "label": "ÅNGSTRÖM"
+    }
+  ],
+  "check_hash": [
+    {
+      "command": "pnpm test",
+      "sha256": "ae7aca4de98e885127fe392c0b60056f3472ed0f0be972870a06df422b3f140a"
+    },
+    {
+      "command": "pnpm test\n",
+      "sha256": "ae7aca4de98e885127fe392c0b60056f3472ed0f0be972870a06df422b3f140a"
+    },
+    {
+      "command": "pnpm test  \t\r\n",
+      "sha256": "ae7aca4de98e885127fe392c0b60056f3472ed0f0be972870a06df422b3f140a"
+    },
+    {
+      "command": "make verify --strict",
+      "sha256": "a3f2c8b927c5555760f264ec6f7be1562a1abd6045e90514eac94900beedf43c"
+    },
+    {
+      "command": "  pnpm test",
+      "sha256": "6044843cd08a84871f4aca6d48983946a03cc3a676abfa324f51d3795a44d5d9"
+    },
+    {
+      "command": "echo \"ö é 日本\"\n",
+      "sha256": "6c091bcd38c02957868e29f35ea80f7d33cccc2eeca7816296b6a54a3c947ab3"
+    },
+    {
+      "command": "make check && make lint\n\n",
+      "sha256": "9ae42bd52e77392f49bb820c436f5ee17a8c947fd44c82a73b08ec48acd5af82"
+    }
+  ],
+  "unit_set_hash": [
+    {
+      "name": "a set in its written order",
+      "set": {
+        "title": "Add the thing",
+        "outcome": "The thing works end to end.",
+        "units": [
+          {
+            "key": "schema",
+            "task": "Write the schema.",
+            "paths": [
+              "packages/shared/src/**"
+            ],
+            "waits_for": [],
+            "check": "pnpm test",
+            "proves_goal": false
+          },
+          {
+            "key": "api",
+            "task": "Write the routes.",
+            "paths": [
+              "lib/thing.ts",
+              "lib/thing.test.ts"
+            ],
+            "waits_for": [
+              "schema"
+            ],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "docs",
+            "task": "Document it.",
+            "paths": [],
+            "waits_for": [
+              "api",
+              "schema"
+            ],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "canonical": "{\"title\":\"Add the thing\",\"outcome\":\"The thing works end to end.\",\"units\":[{\"key\":\"api\",\"task\":\"Write the routes.\",\"paths\":[\"lib/thing.ts\",\"lib/thing.test.ts\"],\"waits_for\":[\"schema\"],\"check\":null,\"proves_goal\":false},{\"key\":\"docs\",\"task\":\"Document it.\",\"paths\":[],\"waits_for\":[\"api\",\"schema\"],\"check\":null,\"proves_goal\":true},{\"key\":\"schema\",\"task\":\"Write the schema.\",\"paths\":[\"packages/shared/src/**\"],\"waits_for\":[],\"check\":\"pnpm test\",\"proves_goal\":false}]}",
+      "sha256": "5ee00ec30fca9fdcdee1815c0e99cfc2ea0877faee02e68ada6376c264a1c4ad"
+    },
+    {
+      "name": "the same set with units and waits_for in another order (same hash)",
+      "set": {
+        "title": "Add the thing",
+        "outcome": "The thing works end to end.",
+        "units": [
+          {
+            "key": "docs",
+            "task": "Document it.",
+            "paths": [],
+            "waits_for": [
+              "schema",
+              "api"
+            ],
+            "check": null,
+            "proves_goal": true
+          },
+          {
+            "key": "schema",
+            "task": "Write the schema.",
+            "paths": [
+              "packages/shared/src/**"
+            ],
+            "waits_for": [],
+            "check": "pnpm test",
+            "proves_goal": false
+          },
+          {
+            "key": "api",
+            "task": "Write the routes.",
+            "paths": [
+              "lib/thing.ts",
+              "lib/thing.test.ts"
+            ],
+            "waits_for": [
+              "schema"
+            ],
+            "check": null,
+            "proves_goal": false
+          }
+        ]
+      },
+      "canonical": "{\"title\":\"Add the thing\",\"outcome\":\"The thing works end to end.\",\"units\":[{\"key\":\"api\",\"task\":\"Write the routes.\",\"paths\":[\"lib/thing.ts\",\"lib/thing.test.ts\"],\"waits_for\":[\"schema\"],\"check\":null,\"proves_goal\":false},{\"key\":\"docs\",\"task\":\"Document it.\",\"paths\":[],\"waits_for\":[\"api\",\"schema\"],\"check\":null,\"proves_goal\":true},{\"key\":\"schema\",\"task\":\"Write the schema.\",\"paths\":[\"packages/shared/src/**\"],\"waits_for\":[],\"check\":\"pnpm test\",\"proves_goal\":false}]}",
+      "sha256": "5ee00ec30fca9fdcdee1815c0e99cfc2ea0877faee02e68ada6376c264a1c4ad"
+    },
+    {
+      "name": "one unit",
+      "set": {
+        "title": "One",
+        "outcome": "Done.",
+        "units": [
+          {
+            "key": "only",
+            "task": "Do it.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "canonical": "{\"title\":\"One\",\"outcome\":\"Done.\",\"units\":[{\"key\":\"only\",\"task\":\"Do it.\",\"paths\":[],\"waits_for\":[],\"check\":null,\"proves_goal\":true}]}",
+      "sha256": "c8aa747da1c651cb88d43236309e5d43321bddce8e341c717598851f2f403f3f"
+    },
+    {
+      "name": "no units",
+      "set": {
+        "title": "Nothing yet",
+        "outcome": "Not planned.",
+        "units": []
+      },
+      "canonical": "{\"title\":\"Nothing yet\",\"outcome\":\"Not planned.\",\"units\":[]}",
+      "sha256": "05dba40b384486eff31e321e87060f349cef133b161f32dc8886961b9e86fac0"
+    },
+    {
+      "name": "non-ASCII text, quotes, a backslash, a newline and a tab",
+      "set": {
+        "title": "Översätt \"citat\" och \\ snedstreck",
+        "outcome": "Ñoño 日本   ok",
+        "units": [
+          {
+            "key": "b.2",
+            "task": "Line one\nline two\ttab",
+            "paths": [
+              "a b/c*.ts"
+            ],
+            "waits_for": [
+              "a-1"
+            ],
+            "check": "echo \"hi\"",
+            "proves_goal": true
+          },
+          {
+            "key": "a-1",
+            "task": "Önsketext",
+            "paths": [
+              "z/y"
+            ],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          }
+        ]
+      },
+      "canonical": "{\"title\":\"Översätt \\\"citat\\\" och \\\\ snedstreck\",\"outcome\":\"Ñoño 日本   ok\",\"units\":[{\"key\":\"a-1\",\"task\":\"Önsketext\",\"paths\":[\"z/y\"],\"waits_for\":[],\"check\":null,\"proves_goal\":false},{\"key\":\"b.2\",\"task\":\"Line one\\nline two\\ttab\",\"paths\":[\"a b/c*.ts\"],\"waits_for\":[\"a-1\"],\"check\":\"echo \\\"hi\\\"\",\"proves_goal\":true}]}",
+      "sha256": "7e94fe47b13c878f5e6cb8276ad396c7a4f5d48b9e748ff78c6f2682a5f800cf"
+    },
+    {
+      "name": "keys sort by UTF-16 code unit, upper case before lower case",
+      "set": {
+        "title": "Order",
+        "outcome": "Keys sort by code unit.",
+        "units": [
+          {
+            "key": "b",
+            "task": "b",
+            "paths": [],
+            "waits_for": [
+              "B",
+              "a"
+            ],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "B",
+            "task": "B",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "a",
+            "task": "a",
+            "paths": [],
+            "waits_for": [],
+            "check": "x",
+            "proves_goal": true
+          },
+          {
+            "key": "_",
+            "task": "_",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          }
+        ]
+      },
+      "canonical": "{\"title\":\"Order\",\"outcome\":\"Keys sort by code unit.\",\"units\":[{\"key\":\"B\",\"task\":\"B\",\"paths\":[],\"waits_for\":[],\"check\":null,\"proves_goal\":false},{\"key\":\"_\",\"task\":\"_\",\"paths\":[],\"waits_for\":[],\"check\":null,\"proves_goal\":false},{\"key\":\"a\",\"task\":\"a\",\"paths\":[],\"waits_for\":[],\"check\":\"x\",\"proves_goal\":true},{\"key\":\"b\",\"task\":\"b\",\"paths\":[],\"waits_for\":[\"B\",\"a\"],\"check\":null,\"proves_goal\":false}]}",
+      "sha256": "36a2dfdeedded1e19cfb67a072044a9b89cc49d215b0afe3efcfb0ab086e4585"
+    }
+  ]
+}

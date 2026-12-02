@@ -35,11 +35,11 @@ export function registerProxyTools(server: ToolRegistrar, ctx: ToolContext): voi
       url: z.string().describe('Full target URL (e.g. "https://api.openai.com/v1/models")'),
       method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).describe('HTTP method'),
       headers: z
-        .record(z.string())
+        .record(z.string(), z.string())
         .optional()
         .describe('Extra headers (auth headers will be stripped — STACK injects them)'),
       body: z.unknown().optional().describe('Request body (will be JSON-serialized)'),
-      query: z.record(z.string()).optional().describe('Query parameters to append to URL'),
+      query: z.record(z.string(), z.string()).optional().describe('Query parameters to append to URL'),
       connection: ConnectionSelector.optional().describe(CONNECTION_FIELD),
       passport_token: z.string().describe('Passport JWT token'),
       control_ref: controlRef,
@@ -152,7 +152,7 @@ export function registerProxyTools(server: ToolRegistrar, ctx: ToolContext): voi
     {
       service: serviceName,
       tool: z.string().min(1).max(128).describe("The tool's name, as stack_service_tools lists it"),
-      arguments: z.record(z.unknown()).optional().describe("The tool's arguments, as its inputSchema names them"),
+      arguments: z.record(z.string(), z.unknown()).optional().describe("The tool's arguments, as its inputSchema names them"),
       connection: ConnectionSelector.optional().describe(CONNECTION_FIELD),
       passport_token: z.string().describe('Passport JWT token'),
       control_ref: controlRef,
@@ -204,7 +204,7 @@ export function registerProxyTools(server: ToolRegistrar, ctx: ToolContext): voi
         .string()
         .describe('Passport JWT token (same shape stack_proxy_request takes)'),
       intent: z
-        .record(z.unknown())
+        .record(z.string(), z.unknown())
         .describe(
           'IntentClaim payload. Must include type=intent_claim, intent_type (http_call|skill_invocation|...), agent_id, named_intent, target, action, parameters, estimated_cost, accountability, reason, requires, user_subject, mission_ref, submitted_at.',
         ),
@@ -238,7 +238,7 @@ export function registerProxyTools(server: ToolRegistrar, ctx: ToolContext): voi
         .string()
         .describe('Passport JWT token (same shape stack_proxy_request takes)'),
       intent: z
-        .record(z.unknown())
+        .record(z.string(), z.unknown())
         .describe(
           'IntentClaim payload. Must include type=intent_claim, intent_type (http_call|skill_invocation|a2a_dispatch|...), agent_id, named_intent, target, action, parameters, estimated_cost, accountability, reason, requires, user_subject, mission_ref, submitted_at.',
         ),

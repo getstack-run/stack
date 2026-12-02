@@ -1,0 +1,13 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:stack:spec:work-units:1:AcceptUnitInput",
+  "title": "AcceptUnitInput",
+  "type": "object",
+  "properties": {
+    "notes": {
+      "type": "string",
+      "maxLength": 4000
+    }
+  },
+  "additionalProperties": false
+}

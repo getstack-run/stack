@@ -110,6 +110,12 @@ const entries = [
     result_trust: 'standard',
     tool: { group: 'accounts', pieces: ['inbox'], audience: 'both', on_demand: false },
   },
+  {
+    id: 'software:typst', kind: 'software', name: 'Typst', description: 'Typesets a book or a document from text. Installed in every workspace; nothing to install. Makes pdf files. Run it in the workspace: typst compile book.typ book.pdf. Free to use: only the workspace\'s running time is charged.', origin: 'stack',
+    price: { unit: 'free', currency: 'USD', provider_cost: null, stack_actions: 1 },
+    result_trust: 'standard',
+    run: { method: 'POST', path: '/v1/accounts/{account_id}/workspaces/exec', body: { command: 'typst compile book.typ book.pdf' }, mcp_tool: 'stack_workspace_run' },
+  },
 ];
 
 const pricing = {
@@ -120,7 +126,7 @@ const pricing = {
 };
 
 const sections = [
-  { source: 'stack', status: 'ok', refreshed_at: AT, count: 3 },
+  { source: 'stack', status: 'ok', refreshed_at: AT, count: 4 },
   { source: 'models', status: 'ok', refreshed_at: AT, count: 5 },
   { source: 'tools', status: 'ok', refreshed_at: AT, count: 1 },
   { source: 'services', status: 'ok', refreshed_at: AT, count: 1 },

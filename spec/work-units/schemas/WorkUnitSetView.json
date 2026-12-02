@@ -1,0 +1,357 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:stack:spec:work-units:1:WorkUnitSetView",
+  "title": "WorkUnitSetView",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^wst_[\\w-]{8,64}$"
+    },
+    "repository_key": {
+      "type": "string"
+    },
+    "title": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "flag": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "severity": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "warning",
+                        "critical"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "code",
+                "severity"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "flag"
+      ],
+      "additionalProperties": false
+    },
+    "outcome": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "flag": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "severity": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "warning",
+                        "critical"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "code",
+                "severity"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "flag"
+      ],
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "plan",
+        "beads",
+        "manual"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "signed",
+        "completed",
+        "cancelled"
+      ]
+    },
+    "position": {
+      "type": "integer"
+    },
+    "set_hash": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "signed_by": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "signed_at": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "units": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^wun_[\\w-]{8,64}$"
+          },
+          "set_id": {
+            "type": "string",
+            "pattern": "^wst_[\\w-]{8,64}$"
+          },
+          "key": {
+            "type": "string"
+          },
+          "task": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "severity": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "warning",
+                              "critical"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "severity"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "text",
+              "flag"
+            ],
+            "additionalProperties": false
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "waits_for": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "check": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "check_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proves_goal": {
+            "type": "boolean"
+          },
+          "parent_unit_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^wun_[\\w-]{8,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "working",
+              "input_required",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "signed": {
+            "type": "boolean"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "holder_identity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lease_live": {
+            "type": "boolean"
+          },
+          "renew_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lease_transitions": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "set_id",
+          "key",
+          "task",
+          "paths",
+          "waits_for",
+          "check",
+          "check_sha256",
+          "proves_goal",
+          "parent_unit_id",
+          "state",
+          "signed",
+          "blocked",
+          "holder_identity",
+          "lease_live",
+          "renew_time",
+          "lease_transitions"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "id",
+    "repository_key",
+    "title",
+    "outcome",
+    "source",
+    "status",
+    "position",
+    "set_hash",
+    "signed_by",
+    "signed_at",
+    "created_by",
+    "created_at"
+  ],
+  "additionalProperties": false
+}

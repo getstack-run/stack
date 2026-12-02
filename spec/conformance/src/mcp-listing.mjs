@@ -39,12 +39,11 @@ export const DIRECTORY_MONEY_TOOLS = Object.freeze([
   'stack_browser_checkout',
   'stack_report_purchase_result',
   'stack_start_wallet_top_up',
-  'stack_join_rentahuman',
-  'stack_join_rentahuman_complete',
-  'stack_fund_rentahuman',
-  'stack_fund_rentahuman_complete',
   'stack_order_making',
   'stack_place_making_order',
+  'stack_post_rentahuman_job',
+  'stack_pay_rentahuman_worker',
+  'stack_service_call_tool',
 ]);
 
 /**

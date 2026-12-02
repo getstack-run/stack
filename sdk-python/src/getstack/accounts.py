@@ -46,7 +46,25 @@ def _account(account_id: str) -> str:
     return f"/v1/accounts/{_seg(account_id)}"
 
 
-_WORKSPACE_SETTING_KEYS = frozenset({"idle_pause_minutes", "delete_after_days", "max_workspaces"})
+def _from_params(from_: str | None) -> dict[str, Any] | None:
+    """The query naming the account's phone number; none when no number is named."""
+    return {"from": from_} if from_ is not None else None
+
+
+def _resume_body(piece: str, from_: str | None) -> dict[str, Any]:
+    body: dict[str, Any] = {"piece": piece}
+    if from_ is not None:
+        body["from"] = from_
+    return body
+
+
+def _release_body(number: str | None, piece_id: str | None) -> dict[str, Any]:
+    if (number is None) == (piece_id is None):
+        raise ValueError("name exactly one of number and piece_id")
+    return {"number": number} if number is not None else {"piece_id": piece_id}
+
+
+_WORKSPACE_SETTING_KEYS = frozenset({"idle_pause_minutes", "delete_after_days", "max_workspaces", "default_size"})
 
 
 def _workspace_settings_path(account_id: str | None) -> str:
@@ -371,7 +389,8 @@ class AccountTollFreeVerificationService(_Base):
     def submit(
         self, account_id: str, details: dict[str, Any], *, governance_approval_id: str | None = None
     ) -> dict[str, Any]:
-        """Account admin. ``details``: business_name, business_website, business_type and the rest of the form.
+        """Account admin. ``details``: business_name, business_website, business_type and the rest of the form, and
+        ``from`` (the account's toll-free number, E.164) when the account holds several.
 
         A governance action: retry with ``governance_approval_id`` once the approval is granted.
         """
@@ -385,19 +404,34 @@ class AccountTollFreeVerificationService(_Base):
             ),
         )
 
-    def get(self, account_id: str) -> dict[str, Any]:
-        """The verification's status and whether sending is allowed."""
-        return cast("dict[str, Any]", self._call("GET", f"{_account(account_id)}/phone/toll-free-verification"))
+    def get(self, account_id: str, *, from_: str | None = None) -> dict[str, Any]:
+        """The verification's status and whether sending is allowed. ``from_`` names the toll-free number (E.164)
+        when the account holds several."""
+        return cast(
+            "dict[str, Any]",
+            self._call("GET", f"{_account(account_id)}/phone/toll-free-verification", params=_from_params(from_)),
+        )
 
 
 class AccountCallsService(_Base):
     """Live phone calls of the account, placed or answered by any of the customer's agents or the owner."""
 
     def place(self, account_id: str, call: dict[str, Any], *, passport_token: str | None = None) -> dict[str, Any]:
-        """``call``: to (E.164, any country Twilio can reach) and optional max_seconds (30 to 14400, Twilio's own limit
-        and the default), voice (``{"tts_provider", "voice", "language"}``, which wins over the account's) and
+        """``call``: to (E.164, in a country the number you call from reaches: its kind says which), ``from`` (the
+        account's number to call from, E.164: optional while the account holds one usable number, else
+        ``PhoneNumberRequiredError``; STACK never picks or switches a number) and optional
+        max_seconds (30 to 14400, Twilio's own limit and the default), voice
+        (``{"tts_provider", "voice", "language"}``, which wins over the account's) and
         reply_to_message (the id, ``amsg_...``, of a received message this call answers: a policy that sets the
         account's ``recipients.call`` to ``"per_mission"`` requires it).
+
+        ``held_by`` (``"agent"``, ``"stack"`` or ``"provider"``) names who holds the call. ``"provider"`` is the
+        carrier's own model, only on an AgentPhone number: ``on_behalf_of`` and ``brief`` become its prompt and are sent
+        to AgentPhone with the call's audio, a minute costs more, it cannot search the account's memory, and you get no
+        live events, speech, keys or voice change on it (``CallHeldByProviderError``). A way the number does not offer
+        raises ``CallWayNotAvailableError`` (``available_with`` names the kind that does and its monthly price), and a
+        busy AgentPhone number ``NumberBusyError``. Left out, ``held_by`` is ``"stack"`` with a brief and
+        ``on_behalf_of``, else ``"agent"``.
 
         Without ``brief`` you hold the call: STACK runs no model and says nothing; it opens with ``greeting`` or with
         silence, you speak with ``say`` or over ``live``, and this returns once the call is answered, with what the
@@ -407,8 +441,11 @@ class AccountCallsService(_Base):
         agent runs the call; on a call STACK holds, STACK opens with its own line.
 
         Returns ``{"call": ..., "events": [...]}``. One metered action. The minutes are held 10 minutes at a time. A
-        number on the do-not-contact list raises ``RecipientOptedOutError``; one Twilio has no price for or does not
-        allow raises ``DestinationNotAvailableError``. On an ``AccountCallFailedError`` whose ``retryable`` is true the
+        number on the do-not-contact list raises ``RecipientOptedOutError``; a destination the number cannot reach, or
+        that Twilio has no price for or does not allow, raises ``DestinationNotAvailableError`` (``reachable_with``
+        names the kind of number that can and its monthly price: tell the user, who decides). On an AgentPhone number
+        speech lands after the other side has spoken and for about a minute and a half after; otherwise the events carry
+        ``not_delivered``. On an ``AccountCallFailedError`` whose ``retryable`` is true the
         call may have been placed: read the account's calls before retrying.
         """
         return cast(
@@ -543,17 +580,32 @@ class AccountCallsService(_Base):
             ),
         )
 
-    def get_account_voice(self, account_id: str, *, passport_token: str | None = None) -> dict[str, Any]:
-        """The account's call voice and voicemail greeting (each ``None`` when not set)."""
+    def get_account_voice(
+        self, account_id: str, *, from_: str | None = None, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """A number's call voice and voicemail greeting (each ``None`` when not set). ``from_`` names the
+        account's number (E.164) when it holds several.
+
+        On an AgentPhone number the answer also has ``available_voices``: a list of dicts with ``voice_id``,
+        ``name``, ``gender`` and ``accent`` (AgentPhone's voices for this customer; ``None`` when AgentPhone
+        could not be read). A Twilio number has no such key."""
         return cast(
             "dict[str, Any]",
-            self._call("GET", f"{_account(account_id)}/phone/voice", headers=_passport(passport_token)),
+            self._call(
+                "GET",
+                f"{_account(account_id)}/phone/voice",
+                params=_from_params(from_),
+                headers=_passport(passport_token),
+            ),
         )
 
     def set_account_voice(
         self, account_id: str, voice: dict[str, Any], *, passport_token: str | None = None
     ) -> dict[str, Any]:
-        """Set the account's call voice and voicemail greeting: tts_provider, voice, language, voicemail_greeting.
+        """Set a number's call voice and voicemail greeting: tts_provider, voice, language, voicemail_greeting,
+        and ``from`` (the account's number, E.164) when it holds several. On a Twilio number tts_provider is Google,
+        Amazon or ElevenLabs and voice is a voice name. On an AgentPhone number voice is an id from
+        ``available_voices`` and tts_provider is refused.
 
         A field left out is cleared. The owner, an admin or the account's own agent. Not metered, no approval."""
         return cast(
@@ -741,6 +793,7 @@ class AccountWorkspaceService(_Base):
         command: str,
         *,
         workspace_id: str | None = None,
+        size: str | None = None,
         cwd: str | None = None,
         env: dict[str, str] | None = None,
         timeout_seconds: int | None = None,
@@ -750,6 +803,8 @@ class AccountWorkspaceService(_Base):
     ) -> dict[str, Any]:
         """Run a command. Without ``workspace_id`` a new workspace is made; with one it is resumed if paused.
 
+        ``size`` (standard, gpu-small, gpu-medium, gpu-large or gpu-xl; the last four have a graphics card) is the size of the
+        workspace this call makes: left out, the customer's default size (standard unless they set another); it is ignored when ``workspace_id`` names a workspace.
         ``timeout_seconds`` is the seconds the command may run while you wait (default 120; STACK sets no longest); a
         command still running when the wait ends is not killed.
         ``background=True`` starts it and answers at once with a ``command_id`` (read it with ``command``; no timeout,
@@ -761,6 +816,7 @@ class AccountWorkspaceService(_Base):
         """
         body = workspace_body(
             workspace_id=workspace_id,
+            size=size,
             command=command,
             cwd=cwd,
             env=env,
@@ -873,6 +929,150 @@ class AccountWorkspaceService(_Base):
             self._call("PUT", f"{self._base(account_id)}/{_seg(workspace_id)}/sharing", json={"shared": shared}),
         )
 
+    def screenshot(
+        self, account_id: str, workspace_id: str, *, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """The whole screen of the workspace's computer as a PNG: ``image_base64``, ``bytes`` and ``content_type``. The
+        computer is resumed first if it is paused, as a file read resumes it. The picture is untrusted and is not
+        scanned for text aimed at the agent."""
+        return cast(
+            "dict[str, Any]",
+            self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/screen/screenshot",
+                json={},
+                headers=_passport(passport_token),
+            ),
+        )
+
+    def click(
+        self,
+        account_id: str,
+        workspace_id: str,
+        x: int,
+        y: int,
+        *,
+        button: str | None = None,
+        double: bool | None = None,
+        passport_token: str | None = None,
+    ) -> dict[str, Any]:
+        """Click at ``x``, ``y`` (whole pixels from the top left corner, 0 to 10000). ``button`` is ``left`` (the default)
+        or ``right``. Take a screenshot to see the result."""
+        body = workspace_body(x=x, y=y, button=button, double=double)
+        return cast(
+            "dict[str, Any]",
+            self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/screen/click",
+                json=body,
+                headers=_passport(passport_token),
+            ),
+        )
+
+    def type_text(
+        self, account_id: str, workspace_id: str, text: str, *, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """Type 1 to 2000 characters into whatever has focus. The text is not kept in STACK's record, only its length
+        and a hash."""
+        return cast(
+            "dict[str, Any]",
+            self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/screen/type",
+                json={"text": text},
+                headers=_passport(passport_token),
+            ),
+        )
+
+    def press_key(
+        self, account_id: str, workspace_id: str, key: str, *, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """Press a key or a combination such as ``Return`` or ``ctrl+c`` (letters, digits, + and _, at most 40
+        characters)."""
+        return cast(
+            "dict[str, Any]",
+            self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/screen/key",
+                json={"key": key},
+                headers=_passport(passport_token),
+            ),
+        )
+
+    def scroll(
+        self,
+        account_id: str,
+        workspace_id: str,
+        direction: str,
+        *,
+        amount: int | None = None,
+        passport_token: str | None = None,
+    ) -> dict[str, Any]:
+        """Scroll ``up`` or ``down`` by ``amount`` steps (1 to 20; 3 when left out)."""
+        body = workspace_body(direction=direction, amount=amount)
+        return cast(
+            "dict[str, Any]",
+            self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/screen/scroll",
+                json=body,
+                headers=_passport(passport_token),
+            ),
+        )
+
+    def create_watch_link(
+        self,
+        account_id: str,
+        workspace_id: str,
+        *,
+        mode: str | None = None,
+        expires_in_hours: int | None = None,
+        passport_token: str | None = None,
+    ) -> dict[str, Any]:
+        """Make a link that lets whoever holds it watch the computer's screen live in a browser, with no sign-in.
+
+        ``mode`` is ``watch`` (look only, the default) or ``control`` (the viewer can also use the mouse and keyboard:
+        full use of the computer, including any site it is logged in to). ``expires_in_hours`` is 1 to 720 (24 by
+        default). The workspace's agent (with its Passport) or its owner makes one; it is one action, asked of the
+        customer's controls as ``computer.share``. The ``url`` is in this answer and nowhere else."""
+        body = workspace_body(mode=mode, expires_in_hours=expires_in_hours)
+        return cast(
+            "dict[str, Any]",
+            self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/watch-links",
+                json=body,
+                headers=_passport(passport_token),
+            ),
+        )
+
+    def list_watch_links(
+        self, account_id: str, workspace_id: str, *, passport_token: str | None = None
+    ) -> builtins.list[dict[str, Any]]:
+        """The workspace's watch links that are neither ended nor expired, without their addresses. Free. An agent
+        lists those of workspaces it may use."""
+        body = cast(
+            "dict[str, Any]",
+            self._call(
+                "GET", f"{self._base(account_id)}/{_seg(workspace_id)}/watch-links", headers=_passport(passport_token)
+            ),
+        )
+        return cast("builtins.list[dict[str, Any]]", body["links"])
+
+    def end_watch_link(
+        self, account_id: str, workspace_id: str, link_id: str, *, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """End a watch link now. Anyone watching is disconnected within seconds. Free. An agent ends links of
+        workspaces it may use."""
+        return cast(
+            "dict[str, Any]",
+            self._call(
+                "DELETE",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/watch-links/{_seg(link_id)}",
+                headers=_passport(passport_token),
+            ),
+        )
+
     def stop(self, account_id: str, workspace_id: str, *, delete: bool | None = None) -> dict[str, Any]:
         """Pause a workspace (its files stay), or with ``delete=True`` delete it and its files."""
         return cast(
@@ -896,7 +1096,8 @@ class AccountWorkspaceService(_Base):
 
         ``settings`` may hold ``idle_pause_minutes`` (5 or more, or 0 for no idle pause),
         ``delete_after_days`` (1 or more, or 0 to keep a stopped workspace until it is deleted by hand) and
-        ``max_workspaces`` (per agent account; no plan ceiling). A key left out stays; ``None`` clears it so
+        ``max_workspaces`` (per agent account; no plan ceiling) and ``default_size`` (standard, gpu-small, gpu-medium, gpu-large or gpu-xl: the size a
+        workspace is made in when the call names none). A key left out stays; ``None`` clears it so
         the agent account inherits the default. A running workspace takes a new idle pause now, and a stopped one kept
         longer than the new days is deleted by the next sweep. A stopped workspace's disk storage is charged to the
         account until it is deleted; the money held for a machine is not a setting.
@@ -916,7 +1117,7 @@ class AccountBrowserService(_Base):
     def start_session(
         self, account_id: str, *, max_minutes: int | None = None, passport_token: str | None = None
     ) -> dict[str, Any]:
-        """Start a session; ``max_minutes`` (1 to 360, 30 when left out) is how long it may run."""
+        """Start a session on the account's own computer; ``max_minutes`` (1 to 360, 30 when left out) is how long it may run."""
         body: dict[str, Any] = {} if max_minutes is None else {"max_minutes": max_minutes}
         return cast(
             "dict[str, Any]",
@@ -965,6 +1166,29 @@ class AccountBrowserService(_Base):
                 f"{self._session(account_id, session_id)}/screenshot",
                 json={},
                 headers=_passport(passport_token),
+            ),
+        )
+
+    def upload(
+        self, account_id: str, session_id: str, target: dict[str, Any], path: str, *, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """Put the file at ``path`` on the account's computer into the file field ``target`` names. Move files there with the workspace file methods."""
+        return cast(
+            "dict[str, Any]",
+            self._call(
+                "POST",
+                f"{self._session(account_id, session_id)}/upload",
+                json={"target": target, "path": path},
+                headers=_passport(passport_token),
+            ),
+        )
+
+    def download(self, account_id: str, session_id: str, *, passport_token: str | None = None) -> dict[str, Any]:
+        """The files the browser downloaded onto the account's computer in this session: name, size_bytes, path, modified_at."""
+        return cast(
+            "dict[str, Any]",
+            self._call(
+                "POST", f"{self._session(account_id, session_id)}/download", json={}, headers=_passport(passport_token)
             ),
         )
 
@@ -1191,7 +1415,13 @@ class AccountsService(_Base):
         """Owner or admin only: add one piece to an open account that was opened without it.
 
         ``request`` is ``{"piece": "inbox"|"phone"|"browser"|"card"|"wallet"|"making"|"workspace"}`` with that piece's
-        options as in the open request (``inbox``, ``phone``, or ``wallet`` with its ``agent_public_key``).
+        options as in the open request (``inbox``, ``phone``, or ``wallet`` with its ``agent_public_key``). A phone's
+        options are ``{"country": "US"|"CA", "area_code"?, "number_type"?, "kind"?}``: ``kind`` (``"twilio_local"``,
+        ``"twilio_toll_free"`` or ``"agentphone"``) is the id a refusal names in ``reachable_with["kind"]`` and the
+        account lists in ``phone_numbers[].kind``, so a number of the kind a refusal named is added by passing it back;
+        a ``kind`` and a ``number_type`` that disagree are refused, and an AgentPhone number is refused as not configured
+        while STACK has no AgentPhone key. A number that is not the plan's one free Twilio local number in the US is
+        charged to the wallet every month and its first month is paid before it is bought.
         The same checks
         and charges as ``open``: an inbox beyond the included one needs the wallet to hold its first month
         (``INSUFFICIENT_BALANCE``). Never metered. ``idempotency_key`` (8 to 128 characters) is required; a retry with
@@ -1317,7 +1547,9 @@ class AccountsService(_Base):
         )
 
     def send_sms(self, account_id: str, sms: dict[str, Any], *, passport_token: str | None = None) -> dict[str, Any]:
-        """``sms``: to (E.164, any country Twilio can reach) and body.
+        """``sms``: to (E.164; the countries a number reaches depend on its kind), body and ``from`` (the account's number to send from,
+        E.164: optional while the account holds one usable number; with several and none named the API raises
+        ``PhoneNumberRequiredError``, and a number the account does not hold ``PhoneNumberNotHeldError``).
 
         ``reply_to_message`` is the id (``amsg_...``) of a
         received message this text answers: a policy that sets the account's ``recipients.sms`` to ``"per_mission"``
@@ -1344,9 +1576,23 @@ class AccountsService(_Base):
             ),
         )
 
-    def resume_piece(self, account_id: str, piece: str) -> dict[str, Any]:
-        """Owner or admin only: lift a pause of the inbox or phone. Applies at once and asks no one."""
+    def resume_piece(self, account_id: str, piece: str, *, from_: str | None = None) -> dict[str, Any]:
+        """Owner or admin only: lift a pause of the inbox or a phone number. Applies at once and asks no one.
+        ``from_`` names the phone number (E.164): the paused one when only one is."""
         return cast(
             "dict[str, Any]",
-            self._call("POST", f"{_account(account_id)}/pieces/resume", json={"piece": piece}),
+            self._call("POST", f"{_account(account_id)}/pieces/resume", json=_resume_body(piece, from_)),
+        )
+
+    def release_phone_number(
+        self, account_id: str, number: str | None = None, *, piece_id: str | None = None
+    ) -> dict[str, Any]:
+        """Owner only: release one phone number. Its piece closes and the provider takes the number back.
+        Name it with ``number`` (E.164) or, for one still being opened that has no number yet, ``piece_id``
+        (``apc_...``, from the account's ``phone_numbers``): exactly one, else ``ValueError``.
+        Returns ``{"account": ..., "released": ...}``; a number the account does not hold raises
+        ``PhoneNumberNotHeldError``."""
+        return cast(
+            "dict[str, Any]",
+            self._call("POST", f"{_account(account_id)}/phone/release", json=_release_body(number, piece_id)),
         )

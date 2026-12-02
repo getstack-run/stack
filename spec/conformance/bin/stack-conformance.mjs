@@ -42,6 +42,7 @@
 //   stack-conformance siem-exporter --module ./my-exporter-harness.mjs [--transports udp,tcp,tls,https]   (default export: (config) => ({ emit, pass, close }))
 //   stack-conformance siem-collector --module ./my-collector-harness.mjs                                  (default export: ({ token }) => ({ udp?, tcp?, tls?, https?, records, close }))
 //   stack-conformance sso-login --url https://your.test --configure-command "your-tool connect-sso" | --module ./connect.mjs   (exports configure({ issuer, client_id, client_secret, redirect_uri, slug }), and optionally domains { verified, verifiedElsewhere, recordRemoved })
+//   stack-conformance work-units --module ./my-rules.mjs [--vectors ./folder]   (exports validateUnitSet, canonicalUnitSet, unitSetHash, checkHash, acceptancePayloadHash, repositoryKey, folderKey, areasOverlap, leaseIsLive, unitIsBlocked, nextUnit; any may be left out)
 //
 // Add --json for a machine-readable report. The exit code is 0 when the
 // implementation conforms (no MUST failed) and 1 otherwise; 2 is a usage error.
@@ -86,6 +87,8 @@ import {
   runSiemCollectorSuite,
   runSiemExporterSuite,
   runSsoLoginSuite,
+  runWorkUnitsSuite,
+  loadWorkUnitVectors,
   runCredentialsFilesSuite,
   runProviderAdapterSuite,
   runRecordVerifierSuite,
@@ -98,7 +101,7 @@ import {
 
 const usage = () => {
   process.stderr.write(
-    'usage: stack-conformance <decision|events|webhooks|passport|provider|record|catalogue|rest-api|credentials|authority|wallet|x402|web-bot-auth|partner|a2a|mcp-listing|service-mcp|network-verifier|network-service|agent-jwt|agent-enrollment|fleet-enrollment|agent-keys|workload-token|workload-exchange|oauth|oauth-client-metadata|passport-online|agent-identity|siem-exporter|siem-collector|sso-login> [options]\n' +
+    'usage: stack-conformance <decision|events|webhooks|passport|provider|record|catalogue|rest-api|credentials|authority|wallet|x402|web-bot-auth|partner|a2a|mcp-listing|service-mcp|network-verifier|network-service|agent-jwt|agent-enrollment|fleet-enrollment|agent-keys|workload-token|workload-exchange|oauth|oauth-client-metadata|passport-online|agent-identity|siem-exporter|siem-collector|sso-login|work-units> [options]\n' +
       '  decision, events:  --url <https://...> --secret <whsec_...>\n' +
       '  webhooks:          --url <https://...> --secret <whsec_...> | --module <file> --secret <whsec_...>\n' +
       '  passport:          --module <file> | --command <program> [-- args]\n' +
@@ -130,6 +133,7 @@ const usage = () => {
       '  siem-exporter:     --module <file> [--transports udp,tcp,tls,https]\n' +
       '  siem-collector:    --module <file>\n' +
       '  sso-login:         --url <https://...> --configure-command "<program> [args]" | --module <file exporting configure>  [--redirect-uri <address>]\n' +
+      '  work-units:        --module <file exporting the rule functions> [--vectors <folder of vectors>]\n' +
       '  all:               [--json]\n',
   );
   process.exit(2);
@@ -182,6 +186,7 @@ const { values, positionals } = parseArgs({
     transports: { type: 'string' },
     'configure-command': { type: 'string' },
     'redirect-uri': { type: 'string' },
+    vectors: { type: 'string' },
     json: { type: 'boolean', default: false },
   },
 });
@@ -588,6 +593,26 @@ switch (suite) {
         });
     } else usage();
     report = await runSsoLoginSuite({ baseUrl: values.url, configure, ...(domains ? { domains } : {}), ...(values['redirect-uri'] ? { redirectUri: values['redirect-uri'] } : {}) });
+    break;
+  }
+  case 'work-units': {
+    if (!values.module) usage();
+    const mod = await load(values.module);
+    const rules = { ...(typeof mod.default === 'object' && mod.default !== null ? mod.default : {}), ...mod };
+    report = await runWorkUnitsSuite({
+      validateUnitSet: rules.validateUnitSet,
+      canonicalUnitSet: rules.canonicalUnitSet,
+      unitSetHash: rules.unitSetHash,
+      checkHash: rules.checkHash,
+      acceptancePayloadHash: rules.acceptancePayloadHash,
+      repositoryKey: rules.repositoryKey,
+      folderKey: rules.folderKey,
+      areasOverlap: rules.areasOverlap,
+      leaseIsLive: rules.leaseIsLive,
+      unitIsBlocked: rules.unitIsBlocked,
+      nextUnit: rules.nextUnit,
+      ...(values.vectors ? { vectors: loadWorkUnitVectors(resolve(values.vectors)) } : {}),
+    });
     break;
   }
   default:

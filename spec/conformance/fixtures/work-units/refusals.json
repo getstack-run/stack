@@ -1,0 +1,20 @@
+{
+  "description": "Inputs the repository key rules (SPEC.md appendix A) refuse.",
+  "repository_key": [
+    "",
+    "   ",
+    "github.com",
+    "just words",
+    "https://",
+    "https://github.com/",
+    "https://github.com//",
+    "git@github.com:",
+    "git@github.com:.git",
+    "ssh://git@github.com"
+  ],
+  "folder_key": [
+    "",
+    "   ",
+    "\t\n"
+  ]
+}

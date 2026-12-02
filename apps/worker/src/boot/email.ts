@@ -2,8 +2,8 @@ import { ResendEmailService } from '@stack/vault';
 
 /**
  * The email sender behind the notices the worker sends (the completion of an
- * email transfer) and, in a deployment that has one, its daily digest.
- * Optional: it only exists when `RESEND_API_KEY` and a from-address
+ * email transfer, the skill review and connection health notices). Optional:
+ * it only exists when `RESEND_API_KEY` and a from-address
  * (`RESEND_FROM_NOTIFICATIONS` or `RESEND_FROM_EMAIL`) are set.
  */
 export function buildWorkerEmail(): ResendEmailService | null {

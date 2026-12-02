@@ -1,4 +1,4 @@
-"""RentAHuman: request shapes (sync and async), the two steps of a signup and a top-up, and the service tools."""
+"""RentAHuman: request shapes (sync and async), the jobs through STACK, and the service tools."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -15,25 +16,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from getstack import AsyncStack, Stack
 from getstack._async.proxy import AsyncProxyService
 from getstack._async.rentahuman import AsyncRentAHumanService
+from getstack.auth import ApiKeyAuth
+from getstack.client import HttpClient
 from getstack.errors import StackError
 from getstack.proxy import ProxyService
-from getstack.rentahuman import RentAHumanService, sign_rentahuman_payment
+from getstack.rentahuman import RentAHumanService
 from getstack.service_mcp import SERVICE_MCP_ENDPOINTS
-from getstack.wallet_key import WalletPaymentTarget, generate_agent_wallet_key, wallet_payment_authorization_payload
 
 PASSPORT = {"X-Passport-Token": "ppt_1"}
-# The two calls that pay from the wallet are made as the agent: its Passport is the bearer credential as well.
-PASSPORT_AS_AGENT = {"X-Passport-Token": "ppt_1", "Authorization": "Bearer ppt_1"}
 BASE = "/v1/accounts/acct_1/rentahuman"
-START = {
-    "join_id": "rahj_1",
-    "fund_id": "rahj_2",
-    "amount_cents": 1000,
-    "pay_to": "0x3333333333333333333333333333333333333333",
-    "typed_data": {"domain": {"name": "USD Coin"}, "message": {"value": "10000000"}},
-    "wallet": {"privy_app_id": "app_1", "wallet_id": "w_1"},
-    "expires_at": "2026-11-05T12:00:00.000Z",
+JOBS = f"{BASE}/jobs"
+JOB = f"{JOBS}/rahjob_1"
+JOB_INPUT = {
+    "title": "Photograph the shopfront",
+    "description": "Take three photos of the shopfront on Main Street.",
+    "price_cents": 1000,
+    "estimated_hours": 1,
 }
+KEY = "job-key-0123456789"
+VIEW = {"id": "rahjob_1", "state": "creating", "note": "Waiting for RentAHuman."}
 
 
 class Capture:
@@ -45,7 +46,7 @@ class Capture:
         self.calls.append((method, path, kwargs))
         if callable(self.answer):
             return self.answer(method, path, kwargs)
-        return self.answer if self.answer is not None else dict(START)
+        return self.answer if self.answer is not None else dict(VIEW)
 
     def get(self, path: str, **kwargs: Any) -> Any:
         return self.request("GET", path, **kwargs)
@@ -60,34 +61,80 @@ class AsyncCapture(Capture):
 
 
 def _drive_sync(service: RentAHumanService) -> None:
-    service.join("acct_1", country="US", accept_terms=True, passport_token="ppt_1")
-    service.complete_join("acct_1", "rahj_1", "c2ln", passport_token="ppt_1")
-    service.fund("acct_1", 2500, passport_token="ppt_1")
-    service.complete_fund("acct_1", "rahj_2", "c2ln", passport_token="ppt_1")
+    p = {"passport_token": "ppt_1"}
+    service.quote_job("acct_1", JOB_INPUT, **p)
+    service.post_job("acct_1", JOB_INPUT, idempotency_key=KEY, max_total_cents=1500, **p)
+    service.list_jobs("acct_1", **p)
+    service.get_job("acct_1", "rahjob_1", **p)
+    service.list_applications("acct_1", "rahjob_1", **p)
+    service.decide_application("acct_1", "rahjob_1", "app 1", "accept", response="Welcome", **p)
+    service.list_conversations("acct_1", "rahjob_1", **p)
+    service.read_conversation("acct_1", "rahjob_1", "conv_1", **p)
+    service.send_message("acct_1", "rahjob_1", "conv_1", "Hello", **p)
+    service.list_submissions("acct_1", "rahjob_1", **p)
+    service.review_submission("acct_1", "rahjob_1", "sub_1", "request_redo", response="Again", **p)
+    service.pay_worker("acct_1", "rahjob_1", acknowledge_release=True, application_id="app_1", **p)
+    service.cancel_job("acct_1", "rahjob_1", **p)
+    service.cancel_job("acct_1", "rahjob_1", confirmation_token="tok_1", **p)
+    service.return_unused_funds("acct_1", "rahjob_1", **p)
+    service.return_unused_funds("acct_1", "rahjob_1", quote_id="q_1", **p)
     service.get("acct_1")
 
 
 async def _drive_async(service: AsyncRentAHumanService) -> None:
-    await service.join("acct_1", country="US", accept_terms=True, passport_token="ppt_1")
-    await service.complete_join("acct_1", "rahj_1", "c2ln", passport_token="ppt_1")
-    await service.fund("acct_1", 2500, passport_token="ppt_1")
-    await service.complete_fund("acct_1", "rahj_2", "c2ln", passport_token="ppt_1")
+    p = {"passport_token": "ppt_1"}
+    await service.quote_job("acct_1", JOB_INPUT, **p)
+    await service.post_job("acct_1", JOB_INPUT, idempotency_key=KEY, max_total_cents=1500, **p)
+    await service.list_jobs("acct_1", **p)
+    await service.get_job("acct_1", "rahjob_1", **p)
+    await service.list_applications("acct_1", "rahjob_1", **p)
+    await service.decide_application("acct_1", "rahjob_1", "app 1", "accept", response="Welcome", **p)
+    await service.list_conversations("acct_1", "rahjob_1", **p)
+    await service.read_conversation("acct_1", "rahjob_1", "conv_1", **p)
+    await service.send_message("acct_1", "rahjob_1", "conv_1", "Hello", **p)
+    await service.list_submissions("acct_1", "rahjob_1", **p)
+    await service.review_submission("acct_1", "rahjob_1", "sub_1", "request_redo", response="Again", **p)
+    await service.pay_worker("acct_1", "rahjob_1", acknowledge_release=True, application_id="app_1", **p)
+    await service.cancel_job("acct_1", "rahjob_1", **p)
+    await service.cancel_job("acct_1", "rahjob_1", confirmation_token="tok_1", **p)
+    await service.return_unused_funds("acct_1", "rahjob_1", **p)
+    await service.return_unused_funds("acct_1", "rahjob_1", quote_id="q_1", **p)
     await service.get("acct_1")
 
 
 EXPECTED: list[tuple[str, str, dict[str, Any]]] = [
-    ("POST", f"{BASE}/join", {"json": {"country": "US", "accept_terms": True}, "extra_headers": PASSPORT}),
+    ("POST", f"{BASE}/quote", {"json": JOB_INPUT, "extra_headers": PASSPORT}),
     (
         "POST",
-        f"{BASE}/join/complete",
-        {"json": {"join_id": "rahj_1", "signed": "c2ln"}, "extra_headers": PASSPORT_AS_AGENT},
+        JOBS,
+        {"json": {**JOB_INPUT, "idempotency_key": KEY, "max_total_cents": 1500}, "extra_headers": PASSPORT},
     ),
-    ("POST", f"{BASE}/fund", {"json": {"amount_cents": 2500}, "extra_headers": PASSPORT}),
+    ("GET", JOBS, {"extra_headers": PASSPORT}),
+    ("GET", JOB, {"extra_headers": PASSPORT}),
+    ("GET", f"{JOB}/applications", {"extra_headers": PASSPORT}),
     (
         "POST",
-        f"{BASE}/fund/complete",
-        {"json": {"fund_id": "rahj_2", "signed": "c2ln"}, "extra_headers": PASSPORT_AS_AGENT},
+        f"{JOB}/applications/app%201",
+        {"json": {"action": "accept", "response": "Welcome"}, "extra_headers": PASSPORT},
     ),
+    ("GET", f"{JOB}/conversations", {"extra_headers": PASSPORT}),
+    ("GET", f"{JOB}/conversations/conv_1", {"extra_headers": PASSPORT}),
+    ("POST", f"{JOB}/conversations/conv_1/messages", {"json": {"content": "Hello"}, "extra_headers": PASSPORT}),
+    ("GET", f"{JOB}/submissions", {"extra_headers": PASSPORT}),
+    (
+        "POST",
+        f"{JOB}/submissions/sub_1/review",
+        {"json": {"action": "request_redo", "response": "Again"}, "extra_headers": PASSPORT},
+    ),
+    (
+        "POST",
+        f"{JOB}/pay",
+        {"json": {"acknowledge_release": True, "application_id": "app_1"}, "extra_headers": PASSPORT},
+    ),
+    ("POST", f"{JOB}/cancel", {"json": {}, "extra_headers": PASSPORT}),
+    ("POST", f"{JOB}/cancel", {"json": {"confirmation_token": "tok_1"}, "extra_headers": PASSPORT}),
+    ("POST", f"{JOB}/unused-funds", {"json": {}, "extra_headers": PASSPORT}),
+    ("POST", f"{JOB}/unused-funds", {"json": {"quote_id": "q_1"}, "extra_headers": PASSPORT}),
     ("GET", BASE, {"extra_headers": None}),
 ]
 
@@ -104,41 +151,63 @@ def test_async_requests_match_the_routes() -> None:
     assert capture.calls == EXPECTED
 
 
-def test_a_signup_needs_the_terms_accepted_and_sends_only_what_was_given() -> None:
+def test_a_post_needs_a_usable_idempotency_key_and_a_payment_needs_the_acknowledgement() -> None:
     capture = Capture()
     service = RentAHumanService(capture)  # type: ignore[arg-type]
     with pytest.raises(ValueError):
-        service.join("acct_1", country="US", accept_terms=False)
+        service.post_job("acct_1", JOB_INPUT, idempotency_key="short")
+    with pytest.raises(ValueError):
+        service.pay_worker("acct_1", "rahjob_1", acknowledge_release=False)
+    with pytest.raises(ValueError):
+        service.review_submission("acct_1", "rahjob_1", "sub_1", "reject")
     assert capture.calls == []
-    service.join("acct_1", country="US", city="Austin", agent_name="Scout", accept_terms=True)
-    assert capture.calls[0][2]["json"] == {
-        "country": "US",
-        "accept_terms": True,
-        "city": "Austin",
-        "agent_name": "Scout",
-    }
+    service.post_job("acct_1", JOB_INPUT, idempotency_key=KEY)
+    assert capture.calls[0][2]["json"] == {**JOB_INPUT, "idempotency_key": KEY}
+    assert set(JOB_INPUT) == {"title", "description", "price_cents", "estimated_hours"}
 
 
-def test_both_steps_sign_with_the_agents_own_key_and_send_only_the_signature() -> None:
-    key = generate_agent_wallet_key()
-    expected = wallet_payment_authorization_payload(
-        WalletPaymentTarget(app_id="app_1", wallet_id="w_1", typed_data=START["typed_data"])  # type: ignore[arg-type]
-    )
-    signed = sign_rentahuman_payment(key, START)
-    assert re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", signed)
-    assert signed != expected
+def test_a_post_still_being_made_answers_with_the_job_as_it_stands_over_http_202() -> None:
+    seen: list[httpx.Request] = []
 
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(202, json=VIEW)
+
+    http = HttpClient(ApiKeyAuth("sk_live_dummy"), base_url="http://api.test")
+    http._client = httpx.Client(transport=httpx.MockTransport(handler))
+    job = RentAHumanService(http).post_job("acct_1", JOB_INPUT, idempotency_key=KEY, passport_token="ppt_1")
+    assert job == VIEW
+    assert seen[0].method == "POST" and seen[0].url.path == JOBS
+    assert seen[0].headers["X-Passport-Token"] == "ppt_1"
+
+
+def test_cancel_and_unused_funds_are_two_steps_through_the_answers() -> None:
     def answer(method: str, path: str, kwargs: dict[str, Any]) -> Any:
-        return dict(START) if path.endswith("/join") else {"join_id": "rahj_1", "status": "completed"}
+        body = kwargs["json"]
+        if path.endswith("/cancel"):
+            if "confirmation_token" in body:
+                return {"status": "cancelled", "confirmation_token": None}
+            return {"status": "preview", "confirmation_token": "tok_1"}
+        if "quote_id" in body:
+            return {"status": "returned", "quote_id": None}
+        return {"status": "quote", "quote_id": "q_1"}
 
-    capture = Capture(answer)
-    result = RentAHumanService(capture).join_with_key(  # type: ignore[arg-type]
-        "acct_1", key, country="US", accept_terms=True, passport_token="ppt_1"
+    service = RentAHumanService(Capture(answer))  # type: ignore[arg-type]
+    preview = service.cancel_job("acct_1", "rahjob_1")
+    assert preview["status"] == "preview"
+    assert (
+        service.cancel_job("acct_1", "rahjob_1", confirmation_token=preview["confirmation_token"])["status"]
+        == "cancelled"
     )
-    assert result["status"] == "completed"
-    body = capture.calls[1][2]["json"]
-    assert body["join_id"] == "rahj_1" and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", body["signed"])
-    assert "wallet-auth:" not in str(capture.calls)
+    quote = service.return_unused_funds("acct_1", "rahjob_1")
+    assert quote["status"] == "quote"
+    assert service.return_unused_funds("acct_1", "rahjob_1", quote_id=quote["quote_id"])["status"] == "returned"
+
+
+def test_the_removed_join_and_fund_methods_are_gone() -> None:
+    for name in ("join", "complete_join", "join_with_key", "fund", "complete_fund", "fund_with_key"):
+        assert not hasattr(RentAHumanService, name)
+        assert not hasattr(AsyncRentAHumanService, name)
 
 
 def test_an_id_goes_into_the_path_as_one_segment() -> None:
@@ -147,6 +216,8 @@ def test_an_id_goes_into_the_path_as_one_segment() -> None:
         RentAHumanService(capture).get("")  # type: ignore[arg-type]
     RentAHumanService(capture).get("../x")  # type: ignore[arg-type]
     assert capture.calls[0][1] == "/v1/accounts/..%2Fx/rentahuman"
+    RentAHumanService(capture).get_job("acct_1", "a/b")  # type: ignore[arg-type]
+    assert capture.calls[1][1] == f"{JOBS}/a%2Fb"
 
 
 def test_both_clients_expose_rentahuman() -> None:

@@ -18,8 +18,8 @@
     "NOTICE"
   ],
   "scripts": {
-    "build": "node scripts/build-record-fixtures.mjs --check && node scripts/build-catalogue-fixture.mjs --check && node scripts/build-authority-vectors.mjs --check && node scripts/build-web-bot-auth-vectors.mjs --check && node scripts/build-network-vectors.mjs --check && node scripts/build-identity-vectors.mjs --check && node scripts/build-agent-identity-vectors.mjs --check",
-    "fixtures": "node scripts/build-record-fixtures.mjs && node scripts/build-catalogue-fixture.mjs && node scripts/build-authority-vectors.mjs && node scripts/build-web-bot-auth-vectors.mjs && node scripts/build-network-vectors.mjs && node scripts/build-identity-vectors.mjs && node scripts/build-agent-identity-vectors.mjs",
+    "build": "node scripts/build-record-fixtures.mjs --check && node scripts/build-catalogue-fixture.mjs --check && node scripts/build-authority-vectors.mjs --check && node scripts/build-web-bot-auth-vectors.mjs --check && node scripts/build-network-vectors.mjs --check && node scripts/build-identity-vectors.mjs --check && node scripts/build-agent-identity-vectors.mjs --check && node scripts/build-work-units-vectors.mjs --check",
+    "fixtures": "node scripts/build-record-fixtures.mjs && node scripts/build-catalogue-fixture.mjs && node scripts/build-authority-vectors.mjs && node scripts/build-web-bot-auth-vectors.mjs && node scripts/build-network-vectors.mjs && node scripts/build-identity-vectors.mjs && node scripts/build-agent-identity-vectors.mjs && node scripts/build-work-units-vectors.mjs",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "node scripts/typecheck-engine-reference.mjs",
     "test": "vitest run"

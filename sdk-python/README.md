@@ -234,6 +234,7 @@ stack.accounts.reply_email(account_id, message_id, {"body": ...}, passport_token
 # An address left out (the account's own, or an entry that is not one plain address) is named in the answer's "dropped"
 stack.accounts.forward_email(account_id, message_id, {"to": ..., "body": ...}, passport_token=None)
 # "reply_to_message": "amsg_..." names the received message a send answers; the policy's "per_mission" recipients for email, texts and calls ask for it
+# "from" names the account's number to text from: it may be left out only while the account holds one usable number (else PhoneNumberRequiredError); which countries it reaches depends on its kind (phone_numbers in the account view)
 stack.accounts.send_sms(account_id, {"to": "+14155550123", "body": ...}, passport_token=None)
 stack.accounts.send_telegram(account_id, {"chat_id": "42", "text": ...}, passport_token=None)
 stack.accounts.telegram.start(account_id)  # owner or admin; the link the owner opens in Telegram to have the bot made
@@ -272,6 +273,16 @@ for event in stream:  # heard, keys, interrupted, paid_time_ends, ended
 stream.close()
 # A call STACK holds with its own model: on_behalf_of and a brief; this returns at once.
 stack.accounts.calls.place(account_id, {"to": "+14155550123", "on_behalf_of": ..., "brief": ...}, passport_token=None)
+# "from" names the number the call goes out on and "held_by" who holds it: "agent", "stack" or "provider" (the carrier's own model,
+# only on an AgentPhone number: the brief becomes its prompt and is sent to AgentPhone with the call's audio, a minute costs more,
+# it cannot search the account's memory, and it gives no live events, speech, keys or voice change). Left out, held_by is "stack"
+# with a brief and on_behalf_of, else "agent". STACK never picks or switches a number: a number that cannot reach the destination
+# raises DestinationNotAvailableError, whose reachable_with names the kind that can and its monthly price; a way the number does not
+# offer raises CallWayNotAvailableError (available_with); a busy AgentPhone number raises NumberBusyError.
+# On an AgentPhone number speech after the other side has spoken lands for about a minute and a half; otherwise the events carry
+# {"type": "not_delivered", "what": "speech" | "keys"}. Keys are sent only with the closing words of a turn, with no pauses between
+# digits; the voice is fixed when the call is placed (CallVoiceFixedError); a call the carrier's own model holds raises
+# CallHeldByProviderError on say, press_keys and set_call_voice.
 stack.accounts.calls.list(account_id, limit=None, cursor=None, passport_token=None)
 stack.accounts.calls.get(account_id, call_id, passport_token=None)
 # A call that rings on the account's number rings for 30 seconds, then goes to voicemail. A wake of the
@@ -332,7 +343,7 @@ An account opened with `{"inbox": {"domain": "mail.example.com"}}` gets its inbo
 
 Opening an account needs no approval. `set_budget` (raising or removing), `resume_piece` and `toll_free_verification.submit` wait for a human approval outside a dashboard session: retry the same request with `governance_approval_id` once it is approved.
 
-Errors: `GovernanceApprovalRequiredError` (`approval_id`, `approval_url`; a `ForbiddenError`), `GovernanceApprovalStateError` (`approval_id`, `approval_status`: a retry named an approval that is still pending, rejected or expired; a `ForbiddenError`), `AccountPieceNotReadyError` (`account_id`, `piece`, `state`), `AgentBudgetExceededError` (`account_id`, `remaining_cents`), `ProviderCapacityUnavailableError` (`provider`), `AccountCallFailedError` (`reason`, `retryable`: when true the call may have been placed, so read the calls before retrying), `DestinationNotAvailableError` (texts and calls to this number are not available; `reason` `no_price` when Twilio has no price for the destination, `refused_by_twilio` when its geographic permissions or high-risk number blocking do not allow it; nothing was charged), `ToolPriceRefusedError` (`reason`, `provider`, `endpoint`: `max_results` out of range, or an input too deep), `ToolsUnavailableError` (`reason`), `ToolRunRejectedError` (`provider_status`), `BudgetNeedsControlsError` (a `ForbiddenError`), `PlatformSubscriptionRequiredError` (`subscription_status`), `RecipientOptedOutError` (`account_id`; a `ForbiddenError`: the number asked not to be contacted), `SharedMailDailyLimitError` (`limit`) `UnboundedSendRuleError` (`rules`: the policy rules that allow a send without naming its recipients, each with `unbound_paths`), `ControlDeniedError` (`decision_id`, `reason_code`, `rule`, `retry`; a `ForbiddenError`) and `ControlLimitExceededError` (`limit`, `remaining`, `max_per_action_cents`; a `ForbiddenError`). All are `StackError`s.
+Errors: `CallWayNotAvailableError` (`held_by`, `from_number`, `available_with`), `NumberBusyError` (`from_number`), `CallVoiceFixedError` and `CallHeldByProviderError` (`call_id`), `GovernanceApprovalRequiredError` (`approval_id`, `approval_url`; a `ForbiddenError`), `GovernanceApprovalStateError` (`approval_id`, `approval_status`: a retry named an approval that is still pending, rejected or expired; a `ForbiddenError`), `AccountPieceNotReadyError` (`account_id`, `piece`, `state`), `AgentBudgetExceededError` (`account_id`, `remaining_cents`), `ProviderCapacityUnavailableError` (`provider`), `AccountCallFailedError` (`reason`, `retryable`: when true the call may have been placed, so read the calls before retrying), `DestinationNotAvailableError` (texts and calls to this number are not available; `reason` `no_price` when Twilio has no price for the destination, `refused_by_twilio` when its geographic permissions or high-risk number blocking do not allow it, `refused_by_provider` when the number's carrier refused it, `number_cannot_text` when this kind of number does not text; `reachable_with` names a kind of number that can, with its monthly price, and the user decides; nothing was charged), `ToolPriceRefusedError` (`reason`, `provider`, `endpoint`: `max_results` out of range, or an input too deep), `ToolsUnavailableError` (`reason`), `ToolRunRejectedError` (`provider_status`), `BudgetNeedsControlsError` (a `ForbiddenError`), `PlatformSubscriptionRequiredError` (`subscription_status`), `RecipientOptedOutError` (`account_id`; a `ForbiddenError`: the number asked not to be contacted), `SharedMailDailyLimitError` (`limit`) `UnboundedSendRuleError` (`rules`: the policy rules that allow a send without naming its recipients, each with `unbound_paths`), `ControlDeniedError` (`decision_id`, `reason_code`, `rule`, `retry`; a `ForbiddenError`) and `ControlLimitExceededError` (`limit`, `remaining`, `max_per_action_cents`; a `ForbiddenError`). All are `StackError`s.
 
 ### Post
 

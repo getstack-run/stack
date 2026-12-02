@@ -23,7 +23,7 @@ Bodies, in both directions, are one JSON value in UTF-8 (`application/json`). A 
 
 <!-- spec:generated:rest-counts -->
 
-The engine's document lists 320 operations on 268 paths, in 41 groups (OpenAPI tags). 42 of them take no bearer credential: they are public, or carry a credential of their own kind (a signed request, a token in the path).
+The engine's document lists 321 operations on 269 paths, in 41 groups (OpenAPI tags). 43 of them take no bearer credential: they are public, or carry a credential of their own kind (a signed request, a token in the path).
 
 <!-- /spec:generated -->
 
@@ -357,6 +357,9 @@ The action an approval is for is named in `GovernanceApprovalView.action`. Each 
 | `sso_domain_add` | on the approval page in a signed-in browser only |
 | `sso_config_change` | on the approval page in a signed-in browser only |
 | `trust_widen` | on the approval page, or in a chat client that attests the person confirmed |
+| `account_call_place` | on the approval page, or in a chat client that attests the person confirmed |
+| `account_call_answer` | on the approval page, or in a chat client that attests the person confirmed |
+| `account_browser_task` | on the approval page, or in a chat client that attests the person confirmed |
 | `intent_approve` | on the approval page, or in a chat client that attests the person confirmed |
 | `intent_approve_payment` | on the approval page in a signed-in browser only |
 | `identity_settings_loosen` | on the approval page, or in a chat client that attests the person confirmed |
@@ -552,6 +555,7 @@ The codes of the engine's source are the table that ends this section, generated
 | `BROWSER_BINDING_REQUIRED` | 400 |
 | `CAPACITY_EXCEEDED` | 429 |
 | `CHECKPOINT_NOT_AVAILABLE` | 404 |
+| `CLAIM_PRODUCER_CONFLICT` | 409 |
 | `CMEK_CONFIGURATION_INVALID` | 400 |
 | `CMEK_REVOKED` | 503 |
 | `CONFLICT` | 409 |

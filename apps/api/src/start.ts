@@ -5,6 +5,7 @@ import { flushSentry, provideSentry } from './lib/sentry.js';
 import './secret-files.js';
 import { ZodError } from 'zod';
 import { API_HTTP_OPTIONS } from './lib/http-options.js';
+import { clientAddressServerFactory } from './lib/client-address.js';
 import {
   installSafeConsoleTelemetry,
   registerSafeRouteTemplate,
@@ -183,15 +184,16 @@ import { assertHostedSeams, type ApiExtension } from './extension.js';
 export async function startApi<H extends object = object>(ext: ApiExtension<H> | null): Promise<void> {
   const app = Fastify({
     logger: apiLoggerOptions(env.isDev ? 'info' : 'warn'),
-    // The platform edge terminates TLS and proxies to us. Without trustProxy,
-    // request.ip records the proxy's address, so every token row would show the
-    // same IP and a replay after theft would be indistinguishable from a
-    // self-race. The edge sets X-Forwarded-For; trusting it is safe because
-    // clients cannot reach the app except through that proxy.
+    // The platform edge terminates TLS and proxies to us, so request.ip must be the client's address, not the proxy's, or
+    // every token row would show the same IP and a replay after theft would be indistinguishable from a self-race.
+    // trustProxy makes request.ip the leftmost X-Forwarded-For entry, and a client chooses that entry: a proxy that appends
+    // to the header keeps what the client sent. A deployment therefore states the address its own infrastructure vouches for
+    // (`ApiExtension.clientAddress`), and the server rewrites X-Forwarded-For to exactly that before anything reads the
+    // request (`clientAddressServerFactory`). Without one, the proxy in front must overwrite the header.
     trustProxy: true,
     // A Passport travels in a request header and may be up to PASSPORT_TOKEN_MAX_CHARS long; Node's own 16 KB would
-    // refuse a large one before any route saw it.
-    http: API_HTTP_OPTIONS,
+    // refuse a large one before any route saw it. With a client address rule the factory creates the server with the same options.
+    ...(ext?.clientAddress ? { serverFactory: clientAddressServerFactory(ext.clientAddress) } : { http: API_HTTP_OPTIONS }),
   });
 
   // Record every route TEMPLATE as it is registered. Logs and

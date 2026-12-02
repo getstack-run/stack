@@ -57,6 +57,19 @@ function filePath(id: string): string {
   return `/v1/drive/files/${encodeURIComponent(id)}`;
 }
 
+/**
+ * Who sees the file: `--account` (every agent of the account), `--private` (the agent alone) or `--member` (the person signed in
+ * alone; the CLI's own sign-in names them, never an argument). All three are always taken off the line, and naming more than one is refused.
+ */
+function visibilitySwitch(args: string[]): 'account' | 'agent' | 'member' | undefined {
+  const chosen: Array<'account' | 'agent' | 'member'> = [];
+  if (takeSwitch(args, '--account')) chosen.push('account');
+  if (takeSwitch(args, '--private')) chosen.push('agent');
+  if (takeSwitch(args, '--member')) chosen.push('member');
+  if (chosen.length > 1) throw new Error('Invalid input: give one of --account, --private and --member');
+  return chosen[0];
+}
+
 /** What `drive upload` sends: one file on disk, streamed as the body of a single request. */
 function planUpload(args: string[]): UploadDrivePathInput {
   const file = positional(args, 'file');
@@ -64,7 +77,7 @@ function planUpload(args: string[]): UploadDrivePathInput {
   const isText = type !== undefined && TEXT_TYPES.has(type);
   const name = flag(args, '--name') ?? basename(file);
   const expires = wholeNumber(args, '--expires');
-  const visibility = takeSwitch(args, '--account') ? 'account' : takeSwitch(args, '--private') ? 'agent' : undefined;
+  const visibility = visibilitySwitch(args);
   const size = statSync(file).size;
   if (size === 0) throw new Error('Invalid input: the file is empty');
   if (size > MAX_FILE_BYTES) throw new Error('Invalid input: a drive file is 1 GB at most');
@@ -120,8 +133,8 @@ export async function cmdDrive(argv: string[]): Promise<void> {
   }
   if (sub === 'update') {
     const body: Record<string, unknown> = {};
-    if (takeSwitch(args, '--account')) body['visibility'] = 'account';
-    if (takeSwitch(args, '--private')) body['visibility'] = 'agent';
+    const visibility = visibilitySwitch(args);
+    if (visibility) body['visibility'] = visibility;
     if (takeSwitch(args, '--no-expiry')) body['expires_in_seconds'] = null;
     const expires = wholeNumber(args, '--expires');
     if (expires !== undefined) body['expires_in_seconds'] = expires;
@@ -132,8 +145,8 @@ export async function cmdDrive(argv: string[]): Promise<void> {
     const body: Record<string, unknown> = {};
     const name = flag(args, '--name');
     if (name !== undefined) body['name'] = name;
-    if (takeSwitch(args, '--account')) body['visibility'] = 'account';
-    if (takeSwitch(args, '--private')) body['visibility'] = 'agent';
+    const visibility = visibilitySwitch(args);
+    if (visibility) body['visibility'] = visibility;
     const expires = wholeNumber(args, '--expires');
     if (expires !== undefined) body['expires_in_seconds'] = expires;
     const headers = await passportHeaders(args);

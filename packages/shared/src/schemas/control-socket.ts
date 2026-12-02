@@ -54,7 +54,7 @@ export const ControlDecisionRequest = z.object({
     .nullable(),
   actor: z.object({ kind: z.enum(['agent', 'owner', 'member']) }),
   action: z.object({ type: z.union([ControlActionTypeEnum, z.literal('test')]) }),
-  target: z.record(z.unknown()),
+  target: z.record(z.string(), z.unknown()),
   amount: z
     .object({
       max_cents: z.number().int().nonnegative().nullable(),
@@ -269,9 +269,9 @@ export const ControlDecisionView = z.object({
   charged: z.boolean(),
   request_digest: z.string(),
   /** The request as sent, for a refusal or an unreachable server, within its retention. */
-  request: z.record(z.unknown()).nullable(),
+  request: z.record(z.string(), z.unknown()).nullable(),
   /** Which rule of a hosted policy refused (policy, revision, section, rule, code): its side only, never a value from the call. */
-  evidence: z.record(z.unknown()).nullable(),
+  evidence: z.record(z.string(), z.unknown()).nullable(),
   created_at: z.string(),
 });
 export type ControlDecisionView = z.infer<typeof ControlDecisionView>;

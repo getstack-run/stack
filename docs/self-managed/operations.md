@@ -47,6 +47,10 @@ Database changes are their own step and run before the new version starts: the `
 
 With a licence that includes `siem`, set `STACK_SIEM_SYSLOG_URL` and/or `STACK_SIEM_HTTP_URL`. Records are sent in order, from the moment export first runs, and again when a collector failed them, so a collector that is down is caught up and a record can arrive twice: each carries its id, and a collector drops a repeat by the pair of stream and id. Syslog is RFC 5424 (over UDP, or TCP and TLS with octet counting); HTTP is newline-delimited JSON with the bearer token. Only HTTPS is acknowledged: a datagram the network drops, or bytes a TCP collector lost after taking them, are not seen and not sent again, so a collector that must not lose a record uses HTTPS. Only the public fields of a row are sent. One API machine exports at a time. The formats, the delivery rules and what a collector must do are the open specification `spec/siem-export/SPEC.md`, and the `siem-collector` suite of `spec/conformance` tests a collector against it.
 
+## Behind a proxy
+
+The engine takes a caller's address from `X-Forwarded-For` (it trusts one proxy in front of it), and the request limits and the addresses it records follow from it. Your proxy must overwrite that header with the address it saw, never append to it: a proxy that appends keeps whatever the caller wrote first, and the caller can then pick its own address and reset its limits.
+
 ## What the install talks to
 
 By default: your Postgres, Redis and archive, and the services your agents call through the proxy. Nothing goes to STACK. Only if you set them: `STACK_NETWORK_URL` (STACK's network services), `SENTRY_DSN`, an SMTP server or Resend, and the OAuth providers you configure. The images contain no analytics. Email footers and links name your own address and load no remote images.

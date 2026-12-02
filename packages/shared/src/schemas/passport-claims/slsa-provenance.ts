@@ -48,8 +48,8 @@ export const SlsaProvenanceClaim = z.object({
       digest: z.record(z.string(), z.string()),
       entry_point: z.string().optional(),
     }).optional(),
-    parameters: z.record(z.unknown()).optional(),
-    environment: z.record(z.unknown()).optional(),
+    parameters: z.record(z.string(), z.unknown()).optional(),
+    environment: z.record(z.string(), z.unknown()).optional(),
   }).optional(),
 
   /** Cryptographic digest(s) of the built artifact the claim attests. */

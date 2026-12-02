@@ -21,11 +21,12 @@ const WimseIssuerCreateInput = z.object({
   jwks_uri: z.string().url().regex(/^https:\/\//, 'jwks_uri must use https://'),
   audience: z.string().max(512).optional().nullable(),
   jwks_cache_ttl_seconds: z.number().int().min(60).max(3600).optional(),
-  workload_id_mapping_policy_json: z.record(z.string(), WorkloadIdMappingEntry).default({}),
+  workload_id_mapping_policy_json: z.record(z.string(), WorkloadIdMappingEntry).prefault({}),
   rate_limit_per_second: z.number().int().min(1).max(100_000).optional().nullable(),
   active: z.boolean().optional(),
 });
-const WimseIssuerUpdateInput = WimseIssuerCreateInput.partial();
+// An update names only what it changes: the mapping policy has no default here, so leaving it out keeps the stored one.
+export const WimseIssuerUpdateInput = WimseIssuerCreateInput.extend({ workload_id_mapping_policy_json: z.record(z.string(), WorkloadIdMappingEntry) }).partial();
 
 async function validateWimseMappingPolicy(
   services: Services,

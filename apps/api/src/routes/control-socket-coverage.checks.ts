@@ -83,6 +83,8 @@ export const HOSTED_ASKED_ONLY: readonly string[] = [
   'post.forward',
   'post.scan',
   'post.shred',
+  'rentahuman.pay',
+  'rentahuman.post',
   'site.publish',
   'skill.invoke',
   'sms.send',
@@ -91,6 +93,9 @@ export const HOSTED_ASKED_ONLY: readonly string[] = [
   'wake.deliver',
   'wallet.payment',
   'workspace.exec',
+  'computer.act',
+  'computer.read',
+  'computer.share',
 ];
 
 /** The action kinds the tables' asked routes name. */

@@ -139,36 +139,134 @@ export class RecipientOptedOutError extends StackError {
 }
 
 /**
- * 422 `DESTINATION_NOT_AVAILABLE`: texts and calls to this number are not available. `reason` is `no_price` (Twilio has
- * no price for the destination, so STACK cannot charge it at cost) or `refused_by_twilio` (Twilio's own geographic
- * permissions or high-risk number blocking do not allow it from this account's number). Nothing was charged.
+ * 422 `DESTINATION_NOT_AVAILABLE`: texts and calls to this number are not available from the number the request used. `reason`
+ * is `no_price` (Twilio has no price for the destination, so STACK cannot charge it at cost), `refused_by_twilio` (Twilio's own
+ * geographic permissions or high-risk number blocking do not allow it from this account's number), `refused_by_provider` (the
+ * number's carrier refused the destination) or `number_cannot_text` (this kind of number does not send texts). When another kind of
+ * number reaches the destination, `reachableWith` names it with its monthly price and the account's own number of that kind, if
+ * any: tell the user and let them decide, then send again with that number as `from`. STACK never switches a number itself.
+ * Nothing was charged.
  */
 export class DestinationNotAvailableError extends StackError {
   readonly reason: string;
+  /** The account number the request was made from, when the refusal names it. */
+  readonly from: string;
+  /** A kind of number that does reach the destination, with what it would cost; null when the refusal names none. */
+  readonly reachableWith: ReachableWith | null;
   constructor(message: string, status: number, details?: unknown) {
     super(message, 'DESTINATION_NOT_AVAILABLE', status, details);
     this.name = 'DestinationNotAvailableError';
-    this.reason = text(errorDetails(details)['reason']);
+    const fields = errorDetails(details);
+    this.reason = text(fields['reason']);
+    this.from = text(fields['from']);
+    this.reachableWith = reachableWith(fields['reachable_with']);
   }
 }
 
-/** 503 `BROWSER_TIME_USED_UP`: the browser time STACK has for this month is spent. Nothing was charged; browsers are available again when the month turns. */
-export class BrowserTimeUsedUpError extends StackError {
-  readonly provider: string;
+/** A kind of phone number that reaches a destination: what it is, what it reaches and costs, and the account's own number of that kind, if any. */
+export interface ReachableWith {
+  kind: string;
+  provider: string;
+  monthlyCents: number | null;
+  reaches: string;
+  accountNumber: string | null;
+}
+
+function reachableWith(value: unknown): ReachableWith | null {
+  if (!value || typeof value !== 'object') return null;
+  const fields = value as Record<string, unknown>;
+  return {
+    kind: text(fields['kind']),
+    provider: text(fields['provider']),
+    monthlyCents: typeof fields['monthly_cents'] === 'number' ? fields['monthly_cents'] : null,
+    reaches: text(fields['reaches']),
+    accountNumber: typeof fields['account_number'] === 'string' ? fields['account_number'] : null,
+  };
+}
+
+/** One of the account's phone numbers, as a refusal lists it. */
+export interface HeldPhoneNumber {
+  number: string;
+  kind: string | null;
+  provider: string;
+}
+
+function heldNumbers(value: unknown): HeldPhoneNumber[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): HeldPhoneNumber[] => {
+    if (!entry || typeof entry !== 'object') return [];
+    const fields = entry as Record<string, unknown>;
+    return [{ number: text(fields['number']), kind: typeof fields['kind'] === 'string' ? fields['kind'] : null, provider: text(fields['provider']) }];
+  });
+}
+
+/**
+ * 422 `PHONE_NUMBER_REQUIRED`: the account holds several phone numbers and the request named none. Send `from` with one of
+ * `numbers`. STACK never picks a number for the caller. Nothing was sent or charged.
+ */
+export class PhoneNumberRequiredError extends StackError {
+  readonly numbers: HeldPhoneNumber[];
   constructor(message: string, status: number, details?: unknown) {
-    super(message, 'BROWSER_TIME_USED_UP', status, details);
-    this.name = 'BrowserTimeUsedUpError';
-    this.provider = text(errorDetails(details)['provider']);
+    super(message, 'PHONE_NUMBER_REQUIRED', status, details);
+    this.name = 'PhoneNumberRequiredError';
+    this.numbers = heldNumbers(errorDetails(details)['numbers']);
   }
 }
 
-/** 503 `BROWSER_SESSION_LENGTH_REFUSED`: the browser plan does not allow a session this long. Nothing was charged; retrying does not help. */
-export class BrowserSessionLengthRefusedError extends StackError {
-  readonly provider: string;
+/** 404 `PHONE_NUMBER_NOT_HELD`: the number named (`from`, or the one to release) is not one of the account's. Nothing was sent or charged. */
+export class PhoneNumberNotHeldError extends StackError {
   constructor(message: string, status: number, details?: unknown) {
-    super(message, 'BROWSER_SESSION_LENGTH_REFUSED', status, details);
-    this.name = 'BrowserSessionLengthRefusedError';
-    this.provider = text(errorDetails(details)['provider']);
+    super(message, 'PHONE_NUMBER_NOT_HELD', status, details);
+    this.name = 'PhoneNumberNotHeldError';
+  }
+}
+
+/**
+ * 422 `CALL_WAY_NOT_AVAILABLE`: the way the call was asked to be held (`held_by`) is not one this number's carrier offers
+ * (`held_by: 'provider'` needs an AgentPhone number). `availableWith` names the kind of number that offers it, its monthly price
+ * and the account's own number of that kind, or is null when none does. Nothing was held or dialled.
+ */
+export class CallWayNotAvailableError extends StackError {
+  readonly heldBy: string;
+  readonly from: string;
+  readonly availableWith: ReachableWith | null;
+  constructor(message: string, status: number, details?: unknown) {
+    super(message, 'CALL_WAY_NOT_AVAILABLE', status, details);
+    this.name = 'CallWayNotAvailableError';
+    const fields = errorDetails(details);
+    this.heldBy = text(fields['held_by']);
+    this.from = text(fields['from']);
+    this.availableWith = reachableWith(fields['available_with']);
+  }
+}
+
+/** 409 `NUMBER_BUSY`: the number already has a call on the line and its carrier carries one call at a time on a number. Hang that call up, or name another number. Nothing was held or dialled. */
+export class NumberBusyError extends StackError {
+  readonly from: string;
+  constructor(message: string, status: number, details?: unknown) {
+    super(message, 'NUMBER_BUSY', status, details);
+    this.name = 'NumberBusyError';
+    this.from = text(errorDetails(details)['from']);
+  }
+}
+
+/** 409 `CALL_VOICE_FIXED`: the voice of a call cannot change once it has started on this number's carrier. Hang up and place the call again with the voice wanted. */
+export class CallVoiceFixedError extends StackError {
+  readonly callId: string;
+  constructor(message: string, status: number, details?: unknown) {
+    super(message, 'CALL_VOICE_FIXED', status, details);
+    this.name = 'CallVoiceFixedError';
+    this.callId = text(errorDetails(details)['call_id']);
+  }
+}
+
+/** 409 `CALL_HELD_BY_PROVIDER`: the carrier's own model holds this call, so it cannot be spoken on, given keys or a new voice. It can be read and hung up. */
+export class CallHeldByProviderError extends StackError {
+  readonly callId: string;
+  constructor(message: string, status: number, details?: unknown) {
+    super(message, 'CALL_HELD_BY_PROVIDER', status, details);
+    this.name = 'CallHeldByProviderError';
+    this.callId = text(errorDetails(details)['call_id']);
   }
 }
 
@@ -637,14 +735,22 @@ export function apiError(message: string, code: string, status: number, details?
       return new RecipientOptedOutError(message, status, details);
     case 'PROVIDER_CAPACITY_UNAVAILABLE':
       return new ProviderCapacityUnavailableError(message, status, details);
-    case 'BROWSER_TIME_USED_UP':
-      return new BrowserTimeUsedUpError(message, status, details);
-    case 'BROWSER_SESSION_LENGTH_REFUSED':
-      return new BrowserSessionLengthRefusedError(message, status, details);
     case 'ACCOUNT_CALL_FAILED':
       return new AccountCallFailedError(message, status, details);
     case 'DESTINATION_NOT_AVAILABLE':
       return new DestinationNotAvailableError(message, status, details);
+    case 'PHONE_NUMBER_REQUIRED':
+      return new PhoneNumberRequiredError(message, status, details);
+    case 'PHONE_NUMBER_NOT_HELD':
+      return new PhoneNumberNotHeldError(message, status, details);
+    case 'CALL_WAY_NOT_AVAILABLE':
+      return new CallWayNotAvailableError(message, status, details);
+    case 'NUMBER_BUSY':
+      return new NumberBusyError(message, status, details);
+    case 'CALL_VOICE_FIXED':
+      return new CallVoiceFixedError(message, status, details);
+    case 'CALL_HELD_BY_PROVIDER':
+      return new CallHeldByProviderError(message, status, details);
     case 'TOOL_PRICE_REFUSED':
       return new ToolPriceRefusedError(message, status, details);
     case 'TOOLS_UNAVAILABLE':

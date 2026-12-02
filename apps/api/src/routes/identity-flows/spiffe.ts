@@ -39,12 +39,13 @@ const TrustDomainCreateInput = z.object({
   jwks_uri: z.string().url().regex(/^https:\/\//, 'jwks_uri must use https://'),
   audience: z.string().max(512).optional().nullable(),
   jwks_cache_ttl_seconds: z.number().int().min(60).max(3600).optional(),
-  spiffe_id_mapping_policy_json: z.record(z.string(), SpiffeIdMappingEntry).default({}),
+  spiffe_id_mapping_policy_json: z.record(z.string(), SpiffeIdMappingEntry).prefault({}),
   rate_limit_per_second: z.number().int().min(1).max(100_000).optional().nullable(),
   active: z.boolean().optional(),
 });
 
-const TrustDomainUpdateInput = TrustDomainCreateInput.partial();
+// An update names only what it changes: the mapping policy has no default here, so leaving it out keeps the stored one.
+export const TrustDomainUpdateInput = TrustDomainCreateInput.extend({ spiffe_id_mapping_policy_json: z.record(z.string(), SpiffeIdMappingEntry) }).partial();
 
 /**
  * Validate that every key in `spiffe_id_mapping_policy_json` is a

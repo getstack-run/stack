@@ -229,6 +229,15 @@ export {
   type StackToolAnnotation,
 } from './tool-annotations.js';
 export {
+  APPROVAL_SENTENCES,
+  directoryApprovalSentence,
+  TOOL_APPROVAL,
+  toolsThatMoveMoney,
+  type ApprovalKind,
+  type ToolApprovalRow,
+  type ToolClass,
+} from './tool-approval.js';
+export {
   DIRECTORY_MONEY_TOOLS,
   directoryClientKindOf,
   directoryHiddenToolsFor,
@@ -237,6 +246,7 @@ export {
 } from './directory-policy.js';
 export {
   annotationsOf,
+  directoryApprovalOf,
   directoryDescriptionsOf,
   directoryExclusionsOf,
   DIRECTORY_EXCLUDED_TOOLS,

@@ -18,6 +18,17 @@ function build(repo: Record<string, unknown>, governance: Record<string, unknown
   return new ControlReviewService({ repo: repo as never, governance: governance as never });
 }
 
+describe('where a person decides a held action', () => {
+  it('names the approval and its page for a review of this customer, and nothing for any other ref', async () => {
+    const get = vi.fn(async (operatorId: string, id: string) => (operatorId === 'op_1' && id === 'crv_1' ? row() : null));
+    const service = build({ get }, { approvalUrl: (id: string) => `https://dash.example/app/approve/${id}` });
+    expect(await service.approvalLinkOf('op_1', 'crv_1')).toEqual({ approval_id: 'gvr_1', approval_url: 'https://dash.example/app/approve/gvr_1' });
+    // Another customer's review and an unknown ref read the same: no link.
+    expect(await service.approvalLinkOf('op_2', 'crv_1')).toBeNull();
+    expect(await service.approvalLinkOf('op_1', 'crv_missing')).toBeNull();
+  });
+});
+
 describe('opening a held action', () => {
   it('creates the approval a person sees, bound to this review and this exact call', async () => {
     const createPending = vi.fn(async () => ({ row: { id: 'gvr_new', expires_at: new Date(Date.now() + 86_400_000) }, approvalUrl: 'https://dash.example/app/approve/gvr_new', partner: false }));

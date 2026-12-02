@@ -11,7 +11,7 @@ export function validateProxyRequest(request: ProxyHttpRequest): ParsedProxyRequ
   const parsed = ProxyRequestInput.safeParse(request.body);
   if (!parsed.success) {
     throw new StackError(
-      parsed.error.errors.map((e) => e.message).join(', '),
+      parsed.error.issues.map((e) => e.message).join(', '),
       'INVALID_REQUEST',
       400,
     );

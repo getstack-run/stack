@@ -1,7 +1,7 @@
 # STACK MCP Tool Definitions
 
 **Specification:** STACK MCP Tool Definitions
-**Version:** 2.6.0
+**Version:** 3.2.0
 **Status:** Stable
 **Licence:** Apache-2.0
 
@@ -17,7 +17,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RF
 
 <!-- spec:generated:mcp-counts -->
 
-The standard profile has 406 tools; the directory profile serves 405 of them. 185 are answered by the engine and 221 by STACK's network (`served_by`). The full reference is [TOOLS.md](TOOLS.md) and the machine-readable catalog is [tools.json](tools.json).
+The standard profile has 445 tools; the directory profile serves 444 of them. 185 are answered by the engine and 260 by STACK's network (`served_by`). The full reference is [TOOLS.md](TOOLS.md) and the machine-readable catalog is [tools.json](tools.json).
 
 <!-- /spec:generated -->
 
@@ -46,7 +46,7 @@ Two profiles are defined:
 | Profile | Purpose |
 |---|---|
 | `standard` | The full catalog, for a customer's own agents and clients. |
-| `directory` | The catalog as served to public connector directories. It omits only the platform-staff tools. A session whose client is ChatGPT, or cannot be identified, is not listed the tools that pay, buy, top up or move money (`stack_request_wallet_payment`, `stack_browser_checkout`, `stack_report_purchase_result`, `stack_start_wallet_top_up`, `stack_join_rentahuman`, `stack_join_rentahuman_complete`, `stack_fund_rentahuman`, `stack_fund_rentahuman_complete`, `stack_order_making` and `stack_place_making_order`); `tools.json` lists them as served in the directory profile, as other clients see it. Every money action in a directory session is held for a person's approval each time. |
+| `directory` | The catalog as served to public connector directories. It omits only the platform-staff tools. A session whose client is ChatGPT, or cannot be identified, is not listed the tools that pay, buy, top up or pay out (`stack_request_wallet_payment`, `stack_browser_checkout`, `stack_report_purchase_result`, `stack_start_wallet_top_up`, `stack_order_making`, `stack_place_making_order`, `stack_post_rentahuman_job`, `stack_pay_rentahuman_worker` and `stack_service_call_tool`); `tools.json` lists them as served in the directory profile, as other clients see it, and each directory tool's `directory_clients` says which of `claude` and `chatgpt` are listed it. Every tool of the directory profile that is not read-only ends its description with one sentence that says how approval works for it: whether anything asks a person, whose card or balance is charged and who sets the payee and amount. In a connector chat a person approves each call and each browser task, and every wallet payment, making order, RentAHuman job post and worker payment waits for a person's approval on the approval page whatever the trust setting; a card purchase is approved by the customer on their own device; sends, shares, publishes and deletes are not held by STACK and run when called unless the customer's own control rules hold them. |
 
 A tool's `profiles` array in `tools.json` lists where it is served. A profile never adds a tool that the standard profile lacks.
 
@@ -111,7 +111,7 @@ A tool whose `pieces` is empty is part of the core (passports and Missions, conn
 | Group | Tools | Agent | Owner | Both | On demand |
 |---|---|---|---|---|---|
 | `accountability` | 5 | 2 | 2 | 1 | 2 |
-| `accounts` | 72 | 1 | 24 | 47 | 41 |
+| `accounts` | 83 | 1 | 25 | 57 | 52 |
 | `agents` | 9 | 0 | 9 | 0 | 9 |
 | `approvals` | 2 | 0 | 2 | 0 | 0 |
 | `audit` | 4 | 0 | 4 | 0 | 4 |
@@ -142,7 +142,7 @@ A tool whose `pieces` is empty is part of the core (passports and Missions, conn
 | `payments` | 8 | 0 | 0 | 8 | 6 |
 | `post` | 19 | 0 | 8 | 11 | 16 |
 | `proxy` | 9 | 0 | 2 | 7 | 6 |
-| `rentahuman` | 5 | 2 | 0 | 3 | 5 |
+| `rentahuman` | 15 | 0 | 0 | 15 | 15 |
 | `security` | 12 | 0 | 10 | 2 | 11 |
 | `services` | 14 | 0 | 11 | 3 | 7 |
 | `signed-records` | 4 | 0 | 4 | 0 | 2 |
@@ -153,6 +153,7 @@ A tool whose `pieces` is empty is part of the core (passports and Missions, conn
 | `wake` | 13 | 0 | 10 | 3 | 11 |
 | `webhooks` | 4 | 0 | 4 | 0 | 4 |
 | `website` | 11 | 0 | 2 | 9 | 9 |
+| `work` | 18 | 0 | 0 | 18 | 16 |
 
 <!-- /spec:generated -->
 

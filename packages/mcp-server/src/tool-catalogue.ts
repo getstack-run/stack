@@ -1,20 +1,22 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { McpServer, type ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { normalizeObjectSchema } from '@modelcontextprotocol/sdk/server/zod-compat.js';
-import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { z } from 'zod';
+import { zodToJsonSchema } from '@stack/shared';
 import type { ApiFn, ApiRawFn } from './api-client.js';
 import { directoryHiddenToolsFor, type DirectoryClientKind } from './directory-policy.js';
 import { exposureOf, LOAD_ON_DEMAND_META, type ToolExposure, type ToolGroupsLoaded } from './exposure.js';
 import {
   annotationsOf,
+  directoryApprovalOf,
   directoryDescriptionsOf,
   directoryExclusionsOf,
   orderedToolModules,
   type McpToolModule,
 } from './modules.js';
 import type { McpProfile, StackToolAnnotation } from './tool-annotations.js';
+import { directoryApprovalSentence } from './tool-approval.js';
 import { toolInputSchema } from './tool-arguments.js';
 import type { ToolContext, ToolRegistrar, ToolRegistrationOptions } from './tools/context.js';
 
@@ -147,6 +149,7 @@ function buildCatalogue(
   const moduleAnnotations: Readonly<Record<string, StackToolAnnotation>> = annotationsOf(modules);
   const directoryExcluded = directoryExclusionsOf(modules);
   const directoryDescriptions = directoryDescriptionsOf(modules);
+  const approvalRows = directoryApprovalOf(modules);
   // A directory session's own list: the money tools stay out unless its client is positively identified as another one.
   const directoryHidden = profile === 'directory' ? directoryHiddenToolsFor(directoryClient) : new Set<string>();
   const exposure = exposureOf(modules);
@@ -168,9 +171,12 @@ function buildCatalogue(
       if (!annotation) throw new Error(`MCP tool ${name} has no annotation entry`);
       if (profile === 'directory' && (Object.hasOwn(directoryExcluded, name) || directoryHidden.has(name))) return;
       const forDirectory = profile === 'directory' ? options?.forDirectory : undefined;
-      const registeredDescription = forDirectory?.description
+      const baseDescription = forDirectory?.description
         ?? (profile === 'directory' ? directoryDescriptions[name] : undefined)
         ?? description;
+      // A directory lists how approval works in the tool itself: one sentence for each tool that is not read-only.
+      const approvalSentence = profile === 'directory' && !annotation.readOnlyHint ? directoryApprovalSentence(name, approvalRows) : undefined;
+      const registeredDescription = approvalSentence ? `${baseDescription} ${approvalSentence}` : baseDescription;
       const inputSchema: z.ZodRawShape = forDirectory?.shape ?? shape;
       const toolExposure = exposure[name];
       if (!toolExposure) throw new Error(`MCP tool ${name} has no exposure entry`);
@@ -232,6 +238,14 @@ function buildCatalogue(
  * `server/mcp.js`), so the list is the one a server that registered the tool itself would give. The whole list of every
  * tool set is pinned against it by the loaded-list tests.
  */
+/** An empty shape, or the plain object the SDK makes of one (no fields, unknown keys not refused). */
+function isEmptyRawShape(schema: unknown): boolean {
+  if (typeof schema !== 'object' || schema === null) return false;
+  const def = (schema as { _zod?: { def?: { type?: string; shape?: object; catchall?: unknown } } })._zod?.def;
+  if (!('_zod' in schema)) return Object.keys(schema).length === 0;
+  return def?.type === 'object' && def.catchall === undefined && Object.keys(def.shape ?? {}).length === 0;
+}
+
 function definitionOf(name: string, registered: SharedRegisteredTool): Tool {
   const tool = registered as unknown as {
     title?: string;
@@ -242,13 +256,16 @@ function definitionOf(name: string, registered: SharedRegisteredTool): Tool {
     execution?: Tool['execution'];
     _meta?: Tool['_meta'];
   };
-  const inputObject = normalizeObjectSchema(tool.inputSchema as never);
+  // A tool registered with an empty shape (no arguments, unknown ones not refused) is listed as a plain empty object,
+  // as the SDK lists it: no `additionalProperties`.
+  const emptyShape = isEmptyRawShape(tool.inputSchema);
+  const inputObject = emptyShape ? undefined : normalizeObjectSchema(tool.inputSchema as never);
   const definition: Record<string, unknown> = {
     name,
     title: tool.title,
     description: tool.description,
     inputSchema: inputObject
-      ? withoutDialect(toJsonSchemaCompat(inputObject, { strictUnions: true, pipeStrategy: 'input' }))
+      ? withoutDialect(zodToJsonSchema(inputObject as never, { refs: 'root' }))
       : { type: 'object', properties: {} },
     annotations: tool.annotations,
     // `forbidden` is what a tool with no `execution` means (MCP, tasks), so it is not spelled out 400 times.
@@ -257,7 +274,7 @@ function definitionOf(name: string, registered: SharedRegisteredTool): Tool {
   };
   if (tool.outputSchema) {
     const outputObject = normalizeObjectSchema(tool.outputSchema as never);
-    if (outputObject) definition['outputSchema'] = withoutDialect(toJsonSchemaCompat(outputObject, { strictUnions: true, pipeStrategy: 'output' }));
+    if (outputObject) definition['outputSchema'] = withoutDialect(zodToJsonSchema(outputObject as never, { refs: 'root' }));
   }
   return definition as unknown as Tool;
 }

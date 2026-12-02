@@ -53,7 +53,7 @@ export interface Intent {
   // Zod schema for the params object. `any` in the public type because
   // each intent's params shape is different; the `defineIntent` helper
   // preserves strong typing at the callsite.
-  params: z.ZodType<unknown, z.ZodTypeDef, unknown>;
+  params: z.ZodType<unknown, unknown>;
   expand: (params: unknown) => Constraint[];
 }
 
@@ -82,6 +82,6 @@ export function defineIntent<TSchema extends z.ZodType>(def: {
 // Agent-side reference that travels over the wire. Server expands it.
 export const IntentRef = z.object({
   name: z.string().min(1).max(128),
-  params: z.record(z.unknown()).default({}),
+  params: z.record(z.string(), z.unknown()).prefault({}),
 });
 export type IntentRef = z.infer<typeof IntentRef>;

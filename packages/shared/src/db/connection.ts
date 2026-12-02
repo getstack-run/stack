@@ -7,8 +7,9 @@ export { engineSchema };
 export type EngineSchema = typeof engineSchema;
 
 /**
- * The most connections one handle opens: 20. A test run on one shared Postgres server sets STACK_DB_POOL_MAX lower, so that its many
- * workers, each with several handles, stay under the server's connection limit instead of being refused ("too many connections").
+ * The most connections one handle opens: 20 unless STACK_DB_POOL_MAX says otherwise. A deployment sets it in each app's configuration so that
+ * all processes together stay under the managed database's pooler. A test run on one shared Postgres server sets it lower, so that its
+ * many workers, each with several handles, stay under the server's connection limit instead of being refused ("too many connections").
  */
 function poolMax(): number {
   const wanted = Number(process.env['STACK_DB_POOL_MAX']);

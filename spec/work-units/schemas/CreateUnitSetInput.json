@@ -1,0 +1,92 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:stack:spec:work-units:1:CreateUnitSetInput",
+  "title": "CreateUnitSetInput",
+  "type": "object",
+  "properties": {
+    "repository_key": {
+      "type": "string",
+      "pattern": "^(sha256:[0-9a-f]{64}|folder:[^\\u0000-\\u001f]{1,200})$"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "plan",
+        "beads",
+        "manual"
+      ],
+      "default": "manual"
+    },
+    "set": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "outcome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              },
+              "waits_for": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              },
+              "check": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "proves_goal": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "required": [
+              "key",
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 200
+        }
+      },
+      "required": [
+        "title",
+        "outcome",
+        "units"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "repository_key",
+    "set"
+  ],
+  "additionalProperties": false
+}

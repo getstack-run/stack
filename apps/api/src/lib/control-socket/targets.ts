@@ -48,6 +48,11 @@ export const controlTargets = {
     return { provider: input.provider, endpoint: input.endpoint, ...(input.tool ? { tool: input.tool } : {}) };
   },
 
+  /** A job through STACK on RentAHuman: what is being done and, for a post, how many seats; never the job's words. */
+  rentahuman(input: { operation: 'post' | 'pay'; seats?: number; jobId?: string }): Target {
+    return { provider: 'rentahuman', operation: input.operation, ...(input.seats !== undefined ? { seats: input.seats } : {}), ...(input.jobId ? { job_id: input.jobId } : {}) };
+  },
+
   /** Everyone the email reaches: To, Cc and Bcc alike, once each (the decider is told who, never in which of them). */
   emailSend(input: { to: string | readonly string[] }): Target {
     const addresses = typeof input.to === 'string' ? [input.to] : input.to;
@@ -66,8 +71,18 @@ export const controlTargets = {
     return { recipients: [{ chat_id: input.chatId }], recipient_count: 1 };
   },
 
-  callStart(input: { to: string; maxSeconds: number }): Target {
-    return { recipients: [{ number: input.to }], recipient_count: 1, max_seconds: input.maxSeconds };
+  /**
+   * A call placed: who is called, the longest it may last, and, when STACK can say, the account's number it goes out on (`from`,
+   * E.164) and who holds it (`held_by`: `agent`, `stack` or `provider`). Neither carries a word of the call.
+   */
+  callStart(input: { to: string; maxSeconds: number; from?: string | null; heldBy?: string }): Target {
+    return {
+      recipients: [{ number: input.to }],
+      recipient_count: 1,
+      max_seconds: input.maxSeconds,
+      ...(input.from ? { from: input.from } : {}),
+      ...(input.heldBy ? { held_by: input.heldBy } : {}),
+    };
   },
 
   /**
@@ -75,8 +90,13 @@ export const controlTargets = {
    * and what the carrier vouches for it with (STIR/SHAKEN: A, B or C, or null), and the longest the conversation may last.
    * A caller's number can be faked; the attestation is what the carrier checked.
    */
-  callAnswer(input: { caller: string | null; attestation: 'A' | 'B' | 'C' | null; maxSeconds: number }): Target {
-    return { caller: { number: input.caller, attestation: input.attestation }, max_seconds: input.maxSeconds };
+  callAnswer(input: { caller: string | null; attestation: 'A' | 'B' | 'C' | null; maxSeconds: number; on?: string | null; heldBy?: string }): Target {
+    return {
+      caller: { number: input.caller, attestation: input.attestation },
+      max_seconds: input.maxSeconds,
+      ...(input.on ? { on: input.on } : {}),
+      ...(input.heldBy ? { held_by: input.heldBy } : {}),
+    };
   },
 
   /**
@@ -125,6 +145,21 @@ export const controlTargets = {
       stack_access: input.stackAccess,
       command_bytes: input.commandBytes,
     };
+  },
+
+  /** An action on the computer's screen (a click, typing, a key, a scroll). What is typed is never named: only how long it is. */
+  computerAct(input: { action: 'click' | 'type' | 'key' | 'scroll'; textLength?: number }): Target {
+    return { action: input.action, ...(input.textLength !== undefined ? { text_length: input.textLength } : {}) };
+  },
+
+  /** A screenshot of the computer's screen. */
+  computerRead(): Target {
+    return { action: 'screenshot' };
+  },
+
+  /** Making a link that shows the computer's screen to whoever holds it: what the link allows and how long it lasts. Never the link. */
+  computerShare(input: { mode: 'watch' | 'control'; expiresInHours: number }): Target {
+    return { mode: input.mode, expires_in_hours: input.expiresInHours };
   },
 
   accountOpen(input: { name: string; skip: readonly string[] }): Target {

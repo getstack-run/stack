@@ -51,6 +51,9 @@
         "sso_domain_add",
         "sso_config_change",
         "trust_widen",
+        "account_call_place",
+        "account_call_answer",
+        "account_browser_task",
         "intent_approve",
         "intent_approve_payment",
         "identity_settings_loosen",
@@ -135,6 +138,28 @@
       ]
     },
     "intent_preview": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "call_preview": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "browser_preview": {
       "anyOf": [
         {
           "type": "object",

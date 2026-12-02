@@ -183,6 +183,23 @@ function approvalNextStep(code: string, approvalId: string | undefined, askedInC
   }
 }
 
+/**
+ * The control link of a refused password, read field by field: a web address, when it ends and its mode, and nothing else
+ * the API's details might carry. Anything that is not that shape is no link.
+ */
+function controlLinkOf(value: unknown): { url: string; expires_at: string; mode: string } | undefined {
+  if (value === null || typeof value !== 'object') return undefined;
+  const { url, expires_at: expiresAt, mode } = value as { url?: unknown; expires_at?: unknown; mode?: unknown };
+  if (typeof url !== 'string' || typeof expiresAt !== 'string' || typeof mode !== 'string') return undefined;
+  try {
+    const { protocol } = new URL(url);
+    if (protocol !== 'https:' && protocol !== 'http:') return undefined;
+  } catch {
+    return undefined;
+  }
+  return { url, expires_at: expiresAt, mode };
+}
+
 /** Throws the Error a handler surfaces for a response that is not 2xx. */
 export function throwApiError(response: ApiResponse, call?: string, askedInChat = false): never {
   const err = errorBodyOf(response);
@@ -203,6 +220,52 @@ export function throwApiError(response: ApiResponse, call?: string, askedInChat 
       approval_id: err.details?.approval_id,
       next_step: approvalNextStep(err.code, err.details?.approval_id),
     }));
+  }
+  // An action the customer's controls hold for a person: the refusal carries the ref the same call is asked again with once
+  // the owner approved it, and the words of the refusal alone would drop it.
+  if (err?.code === 'CONTROL_DENIED') {
+    const retry = err.details?.['retry'];
+    const ref = retry !== null && typeof retry === 'object' ? (retry as { ref?: unknown }).ref : undefined;
+    if (typeof ref === 'string' && ref !== '') {
+      const rawUrl = err.details?.['approval_url'];
+      const approvalUrl = typeof rawUrl === 'string' && rawUrl !== '' ? rawUrl : undefined;
+      throw new Error(JSON.stringify({
+        code: err.code,
+        message: err.message,
+        reason_code: err.details?.['reason_code'],
+        decision_id: err.details?.['decision_id'],
+        retry,
+        ...(approvalUrl ? { approval_id: err.details?.['approval_id'], approval_url: approvalUrl } : {}),
+        next_step: `A person has to approve this action: ${approvalUrl ? 'give them approval_url to open and decide it (the owner also finds it among the pending approvals in the Console)' : 'the owner decides it on its approval page in the Console, where it is listed among the pending approvals'}. Once they have, ask again with the same input and control_ref set to ${ref}.`,
+      }));
+    }
+  }
+  // A password is never typed through a tool on a connector session: the owner types it on the browser's computer through the control
+  // link the refusal carries. The message points at that link, so the link has to reach the chat; the words alone would drop it.
+  if (err?.code === 'BROWSER_PASSWORD_REFUSED') {
+    const control = controlLinkOf(err.details?.['control']);
+    throw new Error(JSON.stringify({
+      code: err.code,
+      message: err.message,
+      ...(control ? { control } : {}),
+      next_step: control
+        ? 'Give the person control.url to open now: only the signed-in owner can open it, and it stops working at control.expires_at. They type the password there themselves. When they say they have, carry on with the next step. Never type it yourself.'
+        : 'There is no control link to give. Tell the person that the password has to be typed by the owner on the browser\'s computer, and that STACK could not make a link for it just now. Never type it yourself.',
+    }));
+  }
+  // A provider that refused the request and said why (the toll-free verification's form): its own explanation is in the details of
+  // the refusal, and the words alone would drop it. It goes to the caller who sent the request and nowhere else.
+  if (err?.code === 'ACCOUNT_SEND_FAILED') {
+    const providerMessage = err.details?.['provider_message'];
+    if (typeof providerMessage === 'string' && providerMessage !== '') {
+      const moreInfo = err.details?.['provider_more_info'];
+      throw new Error(JSON.stringify({
+        code: err.code,
+        message: err.message,
+        provider_message: providerMessage,
+        ...(typeof moreInfo === 'string' && moreInfo !== '' ? { provider_more_info: moreInfo } : {}),
+      }));
+    }
   }
   // A service with several connections and a call that named none: the names the caller may pass as `connection`.
   if (err?.code === 'CONNECTION_AMBIGUOUS') {

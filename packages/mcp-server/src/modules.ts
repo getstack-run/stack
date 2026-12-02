@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { StackToolAnnotation } from './tool-annotations.js';
+import { TOOL_APPROVAL, type ToolApprovalRow } from './tool-approval.js';
 import type { ModuleExposure } from './exposure.js';
 import { ENGINE_EXPOSURE } from './engine-exposure.js';
 import type { ToolContext, ToolRegistrar } from './tools/context.js';
@@ -67,6 +68,11 @@ export interface McpToolModule {
    * `forDirectory.description` at its registration wins; the standard profile never reads this.
    */
   directoryDescriptions?: Readonly<Record<string, string>>;
+  /**
+   * How approval works for the group's tools the engine's table (`TOOL_APPROVAL`) does not name: a deployment's own.
+   * The directory profile ends such a tool's description with the sentence of its row.
+   */
+  directoryApproval?: Readonly<Record<string, ToolApprovalRow>>;
   /** Registered only for a platform-staff session: a session without it never lists these. */
   staffOnly?: boolean;
   register(server: ToolRegistrar, ctx: ToolContext): void;
@@ -166,6 +172,18 @@ export function directoryDescriptionsOf(modules: readonly McpToolModule[]): Read
     for (const [name, text] of Object.entries(module.directoryDescriptions ?? {})) {
       if (Object.hasOwn(merged, name)) throw new Error(`MCP tool ${name} has two directory descriptions`);
       merged[name] = text;
+    }
+  }
+  return merged;
+}
+
+/** The engine's table of how approval works with the rows the modules bring; two rows for one tool are a wiring mistake. */
+export function directoryApprovalOf(modules: readonly McpToolModule[]): Readonly<Record<string, ToolApprovalRow>> {
+  const merged: Record<string, ToolApprovalRow> = { ...TOOL_APPROVAL };
+  for (const module of modules) {
+    for (const [name, row] of Object.entries(module.directoryApproval ?? {})) {
+      if (Object.hasOwn(merged, name)) throw new Error(`MCP tool ${name} has two rows of how approval works`);
+      merged[name] = row;
     }
   }
   return merged;

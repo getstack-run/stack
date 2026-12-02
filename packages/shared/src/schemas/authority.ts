@@ -189,7 +189,7 @@ export type AuthorityActionScope = z.infer<typeof AuthorityActionScope>;
 /** The fixed, provider-neutral scope carried by an authority binding. */
 export const AuthorityScope = z.object({
   actions: z.array(AuthorityActionScope).min(1).max(128),
-  limits: JsonObject.default({}),
+  limits: JsonObject.prefault({}),
 });
 export type AuthorityScope = z.infer<typeof AuthorityScope>;
 

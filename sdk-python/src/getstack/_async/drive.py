@@ -204,7 +204,8 @@ class AsyncDriveService:
     ) -> dict[str, Any]:
         """Change who sees a file or when it ends. The agent that wrote it, or the owner.
 
-        ``DRIVE_READ_ONLY`` (409) while the drive is read-only. The end of a file that arrived with an email cannot
+        ``visibility`` is ``agent``, ``account`` or ``member`` (private to the person signed in; it ends the file's
+        share links). ``DRIVE_READ_ONLY`` (409) while the drive is read-only. The end of a file that arrived with an email cannot
         be changed (409): copy it to keep it.
         """
         body = update_body(visibility, expires_in_seconds, remove_expiry)
@@ -226,7 +227,7 @@ class AsyncDriveService:
 
         How a file that arrived with an email, which is deleted with its message, is kept. The copy
         never ends unless ``expires_in_seconds`` is given, and is private to the caller unless ``visibility`` is
-        ``"account"``. It counts as an upload: one metered action, put to the account's controls;
+        ``"account"`` (or ``"member"``: private to the person signed in). It counts as an upload: one metered action, put to the account's controls;
         ``DRIVE_READ_ONLY`` (409) while the drive is read-only.
         """
         return cast(

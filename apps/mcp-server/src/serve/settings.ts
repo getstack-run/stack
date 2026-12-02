@@ -63,7 +63,7 @@ export interface ServerSettings {
   machineId: string | undefined;
   /** A staging deployment (`STACK_STAGING=true`): every answer carries `X-Robots-Tag: noindex, nofollow`. */
   noindex: boolean;
-  logger: Pick<Console, 'error'> & Partial<Pick<Console, 'warn'>>;
+  logger: Pick<Console, 'error'> & Partial<Pick<Console, 'warn' | 'info'>>;
   endpoints: Record<string, EndpointConfig>;
 }
 

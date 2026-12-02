@@ -388,8 +388,11 @@ export {
 export {
   GovernanceApprovalService,
   hashGovernancePayload,
+  GOVERNANCE_CHAT_OFFER_WAIT_MS,
   type GovernanceActionPreviews,
   type GovernanceApprovalDeps,
+  type GovernanceChatFacts,
+  type GovernanceChatOffer,
 } from './governance-approval-service.js';
 export {
   getExtractor as getInboundWebhookExtractor,

@@ -41,7 +41,7 @@ export async function admitCall(
   const parsed = config.schema.safeParse(request.body);
   if (!parsed.success) {
     throw new StackError(
-      parsed.error.errors.map((e: { message: string }) => e.message).join(', '),
+      parsed.error.issues.map((e: { message: string }) => e.message).join(', '),
       'INVALID_REQUEST',
       400,
     );

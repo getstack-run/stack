@@ -20,7 +20,7 @@ export async function listLlmUsage(
   const parsed = ListLlmUsageQuery.safeParse(request.query);
   if (!parsed.success) {
     throw new StackError(
-      parsed.error.errors.map((e: { message: string }) => e.message).join(', '),
+      parsed.error.issues.map((e: { message: string }) => e.message).join(', '),
       'INVALID_REQUEST',
       400,
     );
@@ -57,7 +57,7 @@ export async function summarizeLlmUsage(
   const parsed = SummaryLlmUsageQuery.safeParse(request.query);
   if (!parsed.success) {
     throw new StackError(
-      parsed.error.errors.map((e: { message: string }) => e.message).join(', '),
+      parsed.error.issues.map((e: { message: string }) => e.message).join(', '),
       'INVALID_REQUEST',
       400,
     );

@@ -537,8 +537,10 @@ async function refreshAccessTokenFromFile(
   baseUrl: string,
 ): Promise<{ access_token: string; expires_in: number } | null> {
   // No sign-in, no lock: there is nothing to renew.
-  if (!(await readCredentialsFile())) return null;
-  // Renewing rotates the refresh token, so it is done one process at a time, reading the file again once the lock is held.
+  const first = await readCredentialsFile();
+  if (!first) return null;
+  // Renewing rotates the refresh token, so it is done one process at a time, reading the file again once the lock is held. Without
+  // the lock nothing is renewed: a CredentialsLockError says to run the command again.
   return withCredentialsLock(async () => {
     const creds = await readCredentialsFile();
     if (!creds) return null;
@@ -570,5 +572,5 @@ async function refreshAccessTokenFromFile(
     }
 
     return { access_token: data.access_token, expires_in: data.expires_in };
-  });
+  }, { refreshTokenSeen: first.refresh_token });
 }

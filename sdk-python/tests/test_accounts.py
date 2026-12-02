@@ -26,10 +26,17 @@ from getstack.errors import (
     AccountPieceNotReadyError,
     AgentBudgetExceededError,
     BudgetNeedsControlsError,
+    CallHeldByProviderError,
+    CallVoiceFixedError,
+    CallWayNotAvailableError,
     CatalogueUnavailableError,
     DestinationNotAvailableError,
     ForbiddenError,
     GovernanceApprovalRequiredError,
+    NotFoundError,
+    NumberBusyError,
+    PhoneNumberNotHeldError,
+    PhoneNumberRequiredError,
     PlatformSubscriptionRequiredError,
     ProviderCapacityUnavailableError,
     RecipientOptedOutError,
@@ -163,6 +170,8 @@ def _drive_sync(accounts: AccountsService) -> None:
     accounts.browser.act(ACCT, "bs/1", {"action": "click", "target": {"text": "Buy"}}, passport_token="ppt")
     accounts.browser.read(ACCT, "bs/1", passport_token="ppt")
     accounts.browser.screenshot(ACCT, "bs/1", passport_token="ppt")
+    accounts.browser.upload(ACCT, "bs/1", {"selector": "#doc"}, "/home/stackbrowser/report.pdf", passport_token="ppt")
+    accounts.browser.download(ACCT, "bs/1", passport_token="ppt")
     accounts.browser.end_session(ACCT, "bs/1")
     accounts.browser.checkout(
         ACCT, "bs/1", {"merchant_origin": "https://shop.example", "amount_minor": 1299, "currency": "USD"}
@@ -258,6 +267,8 @@ async def _drive_async(accounts: AsyncAccountsService) -> None:
     await accounts.browser.act(ACCT, "bs/1", {"action": "click", "target": {"text": "Buy"}}, passport_token="ppt")
     await accounts.browser.read(ACCT, "bs/1", passport_token="ppt")
     await accounts.browser.screenshot(ACCT, "bs/1", passport_token="ppt")
+    await accounts.browser.upload(ACCT, "bs/1", {"selector": "#doc"}, "/home/stackbrowser/report.pdf", passport_token="ppt")
+    await accounts.browser.download(ACCT, "bs/1", passport_token="ppt")
     await accounts.browser.end_session(ACCT, "bs/1")
     await accounts.browser.checkout(
         ACCT, "bs/1", {"merchant_origin": "https://shop.example", "amount_minor": 1299, "currency": "USD"}
@@ -409,6 +420,12 @@ EXPECTED_CALLS: list[tuple[str, str, dict[str, Any]]] = [
     ),
     ("POST", f"/v1/accounts/{Q}/browser/sessions/bs%2F1/read", {"json": {}, "extra_headers": PPT}),
     ("POST", f"/v1/accounts/{Q}/browser/sessions/bs%2F1/screenshot", {"json": {}, "extra_headers": PPT}),
+    (
+        "POST",
+        f"/v1/accounts/{Q}/browser/sessions/bs%2F1/upload",
+        {"json": {"target": {"selector": "#doc"}, "path": "/home/stackbrowser/report.pdf"}, "extra_headers": PPT},
+    ),
+    ("POST", f"/v1/accounts/{Q}/browser/sessions/bs%2F1/download", {"json": {}, "extra_headers": PPT}),
     ("DELETE", f"/v1/accounts/{Q}/browser/sessions/bs%2F1", {}),
     (
         "POST",
@@ -642,6 +659,78 @@ ERROR_CASES = [
     (403, "RECIPIENT_OPTED_OUT", {"account_id": "acct_1"}, RecipientOptedOutError, {"account_id": "acct_1"}),
     (
         422,
+        "PHONE_NUMBER_REQUIRED",
+        {"numbers": [{"number": "+14155550199", "kind": "twilio_local", "provider": "twilio"}]},
+        PhoneNumberRequiredError,
+        {"numbers": [{"number": "+14155550199", "kind": "twilio_local", "provider": "twilio"}]},
+    ),
+    (404, "PHONE_NUMBER_NOT_HELD", {}, PhoneNumberNotHeldError, {}),
+    (
+        422,
+        "DESTINATION_NOT_AVAILABLE",
+        {"reason": "number_cannot_text", "from": "+14155550142"},
+        DestinationNotAvailableError,
+        {"reason": "number_cannot_text", "from_number": "+14155550142"},
+    ),
+    (409, "NUMBER_BUSY", {"from": "+14155550142"}, NumberBusyError, {"from_number": "+14155550142"}),
+    (409, "CALL_VOICE_FIXED", {"call_id": "acall_1"}, CallVoiceFixedError, {"call_id": "acall_1"}),
+    (409, "CALL_HELD_BY_PROVIDER", {"call_id": "acall_1"}, CallHeldByProviderError, {"call_id": "acall_1"}),
+    (
+        422,
+        "CALL_WAY_NOT_AVAILABLE",
+        {
+            "held_by": "provider",
+            "from": "+14155550100",
+            "available_with": {
+                "kind": "agentphone",
+                "provider": "agentphone",
+                "monthly_cents": 300,
+                "reaches": "Calls the US and Canada.",
+                "account_number": None,
+            },
+        },
+        CallWayNotAvailableError,
+        {
+            "held_by": "provider",
+            "from_number": "+14155550100",
+            "available_with": {
+                "kind": "agentphone",
+                "provider": "agentphone",
+                "monthly_cents": 300,
+                "reaches": "Calls the US and Canada.",
+                "account_number": None,
+            },
+        },
+    ),
+    (
+        422,
+        "DESTINATION_NOT_AVAILABLE",
+        {
+            "reason": "refused_by_twilio",
+            "from": "+14155550199",
+            "reachable_with": {
+                "kind": "twilio_toll_free",
+                "provider": "twilio",
+                "monthly_cents": 300,
+                "reaches": "US",
+                "account_number": None,
+            },
+        },
+        DestinationNotAvailableError,
+        {
+            "reason": "refused_by_twilio",
+            "from_number": "+14155550199",
+            "reachable_with": {
+                "kind": "twilio_toll_free",
+                "provider": "twilio",
+                "monthly_cents": 300,
+                "reaches": "US",
+                "account_number": None,
+            },
+        },
+    ),
+    (
+        422,
         "DESTINATION_NOT_AVAILABLE",
         {"reason": "refused_by_twilio"},
         DestinationNotAvailableError,
@@ -696,6 +785,91 @@ ERROR_CASES = [
         },
     ),
 ]
+
+
+def test_a_number_the_account_does_not_hold_is_a_not_found_error() -> None:
+    assert issubclass(PhoneNumberNotHeldError, NotFoundError)
+
+
+NUMBER = "+14155550199"
+
+
+def _drive_phone_numbers_sync(accounts: AccountsService) -> None:
+    accounts.send_sms(ACCT, {"from": NUMBER, "to": "+14155550123", "body": "Hi"})
+    accounts.send_sms(ACCT, {"to": "+14155550123", "body": "Hi"})
+    accounts.calls.place(ACCT, {"from": NUMBER, "to": "+14155550123"})
+    accounts.calls.get_account_voice(ACCT, from_=NUMBER)
+    accounts.calls.get_account_voice(ACCT)
+    accounts.calls.set_account_voice(ACCT, {"from": NUMBER, "language": "fr-FR"})
+    accounts.toll_free_verification.submit(ACCT, {**TOLL_FREE, "from": NUMBER})
+    accounts.toll_free_verification.get(ACCT, from_=NUMBER)
+    accounts.toll_free_verification.get(ACCT)
+    accounts.resume_piece(ACCT, "phone", from_=NUMBER)
+    accounts.resume_piece(ACCT, "inbox")
+    accounts.release_phone_number(ACCT, NUMBER)
+
+
+async def _drive_phone_numbers_async(accounts: AsyncAccountsService) -> None:
+    await accounts.send_sms(ACCT, {"from": NUMBER, "to": "+14155550123", "body": "Hi"})
+    await accounts.send_sms(ACCT, {"to": "+14155550123", "body": "Hi"})
+    await accounts.calls.place(ACCT, {"from": NUMBER, "to": "+14155550123"})
+    await accounts.calls.get_account_voice(ACCT, from_=NUMBER)
+    await accounts.calls.get_account_voice(ACCT)
+    await accounts.calls.set_account_voice(ACCT, {"from": NUMBER, "language": "fr-FR"})
+    await accounts.toll_free_verification.submit(ACCT, {**TOLL_FREE, "from": NUMBER})
+    await accounts.toll_free_verification.get(ACCT, from_=NUMBER)
+    await accounts.toll_free_verification.get(ACCT)
+    await accounts.resume_piece(ACCT, "phone", from_=NUMBER)
+    await accounts.resume_piece(ACCT, "inbox")
+    await accounts.release_phone_number(ACCT, NUMBER)
+
+
+def test_release_phone_number_by_piece_id_and_refuses_both_or_neither_on_both_clients() -> None:
+    client = Capture()
+    AccountsService(client).release_phone_number(ACCT, piece_id="apc_opening")  # type: ignore[arg-type]
+    assert [k.get("json") for _, _, k in client.calls] == [{"piece_id": "apc_opening"}]
+    for kwargs in ({"number": NUMBER, "piece_id": "apc_opening"}, {}):
+        with pytest.raises(ValueError):
+            AccountsService(client).release_phone_number(ACCT, **kwargs)  # type: ignore[arg-type]
+    assert len(client.calls) == 1
+
+    async def run() -> None:
+        aclient = AsyncCapture()
+        svc = AsyncAccountsService(aclient)  # type: ignore[arg-type]
+        await svc.release_phone_number(ACCT, piece_id="apc_opening")
+        assert [k.get("json") for _, _, k in aclient.calls] == [{"piece_id": "apc_opening"}]
+        with pytest.raises(ValueError):
+            await svc.release_phone_number(ACCT, NUMBER, piece_id="apc_opening")
+
+    asyncio.run(run())
+
+
+def _wire(client: Capture) -> list[tuple[str, str, Any, Any]]:
+    return [(m, p, k.get("json"), k.get("params")) for m, p, k in client.calls]
+
+
+def test_from_goes_on_the_wire_when_given_and_is_left_off_when_not_on_both_clients() -> None:
+    client = Capture()
+    _drive_phone_numbers_sync(AccountsService(client))  # type: ignore[arg-type]
+    expected = [
+        ("POST", f"/v1/accounts/{Q}/sms/send", {"from": NUMBER, "to": "+14155550123", "body": "Hi"}, None),
+        ("POST", f"/v1/accounts/{Q}/sms/send", {"to": "+14155550123", "body": "Hi"}, None),
+        ("POST", f"/v1/accounts/{Q}/calls", {"from": NUMBER, "to": "+14155550123"}, None),
+        ("GET", f"/v1/accounts/{Q}/phone/voice", None, {"from": NUMBER}),
+        ("GET", f"/v1/accounts/{Q}/phone/voice", None, None),
+        ("PUT", f"/v1/accounts/{Q}/phone/voice", {"from": NUMBER, "language": "fr-FR"}, None),
+        ("POST", f"/v1/accounts/{Q}/phone/toll-free-verification", {**TOLL_FREE, "from": NUMBER}, None),
+        ("GET", f"/v1/accounts/{Q}/phone/toll-free-verification", None, {"from": NUMBER}),
+        ("GET", f"/v1/accounts/{Q}/phone/toll-free-verification", None, None),
+        ("POST", f"/v1/accounts/{Q}/pieces/resume", {"piece": "phone", "from": NUMBER}, None),
+        ("POST", f"/v1/accounts/{Q}/pieces/resume", {"piece": "inbox"}, None),
+        ("POST", f"/v1/accounts/{Q}/phone/release", {"number": NUMBER}, None),
+    ]
+    assert _wire(client) == expected
+
+    aclient = AsyncCapture()
+    asyncio.run(_drive_phone_numbers_async(AsyncAccountsService(aclient)))  # type: ignore[arg-type]
+    assert _wire(aclient) == expected
 
 
 def test_budget_needs_controls_is_a_forbidden_error() -> None:
@@ -887,7 +1061,7 @@ def test_an_attachment_that_is_already_base64_or_a_drive_file_goes_as_it_is() ->
     ],
 )
 def test_email_calls_refuse_a_bad_attachment_before_any_request(attachments: Any) -> None:
-    client, aclient = Capture(), AsyncCapture()
+    client, aclient = AsyncCapture(), AsyncCapture()
     sync, async_ = AccountsService(client), AsyncAccountsService(aclient)  # type: ignore[arg-type]
     email = {"to": "a@example.test", "body": "x", "attachments": attachments}
     calls = [
@@ -1171,3 +1345,74 @@ def test_add_piece_sends_the_key_and_refuses_a_bad_one_before_any_request() -> N
     with pytest.raises(ValueError):
         accounts.add_piece("acct_1", {"piece": "inbox"}, idempotency_key="short")
     assert len(seen) == 1
+
+
+WSP = "wsp_12345678"
+SCREEN_CALLS: list[tuple[str, str, dict[str, Any]]] = [
+    ("POST", f"/v1/accounts/{Q}/workspaces/{WSP}/screen/screenshot", {"json": {}, "extra_headers": PPT}),
+    (
+        "POST",
+        f"/v1/accounts/{Q}/workspaces/{WSP}/screen/click",
+        {"json": {"x": 5, "y": 6, "button": "right", "double": True}, "extra_headers": PPT},
+    ),
+    ("POST", f"/v1/accounts/{Q}/workspaces/{WSP}/screen/type", {"json": {"text": "hello"}, "extra_headers": PPT}),
+    ("POST", f"/v1/accounts/{Q}/workspaces/{WSP}/screen/key", {"json": {"key": "ctrl+c"}, "extra_headers": PPT}),
+    (
+        "POST",
+        f"/v1/accounts/{Q}/workspaces/{WSP}/screen/scroll",
+        {"json": {"direction": "down", "amount": 4}, "extra_headers": PPT},
+    ),
+    (
+        "POST",
+        f"/v1/accounts/{Q}/workspaces/{WSP}/watch-links",
+        {"json": {"mode": "control", "expires_in_hours": 2}, "extra_headers": PPT},
+    ),
+    ("POST", f"/v1/accounts/{Q}/workspaces/{WSP}/watch-links", {"json": {}}),
+    ("GET", f"/v1/accounts/{Q}/workspaces/{WSP}/watch-links", {"extra_headers": PPT}),
+    ("DELETE", f"/v1/accounts/{Q}/workspaces/{WSP}/watch-links/wwl_abcdefgh0001", {}),
+]
+
+
+class LinksCapture(Capture):
+    def request(self, method: str, path: str, **kwargs: Any) -> Any:
+        super().request(method, path, **kwargs)
+        return {"links": []}
+
+
+class AsyncLinksCapture(LinksCapture):
+    async def request(self, method: str, path: str, **kwargs: Any) -> Any:  # type: ignore[override]
+        return super().request(method, path, **kwargs)
+
+
+def test_the_screen_and_the_watch_links_send_the_routes_of_the_api() -> None:
+    client = LinksCapture()
+    ws = AccountsService(client).workspace  # type: ignore[arg-type]
+    ws.screenshot(ACCT, WSP, passport_token="ppt")
+    ws.click(ACCT, WSP, 5, 6, button="right", double=True, passport_token="ppt")
+    ws.type_text(ACCT, WSP, "hello", passport_token="ppt")
+    ws.press_key(ACCT, WSP, "ctrl+c", passport_token="ppt")
+    ws.scroll(ACCT, WSP, "down", amount=4, passport_token="ppt")
+    ws.create_watch_link(ACCT, WSP, mode="control", expires_in_hours=2, passport_token="ppt")
+    ws.create_watch_link(ACCT, WSP)
+    assert ws.list_watch_links(ACCT, WSP, passport_token="ppt") == []
+    ws.end_watch_link(ACCT, WSP, "wwl_abcdefgh0001")
+    assert client.calls == SCREEN_CALLS
+
+
+def test_the_async_screen_and_watch_links_match_the_sync_ones() -> None:
+    client = AsyncLinksCapture()
+
+    async def drive() -> None:
+        ws = AsyncAccountsService(client).workspace  # type: ignore[arg-type]
+        await ws.screenshot(ACCT, WSP, passport_token="ppt")
+        await ws.click(ACCT, WSP, 5, 6, button="right", double=True, passport_token="ppt")
+        await ws.type_text(ACCT, WSP, "hello", passport_token="ppt")
+        await ws.press_key(ACCT, WSP, "ctrl+c", passport_token="ppt")
+        await ws.scroll(ACCT, WSP, "down", amount=4, passport_token="ppt")
+        await ws.create_watch_link(ACCT, WSP, mode="control", expires_in_hours=2, passport_token="ppt")
+        await ws.create_watch_link(ACCT, WSP)
+        assert await ws.list_watch_links(ACCT, WSP, passport_token="ppt") == []
+        await ws.end_watch_link(ACCT, WSP, "wwl_abcdefgh0001")
+
+    asyncio.run(drive())
+    assert client.calls == SCREEN_CALLS

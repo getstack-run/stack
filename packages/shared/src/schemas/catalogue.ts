@@ -39,7 +39,7 @@ export const CatalogueEntryId = z
   .string()
   .min(3)
   .max(CATALOGUE_ENTRY_ID_MAX_CHARS)
-  .regex(/^(?:model|tool|service|skill|account|mcp_tool):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$/, 'a catalogue id is the kind, a colon and a name');
+  .regex(/^(?:model|tool|service|skill|account|mcp_tool|software):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$/, 'a catalogue id is the kind, a colon and a name');
 
 /**
  * One price of a model, as its provider lists it: `item` is the provider's own name for it, and the cost is

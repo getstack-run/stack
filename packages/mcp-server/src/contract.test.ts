@@ -90,7 +90,7 @@ const CONTRACTS: Array<{
   },
   {
     tool: 'stack_review_paused_mission',
-    schema: MissionReviewInput.innerType() as unknown as z.ZodObject<z.ZodRawShape>,
+    schema: MissionReviewInput as unknown as z.ZodObject<z.ZodRawShape>,
     input: { mission_id: 'ms_x', decision: 'raise', limit: 10 },
   },
   {
@@ -114,7 +114,7 @@ const CONTRACTS: Array<{
     tool: 'stack_deposit',
     schema: z.object({
       agent_id: z.string(),
-      payload: z.record(z.unknown()),
+      payload: z.record(z.string(), z.unknown()),
       passport_jti: z.string().optional(),
       mission_id: z.string().optional(),
     }),

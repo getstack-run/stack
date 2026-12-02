@@ -212,6 +212,48 @@ describe('the catalogue suite on the MCP tools of a publisher', () => {
   });
 });
 
+describe('the catalogue suite on the installed programs of a publisher', () => {
+  const ID = 'software:typst';
+
+  it('passes the fixture\'s software entry: a program of the stack section with a free price and a command to run', async () => {
+    const entry = entryOf(FIXTURE, ID);
+    expect(entry).toMatchObject({ kind: 'software', origin: 'stack', price: { unit: 'free', stack_actions: 1 } });
+    expect(entry.run.body.command).toBeTypeOf('string');
+    const report = await run(FIXTURE);
+    expect(mustFailed(report), formatReport(report)).toEqual([]);
+    expect(failed(report)).toEqual([]);
+  });
+
+  it('fails a software entry whose id is not of its kind or not a name', async () => {
+    expect(mustFailed(await run(defective((d) => { entryOf(d, ID).id = 'skill:typst'; })))).toEqual(['C05']);
+    expect(mustFailed(await run(defective((d) => { entryOf(d, ID).id = 'software:'; })))).toEqual(['C05']);
+    expect(mustFailed(await run(defective((d) => { entryOf(d, ID).id = 'software:-typst'; })))).toEqual(['C05']);
+    expect(mustFailed(await run(defective((d) => { entryOf(d, ID).id = 'program:typst'; })))).toEqual(['C05']);
+    expect(mustFailed(await run(defective((d) => { entryOf(d, 'account:inbox').id = ID; })))).toEqual(['C05']);
+  });
+
+  it('fails a software entry that is counted in a section other than stack, or not counted at all', async () => {
+    const section = (d, source) => d.sections.find((s) => s.source === source);
+    expect(mustFailed(await run(defective((d) => { section(d, 'stack').count = 3; })))).toEqual(['C11']);
+    expect(mustFailed(await run(defective((d) => { section(d, 'stack').count = 3; section(d, 'skills').count = 2; })))).toEqual(['C11']);
+    expect(mustFailed(await run(defective((d) => { section(d, 'stack').status = 'not_configured'; })))).toEqual(['C11']);
+  });
+
+  it('asks for software after the MCP tools, by kind and then id, and fails tool facts on a program', async () => {
+    const early = defective((d) => { d.entries.unshift(d.entries.splice(d.entries.findIndex((e) => e.id === ID), 1)[0]); });
+    const report = await run(early);
+    expect(mustFailed(report)).toEqual([]);
+    expect(failed(report)).toEqual(['C15']);
+    expect(mustFailed(await run(defective((d) => { entryOf(d, ID).tool = { group: 'x', pieces: [], audience: 'both', on_demand: false }; })))).toEqual(['C16']);
+  });
+
+  it('keeps the other rules on a program: a run that is not a /v1/ path, a price with a cost and a markup description fail', async () => {
+    expect(mustFailed(await run(defective((d) => { entryOf(d, ID).run.path = '/workspaces/exec'; })))).toEqual(['C09']);
+    expect(mustFailed(await run(defective((d) => { entryOf(d, ID).price.provider_cost = { per_unit_usd_micros: 1 }; })))).toEqual(['C07']);
+    expect(mustFailed(await run(defective((d) => { entryOf(d, ID).description = 'Use <b>this</b>'; })))).toEqual(['C06']);
+  });
+});
+
 describe('the catalogue suite on a server', () => {
   const servers = [];
   afterAll(() => Promise.all(servers.map((s) => s.close())));

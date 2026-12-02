@@ -37,6 +37,7 @@ import {
 } from './responses.js';
 import type { SessionRegistry } from './sessions.js';
 import { releaseAnsweredJsonStreams } from './transport-cleanup.js';
+import { NO_REQUEST_LOG, createDirectoryRequestLogger } from './request-log.js';
 import { asksForToolList, createSessionToolSet } from './tool-sets.js';
 import type { AuthContextCache } from './auth-cache.js';
 import type { ServerSettings } from './settings.js';
@@ -76,6 +77,9 @@ export function createHttpRequestHandler(
   const forwardedClientFor = (address: string | undefined): string | undefined =>
     forwardedClientKey && address ? signForwardedClient(address, forwardedClientKey, now()) : undefined;
 
+  // One structured line per request on the connector directory path, written when the response has ended.
+  const beginDirectoryLog = createDirectoryRequestLogger({ logger: settings.logger, now });
+
   // The memory the bodies over the size of a message that opens a session take now, across requests, counted as they arrive.
   let largeBodyBytesInFlight = 0;
 
@@ -92,6 +96,9 @@ export function createHttpRequestHandler(
     }
 
     setCorsHeaders(res);
+    const directoryLog = Object.hasOwn(endpoints, url.pathname) && endpoints[url.pathname]!.profile === 'directory'
+      ? beginDirectoryLog(req, res)
+      : NO_REQUEST_LOG;
 
     // A request that has a body still arriving has this long to deliver it, whoever it is from and whatever it is answered
     // with; a body that was admitted as a large one is given longer (below). The server's own limit on receiving a request is off:
@@ -158,6 +165,7 @@ export function createHttpRequestHandler(
     }
 
     const sessionId = req.headers['mcp-session-id'] as string | undefined;
+    directoryLog.session(sessionId);
     // Session affinity: a session lives in the memory of the machine that
     // created it (an in-flight tool call waiting on the person's answer
     // cannot move). Send the request to that machine once; a request that
@@ -321,6 +329,7 @@ export function createHttpRequestHandler(
       }
       // The body is read: a tool call now has its tool's own deadline, from the longest tool in the request, and
       // the transport backs it up a little later.
+      directoryLog.body(parsedBody);
       const calls = toolCallsOf(parsedBody);
       if (calls.length > 0) {
         toolCallIds = calls.map((call) => call.id);
@@ -373,6 +382,7 @@ export function createHttpRequestHandler(
 
       const authContext = await authenticate();
       if (deadline.signal.aborted) return;
+      if (authContext.status === 'valid') directoryLog.client(authContext.oauthClientId);
       if (!answerUnlessAccepted(res, oauthEnabled, endpoint, authContext)) return;
 
       // Re-check the entry after the network call. A sweep or a concurrent
@@ -460,6 +470,7 @@ export function createHttpRequestHandler(
     try {
       const authContext = await authenticate();
       if (deadline.signal.aborted) return;
+      if (authContext.status === 'valid') directoryLog.client(authContext.oauthClientId);
       if (!answerUnlessAccepted(res, oauthEnabled, endpoint, authContext)) return;
 
       // The tool groups the client asked for in the URL it connected with (`/mcp?groups=agents,messaging`), read once, when the
@@ -586,6 +597,7 @@ export function createHttpRequestHandler(
 
       if (deadline.signal.aborted) return;
 
+      directoryLog.session(transport.sessionId);
       if (!transport.sessionId) return;
       if (transports.has(transport.sessionId)) {
         throw new Error('MCP transport generated a duplicate session id');

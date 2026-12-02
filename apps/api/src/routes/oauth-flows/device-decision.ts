@@ -21,6 +21,39 @@ function deviceDecisionFailure(reply: import('fastify').FastifyReply, result: De
   }
 }
 
+// ─── /oauth/device/request ───────────────────────────────────────
+// What a pending device code asks for, read by the dashboard's approval page so the person sees the app and the
+// permissions before deciding. It answers the client id, the scopes and the resource label and nothing else: never the
+// device code, never the name the client chose for itself. Gated like the decision it precedes.
+export async function handleDeviceRequestRead(
+  services: Services,
+  req: import('fastify').FastifyRequest,
+  reply: import('fastify').FastifyReply,
+) {
+  const body = readOAuthParams(req.body);
+  if (!body) return sendOAuthError(reply, 400, 'invalid_request', OAUTH_PARAMS_NOT_STRINGS);
+  const userCode = body['user_code'];
+  if (!userCode) return sendOAuthError(reply, 400, 'invalid_request', 'user_code required');
+
+  const session = await tryReadCookieSession(services, req);
+  if (!session) return sendOAuthError(reply, 401, 'access_denied');
+  const op = await services.db.query.operators.findFirst({ where: eq(operators.id, session.operatorId) });
+  if (!op || op.status !== 'active') return sendOAuthError(reply, 401, 'access_denied');
+  await enforceAccessForOperator(services, { method: 'POST', route: '/oauth/device/request', operatorId: op.id });
+  enforceMemberFloor(services, { method: 'POST', route: '/oauth/device/request', memberId: session.memberId, memberRole: session.memberRole });
+
+  const row = await services.db.query.oauthDeviceCodes.findFirst({ where: eq(oauthDeviceCodes.user_code, userCode) });
+  if (!row) return sendOAuthError(reply, 404, 'invalid_grant', 'unknown user_code');
+  if (row.status !== 'pending') return sendOAuthError(reply, 400, 'invalid_grant', 'already decided');
+  if (row.expires_at.getTime() < Date.now()) return sendOAuthError(reply, 400, 'expired_token');
+
+  return reply.send({
+    client_id: row.client_id,
+    scopes: row.scope.split(/\s+/).filter(Boolean),
+    resource_label: row.resource.includes('/mcp') ? 'MCP server' : 'STACK API',
+  });
+}
+
 // ─── /oauth/device/approve + /oauth/device/deny ──────────────────
 // Called by the dashboard /cli/auth approval UI. Cookie-session-gated.
 // Approves or denies a pending device code by user_code (the human-

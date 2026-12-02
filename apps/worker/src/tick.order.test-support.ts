@@ -8,7 +8,6 @@ export function fullRuntime(): WorkerRuntime {
     state: { cmekTickLastRanAt: null },
     cmekMigrationWorker: {},
     payoutService: { current: () => ({}) },
-    digest: { email: {}, to: 'ops@example.test' },
   } as unknown as WorkerRuntime;
 }
 

@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:stack:spec:work-units:1:WorkCheckResult",
+  "title": "WorkCheckResult",
+  "type": "object",
+  "properties": {
+    "check_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "exit_code": {
+      "type": "integer",
+      "minimum": -1,
+      "maximum": 255
+    },
+    "output_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "output_tail": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "check_sha256",
+    "exit_code",
+    "output_sha256",
+    "output_tail"
+  ],
+  "additionalProperties": false
+}

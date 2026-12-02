@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from getstack import agent_auth
-from getstack.auth import CredentialsFileAuth, credentials_lock
+from getstack.auth import CredentialsFileAuth, CredentialsLockError, credentials_lock
 
 CREDENTIALS = {
     "client_id": "oclient_example",
@@ -130,3 +130,56 @@ def test_the_lock_waits_for_a_holder_and_takes_the_lock_of_a_dead_one(tmp_path: 
     with credentials_lock(tmp_path):
         assert time.monotonic() - started >= 0.25
     assert not lock.exists()
+
+
+def test_the_lock_is_created_for_its_owner_only(tmp_path: Path) -> None:
+    if os.name == "nt":
+        pytest.skip("Windows has no POSIX modes: the user profile's own permissions apply")
+    with credentials_lock(tmp_path):
+        assert stat.S_IMODE((tmp_path / "credentials.lock").stat().st_mode) == 0o600
+
+
+def test_no_renewal_is_made_when_the_lock_stays_held_and_the_file_is_left_as_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _write(tmp_path / "credentials.json", CREDENTIALS)
+    before = path.read_bytes()
+    lock = tmp_path / "credentials.lock"
+    lock.write_text("999", encoding="utf8")
+    posted: list[str] = []
+
+    def fake_post(url: str, data: dict[str, str]) -> httpx.Response:
+        posted.append(data["refresh_token"])
+        raise AssertionError("a renewal was made without the lock")
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr("getstack.auth.LOCK_ACQUIRE_TIMEOUT_S", 0.3)
+    auth = CredentialsFileAuth(credentials_path=path, api_base_url="https://api.example.test")
+    with pytest.raises(CredentialsLockError, match="Another STACK command is renewing the sign-in"):
+        auth.get_headers()
+    assert posted == []
+    assert path.read_bytes() == before
+    assert lock.read_text(encoding="utf8") == "999"
+
+
+def test_the_lock_is_taken_a_second_time_when_another_process_renewed_meanwhile(tmp_path: Path) -> None:
+    path = _write(tmp_path / "credentials.json", CREDENTIALS)
+    lock = tmp_path / "credentials.lock"
+    lock.write_text("999", encoding="utf8")
+
+    def other_process() -> None:
+        _write(path, {**CREDENTIALS, "refresh_token": "refresh-two"})
+        time.sleep(0.2)
+        lock.unlink()
+
+    threading.Timer(0.15, other_process).start()
+    with credentials_lock(tmp_path, refresh_token_seen="refresh-one", timeout_s=0.3, retake_timeout_s=2.0):
+        assert lock.read_text(encoding="utf8") == str(os.getpid())
+
+    # With the file unchanged there is no second chance.
+    lock.write_text("999", encoding="utf8")
+    with (
+        pytest.raises(CredentialsLockError),
+        credentials_lock(tmp_path, refresh_token_seen="refresh-two", timeout_s=0.2, retake_timeout_s=2.0),
+    ):
+        pass

@@ -1,0 +1,341 @@
+{
+  "description": "Claim area overlap (SPEC.md appendix B). `overlap` is the answer for the pair, and the same for the pair swapped.",
+  "cases": [
+    {
+      "name": "the same path",
+      "a": {
+        "kind": "path",
+        "value": "svc/api"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a folder and a path inside it",
+      "a": {
+        "kind": "path",
+        "value": "svc/api"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api/src"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a path and the folder around it",
+      "a": {
+        "kind": "path",
+        "value": "svc/api/src/a.ts"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a folder and a sibling whose name starts the same",
+      "a": {
+        "kind": "path",
+        "value": "svc/api"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api2"
+      },
+      "overlap": false
+    },
+    {
+      "name": "two paths that part at the second segment",
+      "a": {
+        "kind": "path",
+        "value": "svc/api/src"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/web/src"
+      },
+      "overlap": false
+    },
+    {
+      "name": "a glob and a path under its literal prefix",
+      "a": {
+        "kind": "path",
+        "value": "svc/api/**"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api/src/a.ts"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a glob that stops at the first wildcard in the second segment",
+      "a": {
+        "kind": "path",
+        "value": "svc/*"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a glob and a path in another folder",
+      "a": {
+        "kind": "path",
+        "value": "svc/*"
+      },
+      "b": {
+        "kind": "path",
+        "value": "libs/x"
+      },
+      "overlap": false
+    },
+    {
+      "name": "a partial last segment is cut: only src is certain",
+      "a": {
+        "kind": "path",
+        "value": "src/ab*"
+      },
+      "b": {
+        "kind": "path",
+        "value": "src/zzz/file.ts"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a cut glob and another folder",
+      "a": {
+        "kind": "path",
+        "value": "src/ab*"
+      },
+      "b": {
+        "kind": "path",
+        "value": "lib/x"
+      },
+      "overlap": false
+    },
+    {
+      "name": "a glob that starts with a wildcard overlaps every path",
+      "a": {
+        "kind": "path",
+        "value": "**/*.ts"
+      },
+      "b": {
+        "kind": "path",
+        "value": "anything/at/all"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a glob with an empty prefix",
+      "a": {
+        "kind": "path",
+        "value": "*.md"
+      },
+      "b": {
+        "kind": "path",
+        "value": "notes/readme.md"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a question mark is a wildcard",
+      "a": {
+        "kind": "path",
+        "value": "a/b?c"
+      },
+      "b": {
+        "kind": "path",
+        "value": "a/x"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a bracket is a wildcard",
+      "a": {
+        "kind": "path",
+        "value": "a/[bc]/d"
+      },
+      "b": {
+        "kind": "path",
+        "value": "a/z"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a brace is a wildcard",
+      "a": {
+        "kind": "path",
+        "value": "a/{b,c}/d"
+      },
+      "b": {
+        "kind": "path",
+        "value": "a/z"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a backslash is read as a separator",
+      "a": {
+        "kind": "path",
+        "value": "svc\\api"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api/src"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a leading ./ is dropped",
+      "a": {
+        "kind": "path",
+        "value": "./svc/api"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api"
+      },
+      "overlap": true
+    },
+    {
+      "name": "every leading ./ is dropped",
+      "a": {
+        "kind": "path",
+        "value": "././svc/api"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api"
+      },
+      "overlap": true
+    },
+    {
+      "name": "repeated slashes count as one",
+      "a": {
+        "kind": "path",
+        "value": "svc//api"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a trailing slash is ignored",
+      "a": {
+        "kind": "path",
+        "value": "svc/api/"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api/src"
+      },
+      "overlap": true
+    },
+    {
+      "name": "a path and the same with a trailing slash",
+      "a": {
+        "kind": "path",
+        "value": "a/b"
+      },
+      "b": {
+        "kind": "path",
+        "value": "a/b/"
+      },
+      "overlap": true
+    },
+    {
+      "name": "the same package",
+      "a": {
+        "kind": "package",
+        "value": "@scope/pkg"
+      },
+      "b": {
+        "kind": "package",
+        "value": "@scope/pkg"
+      },
+      "overlap": true
+    },
+    {
+      "name": "two packages",
+      "a": {
+        "kind": "package",
+        "value": "@scope/pkg"
+      },
+      "b": {
+        "kind": "package",
+        "value": "@scope/pkg2"
+      },
+      "overlap": false
+    },
+    {
+      "name": "packages are compared by equality, not by prefix",
+      "a": {
+        "kind": "package",
+        "value": "svc"
+      },
+      "b": {
+        "kind": "package",
+        "value": "svc/api"
+      },
+      "overlap": false
+    },
+    {
+      "name": "the same migration slot",
+      "a": {
+        "kind": "migration",
+        "value": "0042"
+      },
+      "b": {
+        "kind": "migration",
+        "value": "0042"
+      },
+      "overlap": true
+    },
+    {
+      "name": "two migration slots",
+      "a": {
+        "kind": "migration",
+        "value": "0042"
+      },
+      "b": {
+        "kind": "migration",
+        "value": "0043"
+      },
+      "overlap": false
+    },
+    {
+      "name": "areas of different kinds never overlap",
+      "a": {
+        "kind": "package",
+        "value": "svc/api"
+      },
+      "b": {
+        "kind": "path",
+        "value": "svc/api"
+      },
+      "overlap": false
+    },
+    {
+      "name": "a migration slot and a package with the same value",
+      "a": {
+        "kind": "migration",
+        "value": "a"
+      },
+      "b": {
+        "kind": "package",
+        "value": "a"
+      },
+      "overlap": false
+    }
+  ]
+}

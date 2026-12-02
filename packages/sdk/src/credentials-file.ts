@@ -1,3 +1,4 @@
+import { StackError } from './errors.js';
 // Shared read/write helpers for ~/.stack/credentials.json.
 //
 // Same file the CLI's `auth login` writes; same file the SDK's
@@ -17,17 +18,19 @@ export interface StoredCredentials {
 // One import, shared by every caller: calls that arrive together all get the same module, as the lock's contenders do.
 let osModule: Promise<typeof import('node:os')> | undefined;
 
-export async function credentialsFilePath(): Promise<string> {
+/** The sign-in file, in `dir` when one is given (a test, or a program that keeps its own state folder), else `~/.stack`. */
+export async function credentialsFilePath(dir?: string): Promise<string> {
+  const { join } = await import('node:path');
+  if (dir !== undefined) return join(dir, 'credentials.json');
   osModule ??= import('node:os');
   const { homedir } = await osModule;
-  const { join } = await import('node:path');
   return join(homedir(), '.stack', 'credentials.json');
 }
 
-export async function readCredentialsFile(): Promise<StoredCredentials | null> {
+export async function readCredentialsFile(dir?: string): Promise<StoredCredentials | null> {
   try {
     const { readFile } = await import('node:fs/promises');
-    const path = await credentialsFilePath();
+    const path = await credentialsFilePath(dir);
     const raw = await readFile(path, 'utf8');
     const parsed: unknown = JSON.parse(raw);
     // A file that cannot sign anyone in is no sign-in at all (spec/credentials-files).
@@ -40,11 +43,10 @@ export async function readCredentialsFile(): Promise<StoredCredentials | null> {
   }
 }
 
-export async function writeCredentialsFile(creds: StoredCredentials): Promise<void> {
+export async function writeCredentialsFile(creds: StoredCredentials, dir?: string): Promise<void> {
   const { mkdir, writeFile, chmod } = await import('node:fs/promises');
-  const { join, dirname } = await import('node:path');
-  const { homedir } = await import('node:os');
-  const path = join(homedir(), '.stack', 'credentials.json');
+  const { dirname } = await import('node:path');
+  const path = await credentialsFilePath(dir);
   await mkdir(dirname(path), { recursive: true });
   // Created readable by the owner only: the refresh token is a bearer secret, and a file made with the default mode is
   // readable by others until the chmod below runs.
@@ -56,34 +58,61 @@ export async function writeCredentialsFile(creds: StoredCredentials): Promise<vo
   }
 }
 
-const LOCK_ACQUIRE_TIMEOUT_MS = 5_000;
-const LOCK_RETRY_INTERVAL_MS = 50;
-const LOCK_STALE_MS = 30_000;
+export const LOCK_ACQUIRE_TIMEOUT_MS = 5_000;
+export const LOCK_RETRY_INTERVAL_MS = 50;
+export const LOCK_STALE_MS = 30_000;
+/** The short wait for the lock a second time, once the file shows another process has renewed the sign-in. */
+export const LOCK_RETAKE_TIMEOUT_MS = 2_000;
+export const LOCK_FILE_NAME = 'credentials.lock';
 
 /**
- * Run `work` holding `~/.stack/credentials.lock` (spec/credentials-files, section 5), so that two processes do not post the
- * same refresh token and have the server end the whole family. The lock is an exclusive create; a lock older than 30 seconds
- * is a dead holder's; a client that cannot take it (a permission, the wait of 5 seconds) goes on without it. `work` must
- * read the credentials file again itself: the holder before it may have rotated the token.
+ * The sign-in could not be renewed because the lock that keeps two processes from spending the same refresh token could
+ * not be taken. Nothing was renewed and the credentials file was not touched. `SIGN_IN_RENEWAL_BUSY`: another command
+ * holds the lock; run the command again. `SIGN_IN_LOCK_UNAVAILABLE`: the lock file could not be created at all.
  */
-export async function withCredentialsLock<T>(work: () => Promise<T>): Promise<T> {
-  const { mkdir, writeFile, stat, unlink } = await import('node:fs/promises');
-  const { dirname, join } = await import('node:path');
-  const path = await credentialsFilePath();
-  const lockPath = join(dirname(path), 'credentials.lock');
-  await mkdir(dirname(path), { recursive: true });
-  const deadline = Date.now() + LOCK_ACQUIRE_TIMEOUT_MS;
-  let held = false;
+export class CredentialsLockError extends StackError {
+  constructor(readonly reason: 'busy' | 'unavailable', detail?: string) {
+    super(
+      reason === 'busy'
+        ? 'Another STACK command is renewing the sign-in. Run the command again.'
+        : `STACK could not take the lock it needs to renew the sign-in (${detail ?? 'unknown error'}). Check that you can write to the .stack folder in your home folder, then run the command again.`,
+      reason === 'busy' ? 'SIGN_IN_RENEWAL_BUSY' : 'SIGN_IN_LOCK_UNAVAILABLE',
+      0,
+    );
+    this.name = 'CredentialsLockError';
+  }
+}
+
+export interface CredentialsLockOptions {
+  /** The folder of the sign-in file and its lock; `~/.stack` when left out. */
+  dir?: string;
+  /** How long to wait for the lock (default 5 s). */
+  timeoutMs?: number;
+  /** How long to wait the second time (default 2 s). */
+  retakeMs?: number;
+  /**
+   * The refresh token this process read before it came here. When the lock is not free in time, the file is read once more:
+   * a different refresh token means another process has renewed, so the lock is tried again for a short wait. Without it, a
+   * lock that is not free in time is a refusal.
+   */
+  refreshTokenSeen?: string;
+}
+
+type Taken = 'held' | 'busy';
+
+async function takeLock(lockPath: string, timeoutMs: number): Promise<Taken> {
+  const { writeFile, stat, unlink } = await import('node:fs/promises');
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
+      // An exclusive create, readable by its owner only, holding the process id.
       await writeFile(lockPath, String(process.pid), { flag: 'wx', mode: 0o600 });
-      held = true;
-      break;
+      return 'held';
     } catch (err) {
-      // EEXIST: another holder has it. On Windows a create that meets a lock being created or deleted at that moment fails with
-      // EPERM or EBUSY instead; that is the same contention, so it waits as well rather than going on without the lock.
+      // EEXIST: another holder has it. On Windows a create that meets a lock being made or deleted at that moment fails with
+      // EPERM or EBUSY instead; that is the same contention, so it waits as well.
       const code = (err as NodeJS.ErrnoException).code;
-      if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EBUSY') break;
+      if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EBUSY') throw new CredentialsLockError('unavailable', code ?? 'error');
       try {
         if (Date.now() - (await stat(lockPath)).mtimeMs > LOCK_STALE_MS) {
           await unlink(lockPath).catch(() => undefined);
@@ -95,9 +124,31 @@ export async function withCredentialsLock<T>(work: () => Promise<T>): Promise<T>
       await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_INTERVAL_MS));
     }
   }
+  return 'busy';
+}
+
+/**
+ * Run `work` holding `~/.stack/credentials.lock` (spec/credentials-files, section 5), so that two processes do not post the
+ * same refresh token and have the server end the whole family. The lock is an exclusive create (mode 0600); a lock older than
+ * 30 seconds is a dead holder's. A renewal is never made without the lock: when it cannot be taken this throws
+ * `CredentialsLockError` (see `refreshTokenSeen` for the one second chance) and the credentials file is left as it is. `work`
+ * must read the credentials file again itself: the holder before it may have rotated the token.
+ */
+export async function withCredentialsLock<T>(work: () => Promise<T>, options: CredentialsLockOptions = {}): Promise<T> {
+  const { mkdir, unlink } = await import('node:fs/promises');
+  const { dirname, join } = await import('node:path');
+  const path = await credentialsFilePath(options.dir);
+  const lockPath = join(dirname(path), LOCK_FILE_NAME);
+  await mkdir(dirname(path), { recursive: true });
+  let taken = await takeLock(lockPath, options.timeoutMs ?? LOCK_ACQUIRE_TIMEOUT_MS);
+  if (taken === 'busy' && options.refreshTokenSeen !== undefined) {
+    const now = await readCredentialsFile(options.dir);
+    if (now && now.refresh_token !== options.refreshTokenSeen) taken = await takeLock(lockPath, options.retakeMs ?? LOCK_RETAKE_TIMEOUT_MS);
+  }
+  if (taken !== 'held') throw new CredentialsLockError('busy');
   try {
     return await work();
   } finally {
-    if (held) await unlink(lockPath).catch(() => undefined);
+    await unlink(lockPath).catch(() => undefined);
   }
 }

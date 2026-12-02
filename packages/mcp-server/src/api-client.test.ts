@@ -201,3 +201,103 @@ describe('tools over an empty or non-JSON API response', () => {
   });
 
 });
+
+describe("a call the customer's controls hold for a person", () => {
+  const held = {
+    error: {
+      code: 'CONTROL_DENIED',
+      message: 'Your controls hold this kind of action (email.send) for a person to approve.',
+      details: { decision_id: 'cdec_1', reason_code: 'review_required', retry: { ref: 'cref_held_1234' } },
+    },
+  };
+
+  it('hands the model the ref to ask again with, so control_ref can be sent once the owner approved', async () => {
+    respond(JSON.stringify(held), { status: 403, headers: { 'content-type': 'application/json' } });
+    const client = await connectedClient();
+    const result = await client.callTool({ name: 'stack_revoke_passport', arguments: { jti: 'jti_1' } });
+    expect(result.isError).toBe(true);
+    const text = (result.content as Array<{ text: string }>)[0]!.text;
+    expect(text).toContain('cref_held_1234');
+    const body = JSON.parse(text) as Record<string, unknown>;
+    expect(body['code']).toBe('CONTROL_DENIED');
+    expect(body['reason_code']).toBe('review_required');
+    expect(body['retry']).toEqual({ ref: 'cref_held_1234' });
+    expect(String(body['next_step'])).toContain('control_ref');
+    await client.close();
+  });
+
+  it('hands the model the approval link of a held action, so the person can be given where to decide', async () => {
+    const link = 'https://getstack.run/approve/gvr_held_1';
+    const withLink = { error: { ...held.error, details: { ...held.error.details, approval_id: 'gvr_held_1', approval_url: link } } };
+    respond(JSON.stringify(withLink), { status: 403, headers: { 'content-type': 'application/json' } });
+    const client = await connectedClient();
+    const result = await client.callTool({ name: 'stack_revoke_passport', arguments: { jti: 'jti_1' } });
+    const body = JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as Record<string, unknown>;
+    expect(body['approval_url']).toBe(link);
+    expect(body['approval_id']).toBe('gvr_held_1');
+    expect(String(body['next_step'])).toContain('approval_url');
+    expect(String(body['next_step'])).toContain('control_ref');
+    await client.close();
+  });
+
+  it("keeps a plain refusal as the API's own words, with no retry it does not have", async () => {
+    const denied = { error: { code: 'CONTROL_DENIED', message: 'Your controls refuse email to this address.', details: { decision_id: 'cdec_2', reason_code: 'recipient_not_allowed' } } };
+    respond(JSON.stringify(denied), { status: 403, headers: { 'content-type': 'application/json' } });
+    const client = await connectedClient();
+    const result = await client.callTool({ name: 'stack_revoke_passport', arguments: { jti: 'jti_1' } });
+    expect((result.content as Array<{ text: string }>)[0]!.text).toContain('Your controls refuse email to this address.');
+    expect((result.content as Array<{ text: string }>)[0]!.text).not.toContain('control_ref');
+    await client.close();
+  });
+});
+
+describe('a password the owner has to type themselves', () => {
+  const MESSAGE = "A password is never typed through a tool in this chat. The owner can type it themselves on the browser's computer: open the control link, type it there, then carry on.";
+  const control = { url: 'https://getstack.run/watch/tok_owner_only', expires_at: '2026-12-01T12:00:00.000Z', mode: 'control' };
+  const refusal = (details: Record<string, unknown>, message = MESSAGE) => JSON.stringify({ error: { code: 'BROWSER_PASSWORD_REFUSED', message, details } });
+  const call = async () => {
+    const client = await connectedClient();
+    const result = await client.callTool({ name: 'stack_revoke_passport', arguments: { jti: 'jti_1' } });
+    await client.close();
+    return result;
+  };
+
+  it('hands the chat the control link, its expiry and its mode, which the message points at', async () => {
+    respond(refusal({ control }), { status: 403, headers: { 'content-type': 'application/json' } });
+    const result = await call();
+    expect(result.isError).toBe(true);
+    const body = JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as Record<string, unknown>;
+    expect(body['code']).toBe('BROWSER_PASSWORD_REFUSED');
+    expect(body['message']).toBe(MESSAGE);
+    expect(body['control']).toEqual(control);
+    expect(String(body['next_step'])).toContain('control.url');
+    expect(String(body['next_step'])).toContain('owner');
+    // Nothing else of the API's details rides along: the result holds the code, the words, the link and what to do.
+    expect(Object.keys(body).sort()).toEqual(['code', 'control', 'message', 'next_step']);
+  });
+
+  it('says so plainly when no link could be made, and gives no link', async () => {
+    const message = "A password is never typed through a tool in this chat. The owner has to type it themselves on the browser's computer, and STACK could not make a control link for it just now.";
+    respond(refusal({ control: null, control_unavailable: 'CONTROL_DENIED' }, message), { status: 403, headers: { 'content-type': 'application/json' } });
+    const result = await call();
+    const body = JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as Record<string, unknown>;
+    expect(body['code']).toBe('BROWSER_PASSWORD_REFUSED');
+    expect(body['control']).toBeUndefined();
+    expect(JSON.stringify(body)).not.toContain('control.url');
+    expect(String(body['next_step'])).toContain('no control link');
+  });
+
+  it('never passes on a link that is not one: a details.control of another shape adds nothing', async () => {
+    respond(refusal({ control: { url: 'javascript:alert(1)', expires_at: 'x', mode: 'control', token: 'secret' } }), { status: 403, headers: { 'content-type': 'application/json' } });
+    const result = await call();
+    const text = (result.content as Array<{ text: string }>)[0]!.text;
+    expect(text).not.toContain('javascript:');
+    expect(text).not.toContain('secret');
+  });
+
+  it('keeps an error that was message-only message-only', async () => {
+    respond(JSON.stringify({ error: { code: 'BROWSER_SITE_NOT_APPROVED', message: 'The page is on https://shop.example, which a person has not approved for this browser task.', details: { origin: 'https://shop.example', internal: 'x' } } }), { status: 403, headers: { 'content-type': 'application/json' } });
+    const result = await call();
+    expect((result.content as Array<{ text: string }>)[0]!.text).toBe('The page is on https://shop.example, which a person has not approved for this browser task.');
+  });
+});

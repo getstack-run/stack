@@ -65,6 +65,33 @@ describe('createErrorHandler — errors that mark themselves as STACK-side', () 
   });
 });
 
+describe('createErrorHandler — a response stream cut short by a client that left', () => {
+  const prematureClose = () => Object.assign(new Error('Premature close'), { code: 'ERR_STREAM_PREMATURE_CLOSE' });
+  const connection = (gone: boolean) => ({
+    reply: Object.assign(makeReply(), { raw: { destroyed: gone } }),
+    request: { url: '/test', method: 'GET', raw: { destroyed: gone, socket: { destroyed: gone } } } as unknown as FastifyRequest,
+  });
+
+  it('reports nothing for it when the connection is gone, and still reports the same error on a connection that is open', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const handler = createErrorHandler();
+      const gone = connection(true);
+      await handler(prematureClose(), gone.request, gone.reply);
+      expect(errorSpy).not.toHaveBeenCalled();
+      const open = connection(false);
+      await handler(prematureClose(), open.request, open.reply);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      // Another error on a connection that is gone is still an error.
+      const other = connection(true);
+      await handler(new Error('the store failed'), other.request, other.reply);
+      expect(errorSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+});
+
 describe('createErrorHandler — spend refusals', () => {
   it('answers any refusal to spend by its engine base, from what the class fixed when it was raised', () => {
     const handler = createErrorHandler();

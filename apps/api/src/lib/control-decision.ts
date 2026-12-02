@@ -45,6 +45,24 @@ import { cleanPurpose } from './control-socket/request-builder.js';
 import { accountOfAgentKey, memoOnRequest } from './request-memo.js';
 import type { SettleHook } from './control-socket/types.js';
 
+/**
+ * A held action (`review_required`) carries only the review's ref; a chat that has to show the person where to decide needs the
+ * approval page too. A failed lookup leaves the refusal as it was (the ref is still there): the link is a convenience, never a gate.
+ */
+async function reviewLink(
+  services: Partial<Pick<Services, 'controlReviews'>>,
+  operatorId: string,
+  reasonCode: string | null,
+  retry: { ref: string } | null,
+): Promise<{ approval_id: string; approval_url: string } | null> {
+  if (reasonCode !== 'review_required' || !retry) return null;
+  try {
+    return (await services.controlReviews?.approvalLinkOf(operatorId, retry.ref)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export interface ControlDecisionInput {
   action: ControlActionType;
   scope: 'account' | 'agent';
@@ -62,7 +80,7 @@ export interface ControlDecisionInput {
   privileged?: Readonly<Record<string, unknown>> | undefined;
 }
 
-type ControlServices = Pick<Services, 'controlDecisions' | 'accountDirectory'>;
+type ControlServices = Pick<Services, 'controlDecisions' | 'accountDirectory'> & Partial<Pick<Services, 'controlReviews'>>;
 
 function header(request: FastifyRequest, name: string): string | undefined {
   const value = request.headers[name];
@@ -142,6 +160,7 @@ export async function decideControlRecorded(
         asked.reason?.message ?? null,
         asked.retry,
         asked.evidence ? { ...asked.evidence } : null,
+        await reviewLink(services, request.operatorId, asked.reason?.code ?? null, asked.retry),
       );
     }
     if (asked.decider === 'hosted') throw new ControlUnavailableError(asked.decisionId);
@@ -171,7 +190,7 @@ export interface DetachedControlInput {
  * request to carry a refund: the caller undoes its own meter.
  */
 export async function decideControlDetached(
-  services: Pick<Services, 'controlDecisions'>,
+  services: Pick<Services, 'controlDecisions'> & Partial<Pick<Services, 'controlReviews'>>,
   input: DetachedControlInput,
 ): Promise<{ settle: SettleHook[]; decisionId: string | null }> {
   const asked = await services.controlDecisions.ask({
@@ -195,6 +214,7 @@ export async function decideControlDetached(
       asked.reason?.message ?? null,
       asked.retry,
       asked.evidence ? { ...asked.evidence } : null,
+      await reviewLink(services, input.operatorId, asked.reason?.code ?? null, asked.retry),
     );
   }
   if (asked.decider === 'hosted') throw new ControlUnavailableError(asked.decisionId);

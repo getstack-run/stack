@@ -29,6 +29,7 @@ const MUTATING_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', '
 export const ENGINE_MEMBER_ACTION_ALLOWLIST: Readonly<Record<string, string>> = Object.freeze({
   'POST /oauth/authorize': 'the member\'s own consent for a client they connect: the token they get carries the member and stays read-only',
   'POST /oauth/device/approve': 'the member\'s own approval of a device they sign in: the token it gets carries the member and stays read-only',
+  'POST /oauth/device/request': 'reads: what a pending device sign-in asks for, through a POST so the code stays out of the URL; nothing is written',
   'POST /oauth/device/deny': 'the member\'s own refusal of a device sign-in: it ends their own request and changes nothing of the account',
   'DELETE /v1/operators/me/mcp-sessions/:familyId': 'ends one of the member\'s OWN chat sessions: the revocation is partitioned by member and refuses another\'s family',
   'POST /v1/control-policies/simulate': 'reads: tries a call against a policy and answers the verdict; nothing is written, not even an audit row',

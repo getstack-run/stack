@@ -37,6 +37,7 @@ import {
   type ClaimType,
   type PassportClaimType,
   ids,
+  ClaimProducerConflictError,
   SchemaValidationError,
   NotFoundError,
 } from '@stack/shared';
@@ -76,6 +77,18 @@ export interface RegisterClaimInput {
   /** Durable producer identity. Both fields are required together. */
   sourceOperationId?: string;
   sourceRole?: string;
+}
+
+/**
+ * What a producer's key stands for when the same key comes again. An observation is the same
+ * observation however late it is read again, so the moment it was observed at is not part of it:
+ * the first record stands and a repeat returns it. Everything else must match, so a key reused for
+ * different content is still refused.
+ */
+function identityOf(claimType: ClaimType, payload: unknown): unknown {
+  if (claimType !== 'entity_observation' || typeof payload !== 'object' || payload === null) return payload;
+  const { observed_at: _observedAt, ...rest } = payload as Record<string, unknown>;
+  return rest;
 }
 
 export interface RegisterClaimResult {
@@ -369,9 +382,9 @@ export class ClaimRegistryService {
       const same = stored.operator_id === input.operatorId
         && stored.passport_id === (input.passportJti ?? null)
         && stored.type === input.claimType
-        && canonicalize(stored.body_json) === canonicalize(parsedPayload);
+        && canonicalize(identityOf(input.claimType, stored.body_json)) === canonicalize(identityOf(input.claimType, parsedPayload));
       if (!same || !stored.envelope_cose || !stored.subject) {
-        throw new Error('Durable claim producer identity conflicts with existing signed content');
+        throw new ClaimProducerConflictError();
       }
       return {
         claimId: stored.claim_id,

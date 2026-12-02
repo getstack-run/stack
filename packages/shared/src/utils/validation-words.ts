@@ -2,10 +2,10 @@
 // tools' argument check. `ZodError.message` is the raw JSON of its issues and the SDK's own rendering is
 // "<message> at <path>" ("Invalid at approval_id"); neither tells a person or a model what to send instead.
 
-/** The part of a Zod issue these words read; structural so any Zod 3 copy's issues fit. */
+/** The part of a Zod issue these words read; structural so any Zod 4 copy's issues fit. */
 export interface IssueLike {
   code: string;
-  path: ReadonlyArray<string | number>;
+  path: ReadonlyArray<PropertyKey>;
   message: string;
 }
 
@@ -19,6 +19,12 @@ const MAX_PROBLEMS_IN_MESSAGE = 5;
 
 /** The message Zod gives a pattern or a custom check that has none of its own. */
 const GENERIC_MESSAGES = new Set(['Invalid', 'Invalid input']);
+
+/** The text formats that are a pattern of the schema's own, not a named format. */
+const PATTERN_FORMATS = new Set(['regex', 'starts_with', 'ends_with', 'includes', 'lowercase', 'uppercase']);
+
+/** Zod's own text for a pattern that did not match: it names a regular expression, which says nothing to a person. */
+const DEFAULT_PATTERN_MESSAGE = /^Invalid string: must match pattern /;
 
 function article(type: string): string {
   return /^[aeiou]/.test(type) ? `an ${type}` : `a ${type}`;
@@ -80,11 +86,16 @@ function problemOf(source: IssueLike): { field: string; problem: string; whole?:
   const issue = source as IssueLike & Record<string, unknown>;
   const field = issue.path.map(String).join('.');
   const message = issue.message;
-  const usable = !GENERIC_MESSAGES.has(message);
+  const usable = !GENERIC_MESSAGES.has(message) && !DEFAULT_PATTERN_MESSAGE.test(message);
   switch (issue.code) {
     case 'invalid_type': {
-      const expected = String(issue['expected']);
-      const received = String(issue['received']);
+      // Zod 4 names what was received only in its default text ("..., received undefined"), and `received` itself only for NaN.
+      const wasNan = issue['received'] === 'NaN';
+      const received = wasNan ? 'nan' : /received (\w+)$/.exec(message)?.[1] ?? 'unknown';
+      // `.int()` fails as a type issue that expects "int"; a number was received, which is a float.
+      const isInt = issue['expected'] === 'int';
+      const expected = isInt ? 'integer' : String(issue['expected']);
+      if (isInt && received === 'number') return { field, problem: `must be ${typeWords(expected)}, not ${typeWords('float')}` };
       if (received === 'undefined') {
         return field === ''
           ? { field, problem: '', whole: `Send ${typeWords(expected)} as the request body.` }
@@ -94,18 +105,22 @@ function problemOf(source: IssueLike): { field: string; problem: string; whole?:
       if (received === 'nan') return { field, problem: 'must be a number, but what was sent is not one: send digits only' };
       return { field, problem: `must be ${typeWords(expected)}, not ${typeWords(received)}` };
     }
-    case 'invalid_string': {
-      const validation = issue['validation'];
-      if (typeof validation === 'string' && validation !== 'regex') return { field, problem: `must be a valid ${validation}` };
+    case 'invalid_format': {
+      // A named format (`email`, `uuid`, `url`) is said by its name; a pattern (`.regex()`, `.startsWith()` and the like) by
+      // the schema's own words, as below.
+      const format = issue['format'];
+      if (typeof format === 'string' && !PATTERN_FORMATS.has(format)) return { field, problem: `must be a valid ${format}` };
       if (usable && names(field, message)) return { field, problem: '', whole: message };
       if (usable && !isSentence(message)) return { field, problem: message };
       if (usable) return { field, problem: '', whole: field === '' ? message : `${field}: ${message}` };
       return { field, problem: 'is not in the expected form: send the exact value a list or create call returned, with nothing added or removed' };
     }
-    case 'invalid_enum_value':
-      return { field, problem: `must be one of ${(issue['options'] as unknown[]).map((option) => `"${String(option)}"`).join(', ')}` };
-    case 'invalid_literal':
-      return { field, problem: `must be ${JSON.stringify(issue['expected'])}` };
+    case 'invalid_value': {
+      // An enum and a literal are one code in Zod 4: a literal has one value and its own default text.
+      const values = issue['values'] as unknown[];
+      if (values.length === 1 && !message.startsWith('Invalid option')) return { field, problem: `must be ${JSON.stringify(values[0])}` };
+      return { field, problem: `must be one of ${values.map((option) => `"${String(option)}"`).join(', ')}` };
+    }
     case 'unrecognized_keys': {
       // A schema that refuses unknown keys with its own words (for one that must never echo a secret) is shown as written.
       if (!message.startsWith('Unrecognized key')) return { field, problem: '', whole: message };
@@ -118,7 +133,7 @@ function problemOf(source: IssueLike): { field: string; problem: string; whole?:
     case 'too_small': {
       const own = ownSizeWords(field, message);
       if (own) return own;
-      const type = String(issue['type']);
+      const type = String(issue['origin']);
       const minimum = Number(issue['minimum']);
       if (type === 'string') return { field, problem: minimum <= 1 ? 'must not be empty: send at least one character' : `must be at least ${count(minimum, 'character')} long` };
       if (type === 'array') return { field, problem: minimum <= 1 ? 'must hold at least one item' : `must hold at least ${count(minimum, 'item')}` };
@@ -127,7 +142,7 @@ function problemOf(source: IssueLike): { field: string; problem: string; whole?:
     case 'too_big': {
       const own = ownSizeWords(field, message);
       if (own) return own;
-      const type = String(issue['type']);
+      const type = String(issue['origin']);
       const maximum = Number(issue['maximum']);
       if (type === 'string') return { field, problem: `must be at most ${count(maximum, 'character')} long` };
       if (type === 'array') return { field, problem: `must hold at most ${count(maximum, 'item')}` };

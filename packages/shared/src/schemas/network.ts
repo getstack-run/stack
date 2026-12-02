@@ -302,7 +302,7 @@ export type RevokeLicenceInput = z.infer<typeof RevokeLicenceInput>;
 export const NetworkClassifyInput = z
   .object({
     /** The content to classify. Never stored. */
-    content: z.union([z.string().min(1).max(200_000), z.record(z.unknown())]),
+    content: z.union([z.string().min(1).max(200_000), z.record(z.string(), z.unknown())]),
     context: z.enum(['email', 'document', 'webpage', 'chat_log', 'api_response', 'calendar', 'other']).optional(),
   })
   .strict();

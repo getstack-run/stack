@@ -6,11 +6,20 @@
 export const INTERFACE_SPECS = [
   { dir: 'siem-export', id: 'siem-export', title: 'STACK Security Monitoring Export' },
   { dir: 'sso-login', id: 'sso-login', title: 'STACK Single Sign-on Profile' },
+  { dir: 'work-units', id: 'work-units', title: 'STACK Work Units' },
 ];
 
 const SCHEMAS = {
   'siem-export': ['SiemRecord', 'SiemSecurityFields', 'SiemAuditFields'],
   'sso-login': ['OidcIdpConfigCreateInput', 'OidcIdpConfigUpdateInput', 'SsoDomainAddInput'],
+  // Only STACK's own deployment has these definitions; without it the published files stay (`emitSchema` keeps them). The tables
+  // of limits and lists of this specification are filled by the deployment's own extension of the generator.
+  'work-units': [
+    'WorkUnitInput', 'WorkUnitSetInput', 'CreateUnitSetInput', 'SignUnitSetInput', 'NextUnitInput', 'NextUnitResult',
+    'ReleaseUnitInput', 'SplitUnitInput', 'SplitUnitResult', 'WorkCheckResult', 'HandInUnitInput', 'AcceptUnitInput',
+    'SendBackUnitInput', 'TakeOverUnitInput', 'SignUnitInput', 'WorkUnitView', 'WorkUnitAttemptView', 'WorkUnitSetView',
+    'WorkUnitDetailView',
+  ],
 };
 
 /** Emit every schema of the specifications through the caller's `emitSchema(ctx, spec, name, zodSchema)`. */

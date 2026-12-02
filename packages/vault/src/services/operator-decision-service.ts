@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   ConflictError,
   ForbiddenError,
+  GOVERNANCE_CHAT_APP_CALL_AND_BROWSER_ACTIONS,
   GOVERNANCE_CHAT_APP_PAYMENT_ACTIONS,
   HumanOperatorAuthor,
   NotFoundError,
@@ -363,10 +364,15 @@ export class OperatorDecisionService {
       if (request.expectedPayloadHash !== undefined && source.payload_hash !== request.expectedPayloadHash) {
         throw new ForbiddenError('governance approval does not match the confirmed change');
       }
-      // A chat app may carry one kind of decision only: a held payment (a control review). Every other
-      // browser-only action, and every action the chat may not carry, is refused here whatever the caller says.
-      if (isChatAppChannel(channel) && !(GOVERNANCE_CHAT_APP_PAYMENT_ACTIONS as ReadonlySet<string>).has(source.action)) {
-        throw new ForbiddenError('this change is approved only on its approval page in a signed-in browser');
+      // A chat app may carry only a held payment (a control review) or a phone call or a browser task. Every other
+      // browser-only action, and every action the chat may not carry, is refused here whatever the caller says. A
+      // payment is answered with its amount and the others without one, so the two cannot be swapped.
+      if (isChatAppChannel(channel)) {
+        const payment = (GOVERNANCE_CHAT_APP_PAYMENT_ACTIONS as ReadonlySet<string>).has(source.action);
+        const callOrBrowser = (GOVERNANCE_CHAT_APP_CALL_AND_BROWSER_ACTIONS as ReadonlySet<string>).has(source.action);
+        if (!(payment ? channel.amountCents !== null : callOrBrowser && channel.amountCents === null)) {
+          throw new ForbiddenError('this change is approved only on its approval page in a signed-in browser');
+        }
       }
       const applied = await this.applyGovernance(context, { ...request, channel }, source, authoredBy);
       decidedSource = source;
@@ -609,7 +615,10 @@ export class OperatorDecisionService {
                 ? {
                     chat_identity_id: request.channel.identityId,
                     chat_request_id: request.channel.requestId,
-                    amount_cents: request.channel.amountCents,
+                    // A payment binds its amount; a phone call or a browser task binds what the person was shown of it.
+                    ...(request.channel.amountCents !== null
+                      ? { amount_cents: request.channel.amountCents }
+                      : { approval_action: source.action, approval_summary: source.summary }),
                   }
                 : {}),
             })),

@@ -452,7 +452,7 @@ export function registerProxyOperationRoutes(
       const parsed = ProxyOperationLookupInput.safeParse(request.body);
       if (!parsed.success) {
         throw new StackError(
-          parsed.error.errors.map((error) => error.message).join(', '),
+          parsed.error.issues.map((error) => error.message).join(', '),
           'INVALID_REQUEST',
           400,
         );

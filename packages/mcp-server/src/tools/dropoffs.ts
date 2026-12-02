@@ -30,7 +30,7 @@ export function registerDropoffsTools(server: ToolRegistrar, ctx: ToolContext): 
       from_agent: z.string().describe('Depositor agent ID'),
       to_agent: z.string().optional().describe('Collector agent ID. Give this or to_agents'),
       to_agents: z.array(z.string()).min(1).optional().describe("Collector agent IDs, any number of the customer's own agents, not the depositor. Give this or to_agent"),
-      schema: z.record(z.unknown()).describe('JSON Schema for the package'),
+      schema: z.record(z.string(), z.unknown()).describe('JSON Schema for the package'),
       ttl_seconds: z.number().optional().describe('TTL in seconds (default 1800)'),
       on_expire: z
         .enum(['notify', 'retry', 'fail'])
@@ -51,7 +51,7 @@ export function registerDropoffsTools(server: ToolRegistrar, ctx: ToolContext): 
     {
       dropoff_id: z.string().describe('Drop-off ID'),
       agent_id: z.string().describe('Depositing agent ID'),
-      payload: z.record(z.unknown()).describe('Package data'),
+      payload: z.record(z.string(), z.unknown()).describe('Package data'),
       passport_jti: z.string().optional().describe('Active Passport JTI for mission attribution'),
       mission_id: z.string().optional().describe('Mission selector for a multi-mission Passport'),
       drive_files: z.array(z.string()).min(1).max(10).optional().describe('Ids of drive files (drv_*) to hand to the collector along with the package, 1 to 10. The depositor must be able to read each; they open to the collector when it collects'),

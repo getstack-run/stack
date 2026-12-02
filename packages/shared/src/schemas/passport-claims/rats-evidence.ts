@@ -57,7 +57,7 @@ export const RatsEvidenceClaim = z.object({
    * (cnf-style proof-of-possession key). Binds the attestation to
    * the workload identity for subsequent PoP checks. JWK shape.
    */
-  pubkey_jwk: z.record(z.unknown()).optional(),
+  pubkey_jwk: z.record(z.string(), z.unknown()).optional(),
 
   /**
    * Anti-replay nonce that was challenged by STACK or a relying

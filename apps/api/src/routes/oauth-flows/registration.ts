@@ -5,6 +5,9 @@ import { z } from 'zod';
 import { sendOAuthError } from './responses.js';
 
 /** RFC 7591 section 3.1: a JSON object of client metadata, validated field by field below. */
+/** The longest software_id or software_version a registration may carry, as for client_name. */
+const SOFTWARE_FIELD_MAX_CHARS = 200;
+
 const ClientMetadata = z.record(z.string(), z.unknown());
 
 // ─── Dynamic Client Registration (RFC 7591) ────────────────────────
@@ -37,6 +40,13 @@ export async function handleClientRegistration(
   }
   if (typeof client_name !== 'string' || client_name.length === 0 || client_name.length > 200) {
     return sendOAuthError(reply, 400, 'invalid_client_metadata', 'client_name required (1-200 chars)');
+  }
+
+  for (const field of ['software_id', 'software_version'] as const) {
+    const value = body[field];
+    if (typeof value === 'string' && value.length > SOFTWARE_FIELD_MAX_CHARS) {
+      return sendOAuthError(reply, 400, 'invalid_client_metadata', `${field} must be at most ${SOFTWARE_FIELD_MAX_CHARS} characters`);
+    }
   }
 
   const requestedGrantTypes = Array.isArray(body['grant_types'])

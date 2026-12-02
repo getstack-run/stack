@@ -25,8 +25,10 @@
 
 import type { FastifyRequest } from 'fastify';
 import { GOVERNANCE_BROWSER_ONLY_ACTIONS, sha256, type GovernanceAction } from '@stack/shared';
+import type { GovernanceChatOffer } from '@stack/vault';
 import type { Services } from '../config/services.js';
 import { auditCtx } from './audit.js';
+import { isDirectorySurface } from '../lib/directory-surface.js';
 
 export const GOVERNANCE_APPROVAL_HEADER = 'x-governance-approval';
 
@@ -39,7 +41,7 @@ export interface StepUpWaiver {
 }
 
 /** The owner's own API key: no member, no OAuth client (a chat), no agent of any kind. */
-function isOwnersOwnKey(request: FastifyRequest): boolean {
+export function isOwnersOwnKey(request: FastifyRequest): boolean {
   return (
     !request.memberId &&
     !request.oauthClientId &&
@@ -64,6 +66,8 @@ export async function enforceGovernanceStepUp(
     idempotencyKey?: string;
     /** What the approval card lists of a combined request (an `agent_setup`); display only, the payload is what binds. */
     preview?: Record<string, unknown>;
+    /** For a phone call or a browser task: what a chat prompt says, offered to the owner's chat apps when the approval is first asked for. */
+    chat?: GovernanceChatOffer;
   },
 ): Promise<void> {
   if (request.isDashboardSession === true) return;
@@ -73,6 +77,8 @@ export async function enforceGovernanceStepUp(
     !approvalId &&
     !GOVERNANCE_BROWSER_ONLY_ACTIONS.has(input.action) &&
     isOwnersOwnKey(request) &&
+    // A connector-directory session always asks: the owner's own key may skip a step-up only outside it (the header can only make a request ask).
+    !isDirectorySurface(request) &&
     services.stepUpWaiver !== undefined &&
     (await services.stepUpWaiver.waives(request.operatorId))
   ) {
@@ -86,23 +92,7 @@ export async function enforceGovernanceStepUp(
     return;
   }
   if (approvalId) {
-    const approval = {
-      approvalId,
-      operatorId: request.operatorId,
-      action: input.action,
-      resourceId: input.resourceId,
-      payload: input.payload,
-      // The approval is the requester's: another member (or a key) replaying the same request does not get to use it.
-      memberId: request.memberId ?? null,
-    };
-    if (input.idempotencyKey !== undefined) {
-      await services.governanceApprovals.consumeAuthorityIdempotently({
-        ...approval,
-        idempotencyKey: input.idempotencyKey,
-      });
-    } else {
-      await services.governanceApprovals.consume(approval);
-    }
+    await consumeGovernanceApproval(services, request, input, approvalId);
     return;
   }
 
@@ -114,10 +104,41 @@ export async function enforceGovernanceStepUp(
     payload: input.payload,
     summary: input.summary,
     ...(input.preview ? { preview: input.preview } : {}),
+    ...(input.chat ? { chat: input.chat } : {}),
     requestedVia: request.memberId
       ? 'member_session'
       : request.oauthClientId
         ? 'oauth'
         : 'operator_key',
   });
+}
+
+/**
+ * Spends the approval a request carries: the same operator, action, resource and exact payload, approved, unexpired, once.
+ * A request that waited for a person in a chat app and was approved there is spent the same way as one retried with the
+ * approval's header.
+ */
+export async function consumeGovernanceApproval(
+  services: Services,
+  request: FastifyRequest,
+  input: { action: GovernanceAction; resourceId: string; payload: unknown; idempotencyKey?: string },
+  approvalId: string,
+): Promise<void> {
+  const approval = {
+    approvalId,
+    operatorId: request.operatorId,
+    action: input.action,
+    resourceId: input.resourceId,
+    payload: input.payload,
+    // The approval is the requester's: another member (or a key) replaying the same request does not get to use it.
+    memberId: request.memberId ?? null,
+  };
+  if (input.idempotencyKey !== undefined) {
+    await services.governanceApprovals.consumeAuthorityIdempotently({
+      ...approval,
+      idempotencyKey: input.idempotencyKey,
+    });
+  } else {
+    await services.governanceApprovals.consume(approval);
+  }
 }

@@ -65,6 +65,10 @@ export interface ApprovalDetail {
     grant_preview?: unknown;
     /** What an intent approval covers: the lines the API built from the stored intent. */
     intent_preview?: unknown;
+    /** What a phone call approval covers: the number, the account and the purpose. */
+    call_preview?: unknown;
+    /** What a browser task approval covers: the site, the account and the purpose. */
+    browser_preview?: unknown;
   };
   payload_hash: string;
   approval_url: string;
@@ -115,10 +119,13 @@ export class Elicitor {
   }
 
   /** Open the approval page in the person's browser (URL-mode elicitation). True once they say they are done. */
-  async openApprovalPage(detail: { id: string; approval_url: string }): Promise<boolean> {
+  async openApprovalPage(detail: { id: string; approval_url: string; action?: string }): Promise<boolean> {
+    // A phone call and a browser task change nothing, so the page is offered as what it asks about.
+    const thing = detail.action === 'account_call_place' || detail.action === 'account_call_answer' ? 'phone call'
+      : detail.action === 'account_browser_task' ? 'browser task' : 'change';
     const result = await this.run((extra) => this.mcp.server.elicitInput({
       mode: 'url',
-      message: 'Open STACK to approve or reject this change. Return here when you are done.',
+      message: `Open STACK to approve or reject this ${thing}. Return here when you are done.`,
       url: detail.approval_url,
       elicitationId: randomUUID(),
     }, this.requestOptions(extra)));

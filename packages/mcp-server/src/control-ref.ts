@@ -12,7 +12,7 @@ import { z } from 'zod';
 const CONTROL_REF_REQUEST_HEADER = 'X-Control-Ref';
 
 /** The one clause appended to the description of every tool that can be held for the owner. */
-export const CONTROL_RETRY_NOTE = ' When refused CONTROL_DENIED with reason review_required, ask again with the same input and control_ref set to the ref once the owner approved.';
+export const CONTROL_RETRY_NOTE = ' When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved.';
 
 /** The optional input of such a tool. */
 export const controlRef = z

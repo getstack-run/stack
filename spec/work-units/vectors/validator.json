@@ -1,0 +1,4329 @@
+{
+  "description": "The validator of a set of units (SPEC.md sections 4 and 4.3). `set` is the document as submitted; `valid` says whether it fits the format; `reasons` is the closed list of classes (section 4.3) an implementation reports for a refused document: it MUST report each class listed and MAY report more.",
+  "reason_classes": [
+    "shape",
+    "title",
+    "outcome",
+    "units_count",
+    "unit_key",
+    "unit_key_duplicate",
+    "unit_task",
+    "unit_paths_count",
+    "unit_path",
+    "unit_waits_for_self",
+    "unit_waits_for_unknown",
+    "unit_waits_for_duplicate",
+    "unit_check",
+    "unit_check_multiline",
+    "goal_missing",
+    "goal_multiple",
+    "cycle"
+  ],
+  "cases": [
+    {
+      "name": "a single unit that proves the goal",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "goal",
+            "task": "Do goal.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": true,
+      "reasons": []
+    },
+    {
+      "name": "a set with no units",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": []
+      },
+      "valid": true,
+      "reasons": []
+    },
+    {
+      "name": "a unit written with only key, task and the goal flag (defaults apply)",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "only",
+            "task": "Do it.",
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": true,
+      "reasons": []
+    },
+    {
+      "name": "units that wait for each other, with a check and paths",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "a",
+            "task": "Do a.",
+            "paths": [
+              "src/**",
+              "./notes/a..b/c.md"
+            ],
+            "waits_for": [],
+            "check": "pnpm test",
+            "proves_goal": false
+          },
+          {
+            "key": "b",
+            "task": "Do b.",
+            "paths": [],
+            "waits_for": [
+              "a"
+            ],
+            "check": "pnpm test\n",
+            "proves_goal": false
+          },
+          {
+            "key": "c",
+            "task": "Do c.",
+            "paths": [],
+            "waits_for": [
+              "a",
+              "b"
+            ],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": true,
+      "reasons": []
+    },
+    {
+      "name": "exactly 200 units",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "u0",
+            "task": "Do u0.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u1",
+            "task": "Do u1.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u2",
+            "task": "Do u2.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u3",
+            "task": "Do u3.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u4",
+            "task": "Do u4.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u5",
+            "task": "Do u5.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u6",
+            "task": "Do u6.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u7",
+            "task": "Do u7.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u8",
+            "task": "Do u8.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u9",
+            "task": "Do u9.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u10",
+            "task": "Do u10.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u11",
+            "task": "Do u11.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u12",
+            "task": "Do u12.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u13",
+            "task": "Do u13.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u14",
+            "task": "Do u14.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u15",
+            "task": "Do u15.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u16",
+            "task": "Do u16.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u17",
+            "task": "Do u17.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u18",
+            "task": "Do u18.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u19",
+            "task": "Do u19.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u20",
+            "task": "Do u20.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u21",
+            "task": "Do u21.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u22",
+            "task": "Do u22.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u23",
+            "task": "Do u23.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u24",
+            "task": "Do u24.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u25",
+            "task": "Do u25.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u26",
+            "task": "Do u26.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u27",
+            "task": "Do u27.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u28",
+            "task": "Do u28.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u29",
+            "task": "Do u29.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u30",
+            "task": "Do u30.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u31",
+            "task": "Do u31.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u32",
+            "task": "Do u32.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u33",
+            "task": "Do u33.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u34",
+            "task": "Do u34.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u35",
+            "task": "Do u35.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u36",
+            "task": "Do u36.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u37",
+            "task": "Do u37.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u38",
+            "task": "Do u38.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u39",
+            "task": "Do u39.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u40",
+            "task": "Do u40.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u41",
+            "task": "Do u41.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u42",
+            "task": "Do u42.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u43",
+            "task": "Do u43.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u44",
+            "task": "Do u44.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u45",
+            "task": "Do u45.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u46",
+            "task": "Do u46.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u47",
+            "task": "Do u47.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u48",
+            "task": "Do u48.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u49",
+            "task": "Do u49.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u50",
+            "task": "Do u50.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u51",
+            "task": "Do u51.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u52",
+            "task": "Do u52.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u53",
+            "task": "Do u53.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u54",
+            "task": "Do u54.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u55",
+            "task": "Do u55.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u56",
+            "task": "Do u56.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u57",
+            "task": "Do u57.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u58",
+            "task": "Do u58.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u59",
+            "task": "Do u59.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u60",
+            "task": "Do u60.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u61",
+            "task": "Do u61.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u62",
+            "task": "Do u62.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u63",
+            "task": "Do u63.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u64",
+            "task": "Do u64.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u65",
+            "task": "Do u65.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u66",
+            "task": "Do u66.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u67",
+            "task": "Do u67.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u68",
+            "task": "Do u68.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u69",
+            "task": "Do u69.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u70",
+            "task": "Do u70.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u71",
+            "task": "Do u71.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u72",
+            "task": "Do u72.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u73",
+            "task": "Do u73.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u74",
+            "task": "Do u74.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u75",
+            "task": "Do u75.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u76",
+            "task": "Do u76.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u77",
+            "task": "Do u77.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u78",
+            "task": "Do u78.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u79",
+            "task": "Do u79.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u80",
+            "task": "Do u80.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u81",
+            "task": "Do u81.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u82",
+            "task": "Do u82.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u83",
+            "task": "Do u83.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u84",
+            "task": "Do u84.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u85",
+            "task": "Do u85.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u86",
+            "task": "Do u86.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u87",
+            "task": "Do u87.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u88",
+            "task": "Do u88.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u89",
+            "task": "Do u89.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u90",
+            "task": "Do u90.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u91",
+            "task": "Do u91.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u92",
+            "task": "Do u92.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u93",
+            "task": "Do u93.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u94",
+            "task": "Do u94.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u95",
+            "task": "Do u95.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u96",
+            "task": "Do u96.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u97",
+            "task": "Do u97.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u98",
+            "task": "Do u98.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u99",
+            "task": "Do u99.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u100",
+            "task": "Do u100.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u101",
+            "task": "Do u101.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u102",
+            "task": "Do u102.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u103",
+            "task": "Do u103.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u104",
+            "task": "Do u104.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u105",
+            "task": "Do u105.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u106",
+            "task": "Do u106.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u107",
+            "task": "Do u107.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u108",
+            "task": "Do u108.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u109",
+            "task": "Do u109.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u110",
+            "task": "Do u110.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u111",
+            "task": "Do u111.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u112",
+            "task": "Do u112.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u113",
+            "task": "Do u113.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u114",
+            "task": "Do u114.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u115",
+            "task": "Do u115.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u116",
+            "task": "Do u116.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u117",
+            "task": "Do u117.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u118",
+            "task": "Do u118.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u119",
+            "task": "Do u119.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u120",
+            "task": "Do u120.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u121",
+            "task": "Do u121.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u122",
+            "task": "Do u122.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u123",
+            "task": "Do u123.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u124",
+            "task": "Do u124.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u125",
+            "task": "Do u125.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u126",
+            "task": "Do u126.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u127",
+            "task": "Do u127.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u128",
+            "task": "Do u128.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u129",
+            "task": "Do u129.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u130",
+            "task": "Do u130.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u131",
+            "task": "Do u131.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u132",
+            "task": "Do u132.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u133",
+            "task": "Do u133.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u134",
+            "task": "Do u134.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u135",
+            "task": "Do u135.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u136",
+            "task": "Do u136.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u137",
+            "task": "Do u137.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u138",
+            "task": "Do u138.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u139",
+            "task": "Do u139.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u140",
+            "task": "Do u140.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u141",
+            "task": "Do u141.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u142",
+            "task": "Do u142.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u143",
+            "task": "Do u143.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u144",
+            "task": "Do u144.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u145",
+            "task": "Do u145.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u146",
+            "task": "Do u146.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u147",
+            "task": "Do u147.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u148",
+            "task": "Do u148.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u149",
+            "task": "Do u149.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u150",
+            "task": "Do u150.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u151",
+            "task": "Do u151.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u152",
+            "task": "Do u152.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u153",
+            "task": "Do u153.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u154",
+            "task": "Do u154.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u155",
+            "task": "Do u155.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u156",
+            "task": "Do u156.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u157",
+            "task": "Do u157.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u158",
+            "task": "Do u158.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u159",
+            "task": "Do u159.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u160",
+            "task": "Do u160.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u161",
+            "task": "Do u161.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u162",
+            "task": "Do u162.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u163",
+            "task": "Do u163.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u164",
+            "task": "Do u164.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u165",
+            "task": "Do u165.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u166",
+            "task": "Do u166.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u167",
+            "task": "Do u167.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u168",
+            "task": "Do u168.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u169",
+            "task": "Do u169.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u170",
+            "task": "Do u170.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u171",
+            "task": "Do u171.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u172",
+            "task": "Do u172.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u173",
+            "task": "Do u173.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u174",
+            "task": "Do u174.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u175",
+            "task": "Do u175.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u176",
+            "task": "Do u176.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u177",
+            "task": "Do u177.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u178",
+            "task": "Do u178.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u179",
+            "task": "Do u179.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u180",
+            "task": "Do u180.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u181",
+            "task": "Do u181.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u182",
+            "task": "Do u182.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u183",
+            "task": "Do u183.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u184",
+            "task": "Do u184.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u185",
+            "task": "Do u185.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u186",
+            "task": "Do u186.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u187",
+            "task": "Do u187.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u188",
+            "task": "Do u188.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u189",
+            "task": "Do u189.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u190",
+            "task": "Do u190.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u191",
+            "task": "Do u191.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u192",
+            "task": "Do u192.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u193",
+            "task": "Do u193.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u194",
+            "task": "Do u194.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u195",
+            "task": "Do u195.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u196",
+            "task": "Do u196.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u197",
+            "task": "Do u197.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u198",
+            "task": "Do u198.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u199",
+            "task": "Do u199.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": true,
+      "reasons": []
+    },
+    {
+      "name": "a title and an outcome with white space around them",
+      "set": {
+        "title": "  Padded  ",
+        "outcome": "\tPadded\n",
+        "units": [
+          {
+            "key": "goal",
+            "task": "Do goal.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": true,
+      "reasons": []
+    },
+    {
+      "name": "a title of exactly 200 characters",
+      "set": {
+        "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "goal",
+            "task": "Do goal.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": true,
+      "reasons": []
+    },
+    {
+      "name": "a key of exactly 40 characters with every allowed character class",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "AAAAAAAAAAAAAAAAAAAA-_.0123456789zzzzzzz",
+            "task": "Do AAAAAAAAAAAAAAAAAAAA-_.0123456789zzzzzzz.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": true,
+      "reasons": []
+    },
+    {
+      "name": "a check with a trailing newline only",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [],
+            "waits_for": [],
+            "check": "make check\r\n",
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": true,
+      "reasons": []
+    },
+    {
+      "name": "not an object",
+      "set": "a set",
+      "valid": false,
+      "reasons": [
+        "shape"
+      ]
+    },
+    {
+      "name": "a member the format does not define",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "goal",
+            "task": "Do goal.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ],
+        "extra": 1
+      },
+      "valid": false,
+      "reasons": [
+        "shape"
+      ]
+    },
+    {
+      "name": "a unit member the format does not define",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "goal",
+            "task": "Do goal.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true,
+            "color": "red"
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "shape"
+      ]
+    },
+    {
+      "name": "units that is not a list",
+      "set": {
+        "title": "A set",
+        "outcome": "x",
+        "units": {}
+      },
+      "valid": false,
+      "reasons": [
+        "shape"
+      ]
+    },
+    {
+      "name": "a title that is only white space",
+      "set": {
+        "title": "   ",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "goal",
+            "task": "Do goal.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "title"
+      ]
+    },
+    {
+      "name": "a title of 201 characters",
+      "set": {
+        "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "goal",
+            "task": "Do goal.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "title"
+      ]
+    },
+    {
+      "name": "an outcome that is empty",
+      "set": {
+        "title": "A set",
+        "outcome": "",
+        "units": [
+          {
+            "key": "goal",
+            "task": "Do goal.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "outcome"
+      ]
+    },
+    {
+      "name": "an outcome of 1001 characters",
+      "set": {
+        "title": "A set",
+        "outcome": "ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+        "units": [
+          {
+            "key": "goal",
+            "task": "Do goal.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "outcome"
+      ]
+    },
+    {
+      "name": "201 units",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "u0",
+            "task": "Do u0.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u1",
+            "task": "Do u1.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u2",
+            "task": "Do u2.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u3",
+            "task": "Do u3.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u4",
+            "task": "Do u4.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u5",
+            "task": "Do u5.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u6",
+            "task": "Do u6.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u7",
+            "task": "Do u7.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u8",
+            "task": "Do u8.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u9",
+            "task": "Do u9.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u10",
+            "task": "Do u10.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u11",
+            "task": "Do u11.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u12",
+            "task": "Do u12.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u13",
+            "task": "Do u13.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u14",
+            "task": "Do u14.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u15",
+            "task": "Do u15.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u16",
+            "task": "Do u16.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u17",
+            "task": "Do u17.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u18",
+            "task": "Do u18.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u19",
+            "task": "Do u19.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u20",
+            "task": "Do u20.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u21",
+            "task": "Do u21.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u22",
+            "task": "Do u22.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u23",
+            "task": "Do u23.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u24",
+            "task": "Do u24.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u25",
+            "task": "Do u25.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u26",
+            "task": "Do u26.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u27",
+            "task": "Do u27.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u28",
+            "task": "Do u28.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u29",
+            "task": "Do u29.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u30",
+            "task": "Do u30.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u31",
+            "task": "Do u31.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u32",
+            "task": "Do u32.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u33",
+            "task": "Do u33.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u34",
+            "task": "Do u34.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u35",
+            "task": "Do u35.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u36",
+            "task": "Do u36.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u37",
+            "task": "Do u37.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u38",
+            "task": "Do u38.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u39",
+            "task": "Do u39.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u40",
+            "task": "Do u40.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u41",
+            "task": "Do u41.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u42",
+            "task": "Do u42.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u43",
+            "task": "Do u43.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u44",
+            "task": "Do u44.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u45",
+            "task": "Do u45.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u46",
+            "task": "Do u46.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u47",
+            "task": "Do u47.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u48",
+            "task": "Do u48.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u49",
+            "task": "Do u49.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u50",
+            "task": "Do u50.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u51",
+            "task": "Do u51.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u52",
+            "task": "Do u52.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u53",
+            "task": "Do u53.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u54",
+            "task": "Do u54.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u55",
+            "task": "Do u55.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u56",
+            "task": "Do u56.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u57",
+            "task": "Do u57.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u58",
+            "task": "Do u58.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u59",
+            "task": "Do u59.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u60",
+            "task": "Do u60.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u61",
+            "task": "Do u61.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u62",
+            "task": "Do u62.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u63",
+            "task": "Do u63.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u64",
+            "task": "Do u64.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u65",
+            "task": "Do u65.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u66",
+            "task": "Do u66.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u67",
+            "task": "Do u67.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u68",
+            "task": "Do u68.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u69",
+            "task": "Do u69.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u70",
+            "task": "Do u70.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u71",
+            "task": "Do u71.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u72",
+            "task": "Do u72.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u73",
+            "task": "Do u73.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u74",
+            "task": "Do u74.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u75",
+            "task": "Do u75.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u76",
+            "task": "Do u76.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u77",
+            "task": "Do u77.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u78",
+            "task": "Do u78.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u79",
+            "task": "Do u79.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u80",
+            "task": "Do u80.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u81",
+            "task": "Do u81.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u82",
+            "task": "Do u82.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u83",
+            "task": "Do u83.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u84",
+            "task": "Do u84.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u85",
+            "task": "Do u85.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u86",
+            "task": "Do u86.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u87",
+            "task": "Do u87.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u88",
+            "task": "Do u88.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u89",
+            "task": "Do u89.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u90",
+            "task": "Do u90.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u91",
+            "task": "Do u91.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u92",
+            "task": "Do u92.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u93",
+            "task": "Do u93.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u94",
+            "task": "Do u94.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u95",
+            "task": "Do u95.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u96",
+            "task": "Do u96.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u97",
+            "task": "Do u97.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u98",
+            "task": "Do u98.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u99",
+            "task": "Do u99.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u100",
+            "task": "Do u100.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u101",
+            "task": "Do u101.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u102",
+            "task": "Do u102.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u103",
+            "task": "Do u103.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u104",
+            "task": "Do u104.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u105",
+            "task": "Do u105.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u106",
+            "task": "Do u106.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u107",
+            "task": "Do u107.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u108",
+            "task": "Do u108.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u109",
+            "task": "Do u109.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u110",
+            "task": "Do u110.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u111",
+            "task": "Do u111.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u112",
+            "task": "Do u112.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u113",
+            "task": "Do u113.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u114",
+            "task": "Do u114.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u115",
+            "task": "Do u115.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u116",
+            "task": "Do u116.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u117",
+            "task": "Do u117.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u118",
+            "task": "Do u118.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u119",
+            "task": "Do u119.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u120",
+            "task": "Do u120.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u121",
+            "task": "Do u121.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u122",
+            "task": "Do u122.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u123",
+            "task": "Do u123.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u124",
+            "task": "Do u124.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u125",
+            "task": "Do u125.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u126",
+            "task": "Do u126.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u127",
+            "task": "Do u127.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u128",
+            "task": "Do u128.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u129",
+            "task": "Do u129.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u130",
+            "task": "Do u130.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u131",
+            "task": "Do u131.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u132",
+            "task": "Do u132.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u133",
+            "task": "Do u133.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u134",
+            "task": "Do u134.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u135",
+            "task": "Do u135.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u136",
+            "task": "Do u136.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u137",
+            "task": "Do u137.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u138",
+            "task": "Do u138.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u139",
+            "task": "Do u139.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u140",
+            "task": "Do u140.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u141",
+            "task": "Do u141.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u142",
+            "task": "Do u142.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u143",
+            "task": "Do u143.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u144",
+            "task": "Do u144.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u145",
+            "task": "Do u145.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u146",
+            "task": "Do u146.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u147",
+            "task": "Do u147.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u148",
+            "task": "Do u148.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u149",
+            "task": "Do u149.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u150",
+            "task": "Do u150.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u151",
+            "task": "Do u151.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u152",
+            "task": "Do u152.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u153",
+            "task": "Do u153.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u154",
+            "task": "Do u154.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u155",
+            "task": "Do u155.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u156",
+            "task": "Do u156.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u157",
+            "task": "Do u157.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u158",
+            "task": "Do u158.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u159",
+            "task": "Do u159.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u160",
+            "task": "Do u160.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u161",
+            "task": "Do u161.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u162",
+            "task": "Do u162.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u163",
+            "task": "Do u163.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u164",
+            "task": "Do u164.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u165",
+            "task": "Do u165.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u166",
+            "task": "Do u166.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u167",
+            "task": "Do u167.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u168",
+            "task": "Do u168.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u169",
+            "task": "Do u169.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u170",
+            "task": "Do u170.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u171",
+            "task": "Do u171.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u172",
+            "task": "Do u172.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u173",
+            "task": "Do u173.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u174",
+            "task": "Do u174.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u175",
+            "task": "Do u175.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u176",
+            "task": "Do u176.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u177",
+            "task": "Do u177.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u178",
+            "task": "Do u178.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u179",
+            "task": "Do u179.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u180",
+            "task": "Do u180.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u181",
+            "task": "Do u181.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u182",
+            "task": "Do u182.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u183",
+            "task": "Do u183.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u184",
+            "task": "Do u184.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u185",
+            "task": "Do u185.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u186",
+            "task": "Do u186.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u187",
+            "task": "Do u187.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u188",
+            "task": "Do u188.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u189",
+            "task": "Do u189.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u190",
+            "task": "Do u190.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u191",
+            "task": "Do u191.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u192",
+            "task": "Do u192.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u193",
+            "task": "Do u193.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u194",
+            "task": "Do u194.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u195",
+            "task": "Do u195.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u196",
+            "task": "Do u196.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u197",
+            "task": "Do u197.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u198",
+            "task": "Do u198.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u199",
+            "task": "Do u199.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "u200",
+            "task": "Do u200.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "units_count"
+      ]
+    },
+    {
+      "name": "a key with a space",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "has space",
+            "task": "Do has space.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_key"
+      ]
+    },
+    {
+      "name": "an empty key",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "",
+            "task": "Do .",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_key"
+      ]
+    },
+    {
+      "name": "a key of 41 characters",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+            "task": "Do kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_key"
+      ]
+    },
+    {
+      "name": "a key with a character outside the allowed ones",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "über",
+            "task": "Do über.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_key"
+      ]
+    },
+    {
+      "name": "two units with the same key",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "a",
+            "task": "Do a.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "a",
+            "task": "Do a.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_key_duplicate"
+      ]
+    },
+    {
+      "name": "a task that is empty",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_task"
+      ]
+    },
+    {
+      "name": "a task that is only white space",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": " \n\t ",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_task"
+      ]
+    },
+    {
+      "name": "a task of 4001 characters",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_task"
+      ]
+    },
+    {
+      "name": "51 paths",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [
+              "p/0",
+              "p/1",
+              "p/2",
+              "p/3",
+              "p/4",
+              "p/5",
+              "p/6",
+              "p/7",
+              "p/8",
+              "p/9",
+              "p/10",
+              "p/11",
+              "p/12",
+              "p/13",
+              "p/14",
+              "p/15",
+              "p/16",
+              "p/17",
+              "p/18",
+              "p/19",
+              "p/20",
+              "p/21",
+              "p/22",
+              "p/23",
+              "p/24",
+              "p/25",
+              "p/26",
+              "p/27",
+              "p/28",
+              "p/29",
+              "p/30",
+              "p/31",
+              "p/32",
+              "p/33",
+              "p/34",
+              "p/35",
+              "p/36",
+              "p/37",
+              "p/38",
+              "p/39",
+              "p/40",
+              "p/41",
+              "p/42",
+              "p/43",
+              "p/44",
+              "p/45",
+              "p/46",
+              "p/47",
+              "p/48",
+              "p/49",
+              "p/50"
+            ],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_paths_count"
+      ]
+    },
+    {
+      "name": "an absolute path",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [
+              "/etc/passwd"
+            ],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_path"
+      ]
+    },
+    {
+      "name": "a path with a .. segment",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [
+              "a/../b"
+            ],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_path"
+      ]
+    },
+    {
+      "name": "a path that is only ..",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [
+              ".."
+            ],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_path"
+      ]
+    },
+    {
+      "name": "a path with a drive letter",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [
+              "C:/x"
+            ],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_path"
+      ]
+    },
+    {
+      "name": "a path with a backslash",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [
+              "a\\b"
+            ],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_path"
+      ]
+    },
+    {
+      "name": "a path with a control character",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [
+              "a\u0001b"
+            ],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_path"
+      ]
+    },
+    {
+      "name": "an empty path",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [
+              ""
+            ],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_path"
+      ]
+    },
+    {
+      "name": "a path of 501 characters",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [
+              "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+            ],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_path"
+      ]
+    },
+    {
+      "name": "a unit that waits for itself",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [],
+            "waits_for": [
+              "g"
+            ],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_waits_for_self"
+      ]
+    },
+    {
+      "name": "a unit that waits for a key that is not in the set",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "a",
+            "task": "Do a.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [],
+            "waits_for": [
+              "zzz"
+            ],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_waits_for_unknown"
+      ]
+    },
+    {
+      "name": "a unit that names the same key twice in waits_for",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "a",
+            "task": "Do a.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [],
+            "waits_for": [
+              "a",
+              "a"
+            ],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_waits_for_duplicate"
+      ]
+    },
+    {
+      "name": "a check that is only white space",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [],
+            "waits_for": [],
+            "check": "  ",
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_check"
+      ]
+    },
+    {
+      "name": "a check of 2001 characters",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [],
+            "waits_for": [],
+            "check": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_check"
+      ]
+    },
+    {
+      "name": "a check on two lines",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [],
+            "waits_for": [],
+            "check": "a\nb",
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_check_multiline"
+      ]
+    },
+    {
+      "name": "a check with a carriage return and a line feed inside",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "Do g.",
+            "paths": [],
+            "waits_for": [],
+            "check": "a\r\nb",
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_check_multiline"
+      ]
+    },
+    {
+      "name": "units and no unit that proves the goal",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "a",
+            "task": "Do a.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "b",
+            "task": "Do b.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": false
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "goal_missing"
+      ]
+    },
+    {
+      "name": "two units that prove the goal",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "a",
+            "task": "Do a.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          },
+          {
+            "key": "b",
+            "task": "Do b.",
+            "paths": [],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "goal_multiple"
+      ]
+    },
+    {
+      "name": "a cycle through three units",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "a",
+            "task": "Do a.",
+            "paths": [],
+            "waits_for": [
+              "c"
+            ],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "b",
+            "task": "Do b.",
+            "paths": [],
+            "waits_for": [
+              "a"
+            ],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "c",
+            "task": "Do c.",
+            "paths": [],
+            "waits_for": [
+              "b"
+            ],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "cycle"
+      ]
+    },
+    {
+      "name": "two units that wait for each other",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "a",
+            "task": "Do a.",
+            "paths": [],
+            "waits_for": [
+              "b"
+            ],
+            "check": null,
+            "proves_goal": false
+          },
+          {
+            "key": "b",
+            "task": "Do b.",
+            "paths": [],
+            "waits_for": [
+              "a"
+            ],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "cycle"
+      ]
+    },
+    {
+      "name": "a unit that breaks two rules (every rule it breaks is reported)",
+      "set": {
+        "title": "A set",
+        "outcome": "It works.",
+        "units": [
+          {
+            "key": "g",
+            "task": "",
+            "paths": [
+              "/x"
+            ],
+            "waits_for": [],
+            "check": null,
+            "proves_goal": true
+          }
+        ]
+      },
+      "valid": false,
+      "reasons": [
+        "unit_task",
+        "unit_path"
+      ]
+    }
+  ]
+}

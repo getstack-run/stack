@@ -2,6 +2,21 @@
 
 This specification follows semantic versioning. The wire messages carry their own version (`"version": "1"`); a change that a conforming receiver would have to handle differently is a new wire version and a major version of this specification. New action kinds, optional request fields and optional answer fields are minor versions: receivers ignore what they do not know.
 
+## 1.4.1 - 2026-11-30
+
+- The `target` of `call.start` also carries `from` (the account's number the call goes out on, in E.164) and `held_by` (`agent`, `stack` or `provider`: who holds the call), and the `target` of `call.answer` carries `on` (the account's number the call rings on) and `held_by` (`agent` or `stack`). Each is present only when STACK can say. A receiver that does not read them is unaffected: they add to the target and change no field it already has. Neither carries a word of the call.
+
+## 1.4.0 - 2026-11-26
+
+- New action kind `computer.act`: the agent using the whole screen of its own computer. Its `target` carries `action` (`click`, `type`, `key` or `scroll`) and, for `type` only, `text_length`; it never carries the text, the key, or where on the screen. It is asked after the agent is admitted and the action counted and before anything reaches the computer.
+- New action kind `computer.read`: the agent taking a screenshot of its computer's whole screen. Its `target` carries `action` (`screenshot`). It is asked in the same place.
+- New action kind `computer.share`: making a link that shows the computer's screen live to whoever holds it. Its `target` carries `mode` (`watch`, which only looks, or `control`, which also lets the viewer use the mouse and keyboard) and `expires_in_hours`; it never carries the link or its secret. It is asked after the agent is admitted and the action counted and before the link is made.
+
+## 1.3.0 - 2026-11-25
+
+- New action kind `rentahuman.post`: the agent posting a RentAHuman job through STACK's own RentAHuman account. Its `target` carries `provider` (`rentahuman`), `operation` (`post`) and `seats`, and the request's `amount` is the quoted total (worker pay and RentAHuman's fee). It is asked after the job is priced and before anything is held on the balance or created at RentAHuman, and never carries the job's title or description.
+- New action kind `rentahuman.pay`: the agent paying a worker for a job, which is final. Its `target` carries `provider`, `operation` (`pay`) and `job_id`; `amount` is null because the job was charged when it was funded. It is asked before the payment is released.
+
 ## 1.2.0 - 2026-11-05
 
 - New action kind `memory.delete`: the agent deleting something from its account's memory. Its `target` carries `change` (`delete_episode` or `delete_entity_edge`) and never the id or what the item holds. It is asked of the customer's decider after the agent is admitted and before anything is deleted. The kind came after 1.1.0 and was not listed then.

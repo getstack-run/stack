@@ -98,6 +98,15 @@ export const GOVERNANCE_ACTIONS = [
   // act without asking first. A person confirms it in the chat (the MCP confirmation the model cannot answer) or on
   // the approval page. Switching back to asking first needs nothing.
   'trust_widen',
+  // Placing a phone call, or answering one that rings on the account's number, when the agent's trust is "ask first" (and
+  // always, until a person turned trust on, on a connector directory session). The approval binds the number, the
+  // account and the brief, so it cannot be reused for another call. A person may confirm it in the chat.
+  'account_call_place',
+  'account_call_answer',
+  // A browser task: the agent names a site and what it will do there, and a person approves it once; the browser then works
+  // freely on that site. The approval binds the account, the site's origin and the purpose, so it cannot be reused for another
+  // site or another purpose. A person may confirm it in the chat.
+  'account_browser_task',
   // `intent_approve` is retired: the owner's key, SDK, CLI or chat decides an intent directly. Kept so approvals stored
   // before then still read.
   'intent_approve',
@@ -171,6 +180,19 @@ export const GOVERNANCE_BROWSER_ONLY_ACTIONS: ReadonlySet<GovernanceAction> = ne
  */
 export const GOVERNANCE_CHAT_APP_PAYMENT_ACTIONS: ReadonlySet<GovernanceAction> = new Set<GovernanceAction>(['control_review']);
 
+/**
+ * The other actions a chat APP (Telegram, a text, Slack) may carry: a phone call an agent places, a phone call it
+ * answers, and a browser task. They loosen nothing and spend nothing of their own, so no limit applies: the owner's
+ * browser-confirmed binding of the chat identity is the opt-in, and the prompt is single-use, expires, and is bound to
+ * the approval's payload hash. `trust_widen`, every member of GOVERNANCE_BROWSER_ONLY_ACTIONS and every other action
+ * stay out; a test classifies every governance action, so a new one cannot be added without being placed.
+ */
+export const GOVERNANCE_CHAT_APP_CALL_AND_BROWSER_ACTIONS: ReadonlySet<GovernanceAction> = new Set<GovernanceAction>([
+  'account_call_place',
+  'account_call_answer',
+  'account_browser_task',
+]);
+
 export const GOVERNANCE_APPROVAL_STATUSES = [
   'pending',
   'approved',
@@ -199,7 +221,7 @@ export const GovernanceApprovalView = z.object({
   action: GovernanceActionEnum,
   resource_id: z.string(),
   summary: z.string(),
-  policy_preview: z.record(z.unknown()).nullable().optional(),
+  policy_preview: z.record(z.string(), z.unknown()).nullable().optional(),
   /** present only on an `account_open` approval: what the human is asked to open. */
   account_preview: z
     .object({
@@ -211,11 +233,15 @@ export const GovernanceApprovalView = z.object({
     .nullable()
     .optional(),
   /** present only on an `agent_setup` approval: everything the one decision covers, in full. */
-  setup_preview: z.record(z.unknown()).nullable().optional(),
+  setup_preview: z.record(z.string(), z.unknown()).nullable().optional(),
   /** present only on a `service_grant_expand` approval: the grant in full, and the policy listing it carries. */
-  grant_preview: z.record(z.unknown()).nullable().optional(),
+  grant_preview: z.record(z.string(), z.unknown()).nullable().optional(),
   /** present only on an `intent_approve` or `intent_approve_payment` approval: what the agent asked for, one line a field (`lines`), or the raw JSON of an intent STACK cannot read (`raw`). */
-  intent_preview: z.record(z.unknown()).nullable().optional(),
+  intent_preview: z.record(z.string(), z.unknown()).nullable().optional(),
+  /** present only on an `account_call_place` or `account_call_answer` approval: the call, one line a field (`lines`: the number, the account and the purpose, each written value on one line and in quotes). */
+  call_preview: z.record(z.string(), z.unknown()).nullable().optional(),
+  /** present only on an `account_browser_task` approval: the task, one line a field (`lines`: the site, the account and the purpose, each written value on one line and in quotes). */
+  browser_preview: z.record(z.string(), z.unknown()).nullable().optional(),
   requested_via: z.enum(['operator_key', 'member_session', 'oauth', 'member_key']),
   status: GovernanceApprovalStatusEnum,
   expires_at: z.string(),

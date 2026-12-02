@@ -125,6 +125,12 @@ function handleError(
   request: FastifyRequest,
   reply: FastifyReply,
 ) {
+  // A response stream that ended before its end because the client's connection is gone (a request the client gave up on, as AgentPhone does with
+  // a voice turn it has moved past): the client left, nobody is left to answer and it is no fault of STACK's, so it is neither an error to report
+  // nor a response to write. The same code on a connection that is still open is a real fault and goes on to be reported.
+  if ('code' in thrown && thrown.code === 'ERR_STREAM_PREMATURE_CLOSE' && (reply.raw.destroyed || request.raw.destroyed || request.raw.socket?.destroyed === true)) {
+    return reply.status(499).send();
+  }
   let error = thrown;
   const isRateLimitError = 'statusCode' in error && error.statusCode === 429;
   // Send unexpected errors to Sentry. Skip StackErrors, Fastify

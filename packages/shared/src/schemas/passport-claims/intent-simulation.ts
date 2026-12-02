@@ -87,7 +87,7 @@ export const IntentSimulationClaim = z.object({
    */
   projected_http: z.object({
     status_code: z.number().int(),
-    headers_summary: z.record(z.string(), z.string()).default({}),
+    headers_summary: z.record(z.string(), z.string()).prefault({}),
   }).optional(),
 
   /** unix ms — when STACK ran the simulation. */

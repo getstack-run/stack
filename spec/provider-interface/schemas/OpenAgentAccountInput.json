@@ -37,6 +37,15 @@
             "local",
             "toll_free"
           ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "twilio_local",
+            "twilio_toll_free",
+            "agentphone"
+          ],
+          "description": "The kind of number: twilio_local, twilio_toll_free or agentphone, the ids a refusal names in reachable_with.kind and an account lists in phone_numbers[].kind. Left out, number_type decides, and with neither it is a Twilio local number. An agentphone number takes a country (US or CA) and an optional area_code. What each kind reaches and costs is in the catalogue and in the refusal that named it."
         }
       },
       "required": [

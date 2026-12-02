@@ -31,7 +31,7 @@ export function registerSecurityTools(server: ToolRegistrar, ctx: ToolContext): 
     'Scan text or a JSON object (an email, document, web page, API response or similar) for prompt-injection markers. Detection uses a regex pattern catalog plus encoding-aware normalization (base64, URL, hex, leetspeak, unicode homoglyphs, zero-width characters, ROT13, reversed text), plus an optional classifier layer that can also run. STACK keeps the verdict and snippets, never the scanned content: a suspicious or critical verdict records a security event with the matched excerpt (up to 80 characters), a short reasoning note and the source label, and every scan writes an audit row that holds at most the matched pattern id and field path, never the scanned text. Returns verdict ("clean", "suspicious" or "critical"), match details, scan_id and duration_ms. Each scan is metered.',
     {
       content: z
-        .union([z.string(), z.record(z.unknown())])
+        .union([z.string(), z.record(z.string(), z.unknown())])
         .describe('The content to scan. Strings scanned directly; objects walked one level deep.'),
       context: z
         .enum(['email', 'document', 'webpage', 'chat_log', 'api_response', 'calendar', 'other'])

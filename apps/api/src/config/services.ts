@@ -75,6 +75,7 @@ const INSTALL_MONEY: MoneyParts = {
   limits: NO_ACTION_LIMITS,
   missionActions: null,
   heldPaymentChat: null,
+  governanceChatOffer: null,
   egressSigner: null,
 };
 
@@ -397,6 +398,7 @@ export async function createServices<H extends object = object>(
     notification,
     accountEmail: notifications.accountEmail,
     actions: registries.governanceActions,
+    chatOffer: money.governanceChatOffer,
   });
   const evidence = createEvidenceServices({
     redis,

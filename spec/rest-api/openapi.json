@@ -436,6 +436,38 @@
         }
       }
     },
+    "/oauth/device/request": {
+      "post": {
+        "operationId": "postOauthDeviceRequest",
+        "tags": [
+          "oauth"
+        ],
+        "summary": "POST /oauth/device/request",
+        "x-stack-oauth-scope": "none",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthParams"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success. The body is not described by this document."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/oauth/register": {
       "post": {
         "operationId": "postOauthRegister",
@@ -13595,19 +13627,11 @@
             "additionalProperties": {
               "anyOf": [
                 {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "null"
-                    }
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
                   ]
                 },
                 {
@@ -14469,19 +14493,11 @@
             "additionalProperties": {
               "anyOf": [
                 {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "null"
-                    }
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
                   ]
                 },
                 {
@@ -15165,19 +15181,11 @@
                 "additionalProperties": {
                   "anyOf": [
                     {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "type": "null"
-                        }
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
                       ]
                     },
                     {
@@ -15203,19 +15211,11 @@
             "additionalProperties": {
               "anyOf": [
                 {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "null"
-                    }
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
                   ]
                 },
                 {
@@ -15554,19 +15554,11 @@
                       "subject_binding": {
                         "anyOf": [
                           {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
-                              },
-                              {
-                                "type": "null"
-                              }
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
                             ]
                           },
                           {
@@ -15582,19 +15574,11 @@
                       "status_method": {
                         "anyOf": [
                           {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
-                              },
-                              {
-                                "type": "null"
-                              }
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
                             ]
                           },
                           {
@@ -15623,19 +15607,11 @@
                     "additionalProperties": {
                       "anyOf": [
                         {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "null"
-                            }
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
                           ]
                         },
                         {
@@ -15800,19 +15776,11 @@
                           "additionalProperties": {
                             "anyOf": [
                               {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  },
-                                  {
-                                    "type": "boolean"
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean",
+                                  "null"
                                 ]
                               },
                               {
@@ -15852,19 +15820,11 @@
                     "additionalProperties": {
                       "anyOf": [
                         {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "null"
-                            }
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
                           ]
                         },
                         {
@@ -15883,19 +15843,11 @@
                     "additionalProperties": {
                       "anyOf": [
                         {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "null"
-                            }
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
                           ]
                         },
                         {
@@ -15914,19 +15866,11 @@
                     "additionalProperties": {
                       "anyOf": [
                         {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "null"
-                            }
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
                           ]
                         },
                         {
@@ -16252,19 +16196,11 @@
                             "retention_rule": {
                               "anyOf": [
                                 {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
+                                  "type": [
+                                    "string",
+                                    "number",
+                                    "boolean",
+                                    "null"
                                   ]
                                 },
                                 {
@@ -16294,19 +16230,11 @@
                         "additionalProperties": {
                           "anyOf": [
                             {
-                              "anyOf": [
-                                {
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
-                                },
-                                {
-                                  "type": "null"
-                                }
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean",
+                                "null"
                               ]
                             },
                             {
@@ -16411,19 +16339,11 @@
                         "additionalProperties": {
                           "anyOf": [
                             {
-                              "anyOf": [
-                                {
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
-                                },
-                                {
-                                  "type": "null"
-                                }
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean",
+                                "null"
                               ]
                             },
                             {
@@ -16491,19 +16411,11 @@
                         "additionalProperties": {
                           "anyOf": [
                             {
-                              "anyOf": [
-                                {
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
-                                },
-                                {
-                                  "type": "null"
-                                }
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean",
+                                "null"
                               ]
                             },
                             {
@@ -17083,19 +16995,11 @@
                 "additionalProperties": {
                   "anyOf": [
                     {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "type": "null"
-                        }
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
                       ]
                     },
                     {
@@ -18861,6 +18765,9 @@
                   "sso_domain_add",
                   "sso_config_change",
                   "trust_widen",
+                  "account_call_place",
+                  "account_call_answer",
+                  "account_browser_task",
                   "intent_approve",
                   "intent_approve_payment",
                   "identity_settings_loosen",
@@ -18945,6 +18852,28 @@
                 ]
               },
               "intent_preview": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "call_preview": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "browser_preview": {
                 "anyOf": [
                   {
                     "type": "object",
@@ -19092,6 +19021,9 @@
                     "sso_domain_add",
                     "sso_config_change",
                     "trust_widen",
+                    "account_call_place",
+                    "account_call_answer",
+                    "account_browser_task",
                     "intent_approve",
                     "intent_approve_payment",
                     "identity_settings_loosen",
@@ -19176,6 +19108,28 @@
                   ]
                 },
                 "intent_preview": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "call_preview": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "browser_preview": {
                   "anyOf": [
                     {
                       "type": "object",
@@ -20109,15 +20063,8 @@
           "audience": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "string",
-                    "maxLength": 512
-                  }
-                ]
+                "type": "string",
+                "maxLength": 512
               },
               {
                 "type": "null"
@@ -20140,15 +20087,8 @@
           "claim_mapping_policy": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "object",
-                    "additionalProperties": {}
-                  }
-                ]
+                "type": "object",
+                "additionalProperties": {}
               },
               {
                 "type": "null"
@@ -20163,20 +20103,13 @@
           "allowed_return_origins": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "format": "uri",
-                      "pattern": "^https:\\/\\/"
-                    },
-                    "maxItems": 10
-                  }
-                ]
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri",
+                  "pattern": "^https:\\/\\/"
+                },
+                "maxItems": 10
               },
               {
                 "type": "null"
@@ -20186,17 +20119,10 @@
           "sso_slug": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "string",
-                    "minLength": 3,
-                    "maxLength": 63,
-                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
-                  }
-                ]
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 63,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
               },
               {
                 "type": "null"
@@ -20248,15 +20174,8 @@
           "audience": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "string",
-                    "maxLength": 512
-                  }
-                ]
+                "type": "string",
+                "maxLength": 512
               },
               {
                 "type": "null"
@@ -20279,15 +20198,8 @@
           "claim_mapping_policy": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "object",
-                    "additionalProperties": {}
-                  }
-                ]
+                "type": "object",
+                "additionalProperties": {}
               },
               {
                 "type": "null"
@@ -20302,20 +20214,13 @@
           "allowed_return_origins": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "format": "uri",
-                      "pattern": "^https:\\/\\/"
-                    },
-                    "maxItems": 10
-                  }
-                ]
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri",
+                  "pattern": "^https:\\/\\/"
+                },
+                "maxItems": 10
               },
               {
                 "type": "null"
@@ -20325,17 +20230,10 @@
           "sso_slug": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "string",
-                    "minLength": 3,
-                    "maxLength": 63,
-                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
-                  }
-                ]
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 63,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
               },
               {
                 "type": "null"
@@ -21534,19 +21432,11 @@
             "additionalProperties": {
               "anyOf": [
                 {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "null"
-                    }
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
                   ]
                 },
                 {
@@ -22071,6 +21961,9 @@
                     "card.checkout",
                     "wallet.payment",
                     "workspace.exec",
+                    "computer.act",
+                    "computer.read",
+                    "computer.share",
                     "account.open",
                     "dropoff.create",
                     "dropoff.deposit",
@@ -22090,11 +21983,13 @@
                     "post.forward",
                     "post.shred",
                     "making.quote",
-                    "making.order"
+                    "making.order",
+                    "rentahuman.post",
+                    "rentahuman.pay"
                   ]
                 },
                 "minItems": 1,
-                "maxItems": 34
+                "maxItems": 39
               },
               {
                 "type": "null"
@@ -22446,6 +22341,9 @@
                         "card.checkout",
                         "wallet.payment",
                         "workspace.exec",
+                        "computer.act",
+                        "computer.read",
+                        "computer.share",
                         "account.open",
                         "dropoff.create",
                         "dropoff.deposit",
@@ -22465,7 +22363,9 @@
                         "post.forward",
                         "post.shred",
                         "making.quote",
-                        "making.order"
+                        "making.order",
+                        "rentahuman.post",
+                        "rentahuman.pay"
                       ]
                     },
                     "default": {}
@@ -23376,6 +23276,9 @@
                         "card.checkout",
                         "wallet.payment",
                         "workspace.exec",
+                        "computer.act",
+                        "computer.read",
+                        "computer.share",
                         "account.open",
                         "dropoff.create",
                         "dropoff.deposit",
@@ -23395,7 +23298,9 @@
                         "post.forward",
                         "post.shred",
                         "making.quote",
-                        "making.order"
+                        "making.order",
+                        "rentahuman.post",
+                        "rentahuman.pay"
                       ]
                     },
                     "default": {}
@@ -23757,6 +23662,9 @@
                   "card.checkout",
                   "wallet.payment",
                   "workspace.exec",
+                  "computer.act",
+                  "computer.read",
+                  "computer.share",
                   "account.open",
                   "dropoff.create",
                   "dropoff.deposit",
@@ -23776,7 +23684,9 @@
                   "post.forward",
                   "post.shred",
                   "making.quote",
-                  "making.order"
+                  "making.order",
+                  "rentahuman.post",
+                  "rentahuman.pay"
                 ]
               },
               "target": {
@@ -24132,15 +24042,8 @@
           "audience": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "string",
-                    "maxLength": 512
-                  }
-                ]
+                "type": "string",
+                "maxLength": 512
               },
               {
                 "type": "null"
@@ -24172,16 +24075,9 @@
           "rate_limit_per_second": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 100000
-                  }
-                ]
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
               },
               {
                 "type": "null"
@@ -24219,15 +24115,8 @@
           "audience": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "string",
-                    "maxLength": 512
-                  }
-                ]
+                "type": "string",
+                "maxLength": 512
               },
               {
                 "type": "null"
@@ -24253,22 +24142,14 @@
                 "agent_id"
               ],
               "additionalProperties": false
-            },
-            "default": {}
+            }
           },
           "rate_limit_per_second": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 100000
-                  }
-                ]
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
               },
               {
                 "type": "null"
@@ -24542,15 +24423,8 @@
           "audience": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "string",
-                    "maxLength": 512
-                  }
-                ]
+                "type": "string",
+                "maxLength": 512
               },
               {
                 "type": "null"
@@ -24582,16 +24456,9 @@
           "rate_limit_per_second": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 100000
-                  }
-                ]
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
               },
               {
                 "type": "null"
@@ -24628,15 +24495,8 @@
           "audience": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "string",
-                    "maxLength": 512
-                  }
-                ]
+                "type": "string",
+                "maxLength": 512
               },
               {
                 "type": "null"
@@ -24662,22 +24522,14 @@
                 "agent_id"
               ],
               "additionalProperties": false
-            },
-            "default": {}
+            }
           },
           "rate_limit_per_second": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
-                    "not": {}
-                  },
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 100000
-                  }
-                ]
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
               },
               {
                 "type": "null"

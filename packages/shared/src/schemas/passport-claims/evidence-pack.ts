@@ -159,7 +159,7 @@ export type SchemaVersionEntry = z.infer<typeof SchemaVersionEntry>;
  */
 export const PackSchemaVersions = z.object({
   envelope: SchemaVersionEntry,
-  by_claim_type: z.record(ClaimType, SchemaVersionEntry),
+  by_claim_type: z.partialRecord(ClaimType, SchemaVersionEntry),
 });
 export type PackSchemaVersions = z.infer<typeof PackSchemaVersions>;
 

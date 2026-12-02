@@ -11,7 +11,8 @@ import { OPENROUTER_CALL_TIMEOUT_MS } from '@stack/shared';
  *   workspace file      restoring + starting a machine that was paused or archived
  *   paid tool           the provider's own wait (150 s)
  *   model call          the gateway's whole OpenRouter call (OPENROUTER_CALL_TIMEOUT_MS, 30 minutes), a stream or a video included
- *   browser step        opening the provider's browser (15 s) and attaching (30 s), or a page load (30 s) and what follows
+ *   browser start      making or resuming the account's computer (300 s), starting Chrome on it (120 s) and attaching through the tunnel (30 s)
+ *   browser step        a page load (30 s) and what follows, an upload, a listing of the downloads
  *   sealed skill        the sealed run (300 s) + its machine's set-up and tear-down (120 s)
  *   inline memory write the engine's write limit (270 s) + the wait for a turn (30 s)
  *   website publish     the scan, then uploading up to 50 MB of files (120 s per upload)
@@ -34,6 +35,7 @@ const WORKSPACE_COMMAND_LIMIT_SECONDS = 4 * 60 * 60;
 const withMargin = (seconds: number): number => seconds + TOOL_DEADLINE_MARGIN_SECONDS;
 
 const BROWSER = withMargin(90);
+const BROWSER_START = withMargin(300 + 120 + 30);
 const WORKSPACE_FILE = withMargin(WORKSPACE_RESTORE_SECONDS + WORKSPACE_START_SECONDS);
 
 export const TOOL_DEADLINE_SECONDS: Readonly<Record<string, number>> = {
@@ -41,12 +43,20 @@ export const TOOL_DEADLINE_SECONDS: Readonly<Record<string, number>> = {
   stack_workspace_read_file: WORKSPACE_FILE,
   stack_workspace_write_file: WORKSPACE_FILE,
   stack_workspace_save_file: WORKSPACE_FILE,
+  // A screen call resumes a paused computer as a file read does, and a screenshot is two calls to Orgo.
+  stack_computer_screenshot: WORKSPACE_FILE,
+  stack_computer_click: WORKSPACE_FILE,
+  stack_computer_type: WORKSPACE_FILE,
+  stack_computer_key: WORKSPACE_FILE,
+  stack_computer_scroll: WORKSPACE_FILE,
   stack_stop_workspace: withMargin(60),
   stack_run_account_tool: withMargin(150),
   stack_call_openrouter: withMargin(OPENROUTER_CALL_TIMEOUT_MS / 1000),
-  stack_start_browser_session: BROWSER,
+  stack_start_browser_session: BROWSER_START,
   stack_browser_navigate: BROWSER,
   stack_browser_act: BROWSER,
+  stack_browser_upload: BROWSER,
+  stack_browser_download: BROWSER,
   stack_browser_read: BROWSER,
   stack_browser_screenshot: BROWSER,
   stack_browser_checkout: BROWSER,

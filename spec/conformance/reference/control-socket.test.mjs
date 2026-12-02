@@ -16,7 +16,8 @@ describe('example control server', () => {
     const example = await importExampleServer();
     const server = example.createControlServer({ decisionSecret: DECISION_SECRET, eventsSecret: EVENTS_SECRET });
     instance = await listen(server);
-  });
+    // (Importing the example server takes longer than the default ten seconds on a loaded machine.)
+  }, 60_000);
   afterAll(() => instance?.close());
 
   it('conforms as a decision server', async () => {

@@ -13,9 +13,12 @@ from ..accounts import (
     _approval,
     _as_agent,
     _budget_body,
+    _from_params,
     _message_params,
     _open_headers,
     _passport,
+    _release_body,
+    _resume_body,
     _search_params,
     _seg,
     _workspace_settings_body,
@@ -201,9 +204,13 @@ class AsyncAccountTollFreeVerificationService(_AsyncBase):
             ),
         )
 
-    async def get(self, account_id: str) -> dict[str, Any]:
-        """The verification's status and whether sending is allowed."""
-        return cast("dict[str, Any]", await self._call("GET", f"{_account(account_id)}/phone/toll-free-verification"))
+    async def get(self, account_id: str, *, from_: str | None = None) -> dict[str, Any]:
+        """The verification's status and whether sending is allowed. ``from_`` names the toll-free number (E.164)
+        when the account holds several."""
+        return cast(
+            "dict[str, Any]",
+            await self._call("GET", f"{_account(account_id)}/phone/toll-free-verification", params=_from_params(from_)),
+        )
 
 
 class AsyncAccountCallsService(_AsyncBase):
@@ -346,17 +353,27 @@ class AsyncAccountCallsService(_AsyncBase):
             ),
         )
 
-    async def get_account_voice(self, account_id: str, *, passport_token: str | None = None) -> dict[str, Any]:
-        """The account's call voice and voicemail greeting."""
+    async def get_account_voice(
+        self, account_id: str, *, from_: str | None = None, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """A number's call voice and voicemail greeting. ``from_`` names the account's number (E.164) when it
+        holds several. On an AgentPhone number the answer also has ``available_voices`` (dicts with ``voice_id``,
+        ``name``, ``gender`` and ``accent``; ``None`` when AgentPhone could not be read)."""
         return cast(
             "dict[str, Any]",
-            await self._call("GET", f"{_account(account_id)}/phone/voice", headers=_passport(passport_token)),
+            await self._call(
+                "GET",
+                f"{_account(account_id)}/phone/voice",
+                params=_from_params(from_),
+                headers=_passport(passport_token),
+            ),
         )
 
     async def set_account_voice(
         self, account_id: str, voice: dict[str, Any], *, passport_token: str | None = None
     ) -> dict[str, Any]:
-        """Set the account's call voice and voicemail greeting; a field left out is cleared."""
+        """Set a number's call voice and voicemail greeting; a field left out is cleared. On an AgentPhone number
+        voice is an id from ``available_voices`` and tts_provider is refused."""
         return cast(
             "dict[str, Any]",
             await self._call(
@@ -481,6 +498,7 @@ class AsyncAccountWorkspaceService(_AsyncBase):
         command: str,
         *,
         workspace_id: str | None = None,
+        size: str | None = None,
         cwd: str | None = None,
         env: dict[str, str] | None = None,
         timeout_seconds: int | None = None,
@@ -493,6 +511,7 @@ class AsyncAccountWorkspaceService(_AsyncBase):
         ``background=True`` starts it and answers at once with a ``command_id`` (read it with ``command``)."""
         body = workspace_body(
             workspace_id=workspace_id,
+            size=size,
             command=command,
             cwd=cwd,
             env=env,
@@ -599,6 +618,150 @@ class AsyncAccountWorkspaceService(_AsyncBase):
             await self._call("PUT", f"{self._base(account_id)}/{_seg(workspace_id)}/sharing", json={"shared": shared}),
         )
 
+    async def screenshot(
+        self, account_id: str, workspace_id: str, *, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """The whole screen of the workspace's computer as a PNG: ``image_base64``, ``bytes`` and ``content_type``. The
+        computer is resumed first if it is paused, as a file read resumes it. The picture is untrusted and is not
+        scanned for text aimed at the agent."""
+        return cast(
+            "dict[str, Any]",
+            await self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/screen/screenshot",
+                json={},
+                headers=_passport(passport_token),
+            ),
+        )
+
+    async def click(
+        self,
+        account_id: str,
+        workspace_id: str,
+        x: int,
+        y: int,
+        *,
+        button: str | None = None,
+        double: bool | None = None,
+        passport_token: str | None = None,
+    ) -> dict[str, Any]:
+        """Click at ``x``, ``y`` (whole pixels from the top left corner, 0 to 10000). ``button`` is ``left`` (the default)
+        or ``right``. Take a screenshot to see the result."""
+        body = workspace_body(x=x, y=y, button=button, double=double)
+        return cast(
+            "dict[str, Any]",
+            await self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/screen/click",
+                json=body,
+                headers=_passport(passport_token),
+            ),
+        )
+
+    async def type_text(
+        self, account_id: str, workspace_id: str, text: str, *, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """Type 1 to 2000 characters into whatever has focus. The text is not kept in STACK's record, only its length
+        and a hash."""
+        return cast(
+            "dict[str, Any]",
+            await self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/screen/type",
+                json={"text": text},
+                headers=_passport(passport_token),
+            ),
+        )
+
+    async def press_key(
+        self, account_id: str, workspace_id: str, key: str, *, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """Press a key or a combination such as ``Return`` or ``ctrl+c`` (letters, digits, + and _, at most 40
+        characters)."""
+        return cast(
+            "dict[str, Any]",
+            await self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/screen/key",
+                json={"key": key},
+                headers=_passport(passport_token),
+            ),
+        )
+
+    async def scroll(
+        self,
+        account_id: str,
+        workspace_id: str,
+        direction: str,
+        *,
+        amount: int | None = None,
+        passport_token: str | None = None,
+    ) -> dict[str, Any]:
+        """Scroll ``up`` or ``down`` by ``amount`` steps (1 to 20; 3 when left out)."""
+        body = workspace_body(direction=direction, amount=amount)
+        return cast(
+            "dict[str, Any]",
+            await self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/screen/scroll",
+                json=body,
+                headers=_passport(passport_token),
+            ),
+        )
+
+    async def create_watch_link(
+        self,
+        account_id: str,
+        workspace_id: str,
+        *,
+        mode: str | None = None,
+        expires_in_hours: int | None = None,
+        passport_token: str | None = None,
+    ) -> dict[str, Any]:
+        """Make a link that lets whoever holds it watch the computer's screen live in a browser, with no sign-in.
+
+        ``mode`` is ``watch`` (look only, the default) or ``control`` (the viewer can also use the mouse and keyboard:
+        full use of the computer, including any site it is logged in to). ``expires_in_hours`` is 1 to 720 (24 by
+        default). The workspace's agent (with its Passport) or its owner makes one; it is one action, asked of the
+        customer's controls as ``computer.share``. The ``url`` is in this answer and nowhere else."""
+        body = workspace_body(mode=mode, expires_in_hours=expires_in_hours)
+        return cast(
+            "dict[str, Any]",
+            await self._call(
+                "POST",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/watch-links",
+                json=body,
+                headers=_passport(passport_token),
+            ),
+        )
+
+    async def list_watch_links(
+        self, account_id: str, workspace_id: str, *, passport_token: str | None = None
+    ) -> builtins.list[dict[str, Any]]:
+        """The workspace's watch links that are neither ended nor expired, without their addresses. Free. An agent
+        lists those of workspaces it may use."""
+        body = cast(
+            "dict[str, Any]",
+            await self._call(
+                "GET", f"{self._base(account_id)}/{_seg(workspace_id)}/watch-links", headers=_passport(passport_token)
+            ),
+        )
+        return cast("builtins.list[dict[str, Any]]", body["links"])
+
+    async def end_watch_link(
+        self, account_id: str, workspace_id: str, link_id: str, *, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """End a watch link now. Anyone watching is disconnected within seconds. Free. An agent ends links of
+        workspaces it may use."""
+        return cast(
+            "dict[str, Any]",
+            await self._call(
+                "DELETE",
+                f"{self._base(account_id)}/{_seg(workspace_id)}/watch-links/{_seg(link_id)}",
+                headers=_passport(passport_token),
+            ),
+        )
+
     async def stop(self, account_id: str, workspace_id: str, *, delete: bool | None = None) -> dict[str, Any]:
         """Pause a workspace (its files stay), or with ``delete=True`` delete it and its files."""
         return cast(
@@ -642,7 +805,7 @@ class AsyncAccountBrowserService(_AsyncBase):
     async def start_session(
         self, account_id: str, *, max_minutes: int | None = None, passport_token: str | None = None
     ) -> dict[str, Any]:
-        """Start a session; ``max_minutes`` (1 to 360, 30 when left out) is how long it may run."""
+        """Start a session on the account's own computer; ``max_minutes`` (1 to 360, 30 when left out) is how long it may run."""
         body: dict[str, Any] = {} if max_minutes is None else {"max_minutes": max_minutes}
         return cast(
             "dict[str, Any]",
@@ -693,6 +856,31 @@ class AsyncAccountBrowserService(_AsyncBase):
                 f"{self._session(account_id, session_id)}/screenshot",
                 json={},
                 headers=_passport(passport_token),
+            ),
+        )
+
+    async def upload(
+        self, account_id: str, session_id: str, target: dict[str, Any], path: str, *, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """Put the file at ``path`` on the account's computer into the file field ``target`` names. Move files there with the workspace file methods."""
+        return cast(
+            "dict[str, Any]",
+            await self._call(
+                "POST",
+                f"{self._session(account_id, session_id)}/upload",
+                json={"target": target, "path": path},
+                headers=_passport(passport_token),
+            ),
+        )
+
+    async def download(
+        self, account_id: str, session_id: str, *, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """The files the browser downloaded onto the account's computer in this session: name, size_bytes, path, modified_at."""
+        return cast(
+            "dict[str, Any]",
+            await self._call(
+                "POST", f"{self._session(account_id, session_id)}/download", json={}, headers=_passport(passport_token)
             ),
         )
 
@@ -1025,7 +1213,7 @@ class AsyncAccountsService(_AsyncBase):
     async def send_sms(
         self, account_id: str, sms: dict[str, Any], *, passport_token: str | None = None
     ) -> dict[str, Any]:
-        """``sms``: to (E.164, any country Twilio can reach) and body.
+        """``sms``: to (E.164; the countries a number reaches depend on its kind) and body.
 
         ``reply_to_message`` is the id (``amsg_...``) of a
         received message this text answers: a policy that sets the account's ``recipients.sms`` to ``"per_mission"``
@@ -1048,11 +1236,22 @@ class AsyncAccountsService(_AsyncBase):
             ),
         )
 
-    async def resume_piece(self, account_id: str, piece: str) -> dict[str, Any]:
-        """Owner or admin only: lift a pause of the inbox or phone. Applies at once and asks no one."""
+    async def resume_piece(self, account_id: str, piece: str, *, from_: str | None = None) -> dict[str, Any]:
+        """Owner or admin only: lift a pause of the inbox or a phone number. Applies at once and asks no one.
+        ``from_`` names the phone number (E.164): the paused one when only one is."""
         return cast(
             "dict[str, Any]",
-            await self._call("POST", f"{_account(account_id)}/pieces/resume", json={"piece": piece}),
+            await self._call("POST", f"{_account(account_id)}/pieces/resume", json=_resume_body(piece, from_)),
+        )
+
+    async def release_phone_number(
+        self, account_id: str, number: str | None = None, *, piece_id: str | None = None
+    ) -> dict[str, Any]:
+        """Owner only: release one phone number, by ``number`` or ``piece_id``: exactly one.
+        See ``AccountsService.release_phone_number``."""
+        return cast(
+            "dict[str, Any]",
+            await self._call("POST", f"{_account(account_id)}/phone/release", json=_release_body(number, piece_id)),
         )
 
 

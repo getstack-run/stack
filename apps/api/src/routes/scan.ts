@@ -37,7 +37,7 @@ import { scanForPromptInjectionAsync } from '../detectors/prompt-injection.js';
 const ScanRequestInput = z.object({
   /** The content to scan. Strings are scanned directly; objects are
    * walked one level deep, same as proxy bodies. */
-  content: z.union([z.string(), z.record(z.unknown())]),
+  content: z.union([z.string(), z.record(z.string(), z.unknown())]),
   /** Optional human-readable context tag. Recorded in security event
    * metadata so operators can filter by retrieval source. */
   context: z.enum(['email', 'document', 'webpage', 'chat_log', 'api_response', 'calendar', 'other']).optional(),
@@ -60,7 +60,7 @@ export function registerScanRoutes(app: FastifyInstance, services: Services) {
       const parsed = ScanRequestInput.safeParse(request.body);
       if (!parsed.success) {
         throw new StackError(
-          parsed.error.errors.map((e) => e.message).join(', '),
+          parsed.error.issues.map((e) => e.message).join(', '),
           'INVALID_REQUEST',
           400,
         );

@@ -248,6 +248,16 @@ export class ControlReviewService {
     return this.sync(row);
   }
 
+  /**
+   * Where a person decides the review a held action carries as `retry.ref`: the approval id and the approval page's address.
+   * Null for a ref that is not this customer's review, so a refusal never names another customer's approval.
+   */
+  async approvalLinkOf(operatorId: string, ref: string): Promise<{ approval_id: string; approval_url: string } | null> {
+    const row = await this.deps.repo.get(operatorId, ref);
+    if (!row) return null;
+    return { approval_id: row.governance_approval_id, approval_url: this.deps.governance.approvalUrl(row.governance_approval_id) };
+  }
+
   async list(operatorId: string, query: { pendingOnly?: boolean; limit: number }): Promise<ControlReviewRow[]> {
     const rows = await this.deps.repo.list(operatorId, {
       ...(query.pendingOnly ? { statuses: ['pending' as const, 'approved' as const] } : {}),

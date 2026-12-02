@@ -56,14 +56,28 @@ export class TierLimitExceededError extends StackError {
 // safe to surface in an LLM context: it is worthless without the
 // server-side approved state + the same operator's credential + an
 // exact payload-hash match.
+//
+// The first sentence says what the approval is for. A phone call and a browser task loosen nothing, so each has its own.
+const APPROVAL_REQUIRED_LEAD: Readonly<Record<string, string>> = {
+  account_call_place: 'A person has to approve this phone call before it is placed.',
+  account_call_answer: 'A person has to approve this phone call before it is answered.',
+  account_browser_task: 'A person has to approve this browser task before it starts.',
+};
+
 export class GovernanceApprovalRequiredError extends StackError {
-  /** approver 'partner': the caller is a white-label tenant, whose partner's admin decides in the partner's STACK console. */
-  constructor(approvalId: string, approvalUrl: string, approver: 'operator' | 'partner' = 'operator') {
+  /**
+   * approver 'partner': the caller is a white-label tenant, whose partner's admin decides in the partner's STACK console.
+   * action: the governance action asked, when its approval is not a loosening (a phone call or a browser task, which loosen
+   * nothing): the message then says what the person is asked to approve. Any other action keeps the generic words.
+   */
+  constructor(approvalId: string, approvalUrl: string, approver: 'operator' | 'partner' = 'operator', action?: string) {
     const ask = approver === 'partner'
       ? `Ask your partner to approve request ${approvalId} in their STACK console`
       : `Ask the operator to approve request ${approvalId} at ${approvalUrl}`;
+    const lead = (action !== undefined ? APPROVAL_REQUIRED_LEAD[action] : undefined)
+      ?? 'This action loosens a safety control and requires human approval.';
     super(
-      `This action loosens a safety control and requires human approval. ${ask}, then retry the same call with header X-Governance-Approval: ${approvalId}`,
+      `${lead} ${ask}, then retry the same call with header X-Governance-Approval: ${approvalId}`,
       'GOVERNANCE_APPROVAL_REQUIRED',
       403,
       { approval_id: approvalId, approval_url: approvalUrl },
@@ -321,6 +335,16 @@ export class MessageSenderUnverifiedError extends StackError {
 export class ConflictError extends StackError {
   constructor(message: string) {
     super(message, 'CONFLICT', 409);
+  }
+}
+
+/**
+ * A producer key that already stands for a signed claim came again with different content. The message names no
+ * content; the claim is not rewritten.
+ */
+export class ClaimProducerConflictError extends StackError {
+  constructor() {
+    super('This producer already recorded a claim with different content', 'CLAIM_PRODUCER_CONFLICT', 409);
   }
 }
 
@@ -608,6 +632,8 @@ export class ControlDeniedError extends StackError {
     reasonMessage: string | null,
     readonly retry: { ref: string; after_seconds?: number } | null,
     readonly rule: Record<string, unknown> | null = null,
+    /** Where a person decides a held action (`review_required`): the approval page of the review's governance approval. */
+    readonly approval: { approval_id: string; approval_url: string } | null = null,
   ) {
     super(
       reasonMessage ?? 'Your controls refused this action. Nothing was charged.',
@@ -618,6 +644,7 @@ export class ControlDeniedError extends StackError {
         reason_code: reasonCode,
         ...(retry ? { retry } : {}),
         ...(rule ? { rule } : {}),
+        ...(approval ? { approval_id: approval.approval_id, approval_url: approval.approval_url } : {}),
       },
     );
     this.name = 'ControlDeniedError';

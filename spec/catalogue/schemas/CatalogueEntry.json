@@ -8,7 +8,7 @@
       "type": "string",
       "minLength": 3,
       "maxLength": 330,
-      "pattern": "^(?:model|tool|service|skill|account|mcp_tool):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$"
+      "pattern": "^(?:model|tool|service|skill|account|mcp_tool|software):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$"
     },
     "kind": {
       "type": "string",
@@ -18,7 +18,8 @@
         "service",
         "skill",
         "account",
-        "mcp_tool"
+        "mcp_tool",
+        "software"
       ]
     },
     "name": {

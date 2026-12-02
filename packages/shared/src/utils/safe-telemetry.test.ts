@@ -7,6 +7,7 @@ import {
   sanitizeSentryEvent,
   sentryEnvironment,
 } from './safe-telemetry.js';
+import { StackError } from '../errors/base.js';
 
 const CANARY = 'synthetic-canary-not-a-real-secret';
 
@@ -52,6 +53,12 @@ describe('safe telemetry', () => {
     });
     expect(safeErrorSummary(error)).toEqual({ name: 'Error', code: 'ECONNRESET' });
     expect(JSON.stringify(safeErrorSummary(error))).not.toContain(CANARY);
+  });
+
+  it('keeps the code of an error STACK throws, which is a constant, and the code of no other object unless it is a known system code', () => {
+    expect(safeErrorSummary(new StackError(CANARY, 'CLAIM_PRODUCER_CONFLICT', 409))).toEqual({ name: 'Error', code: 'CLAIM_PRODUCER_CONFLICT' });
+    expect(safeErrorSummary(new StackError('x', `not a code ${CANARY}`, 500))).toEqual({ name: 'Error' });
+    expect(safeErrorSummary(Object.assign(new Error('x'), { code: 'SOME_PROVIDER_CODE' }))).toEqual({ name: 'Error' });
   });
 
   it('follows the cause chain to a Postgres SQLSTATE, table and constraint, and nothing else', () => {

@@ -1,0 +1,945 @@
+{
+  "description": "Handing out (SPEC.md section 7). `units` are the units of one set in the order they were written (their position). `holder` is a session id; `parent` is the key of the unit a split unit came from; `check` is the unit's check hash or null. The answer is {\"status\":\"unit\",\"key\":...} or {\"status\":\"blocked\"|\"held\"|\"waiting_for_person\",\"count\":n} or {\"status\":\"done\"} or {\"status\":\"not_signed\"}.",
+  "scenarios": [
+    {
+      "name": "the first unit in order that is open, signed and not blocked",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "a"
+      }
+    },
+    {
+      "name": "the order is the order written, not the order of the keys",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "b",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "a",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "b"
+      }
+    },
+    {
+      "name": "a unit that is not signed is skipped",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "open",
+          "signed": false,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "b"
+      }
+    },
+    {
+      "name": "a blocked unit is skipped, and one whose wait is over is not",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "open",
+          "signed": true,
+          "waits_for": [
+            "d"
+          ],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "open",
+          "signed": true,
+          "waits_for": [
+            "c"
+          ],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "c",
+          "state": "completed",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "d",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "b"
+      }
+    },
+    {
+      "name": "a unit whose wait is not over is skipped",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "open",
+          "signed": true,
+          "waits_for": [
+            "b"
+          ],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "c",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "b"
+      }
+    },
+    {
+      "name": "a unit under another session's live lease is skipped",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": "2026-03-01T10:05:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "b"
+      }
+    },
+    {
+      "name": "a unit whose lease lapsed is open again and is handed out in its place",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": "2026-03-01T09:00:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "a"
+      }
+    },
+    {
+      "name": "a lease that ends exactly now has lapsed",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": "2026-03-01T09:50:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "a"
+      }
+    },
+    {
+      "name": "a session that holds a unit under a live lease is given that unit again",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S1",
+          "renew_time": "2026-03-01T10:05:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "b"
+      }
+    },
+    {
+      "name": "a session whose lease lapsed gets the first open unit, not the one it held",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S1",
+          "renew_time": "2026-03-01T09:00:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "a"
+      }
+    },
+    {
+      "name": "another session's live lease does not give it the unit",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": "2026-03-01T10:05:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "a"
+      }
+    },
+    {
+      "name": "a unit that waits for a person is not handed out",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "input_required",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "b"
+      }
+    },
+    {
+      "name": "a split unit without a check is not handed out, its children are",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "p",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "c1",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": "p",
+          "check": null
+        },
+        {
+          "key": "c2",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": "p",
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "c1"
+      }
+    },
+    {
+      "name": "a split unit with a check that is open again is handed out like any unit",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "c1",
+          "state": "completed",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": "p",
+          "check": null
+        },
+        {
+          "key": "p",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "expected": {
+        "status": "unit",
+        "key": "p"
+      }
+    },
+    {
+      "name": "nothing to hand out: every remaining unit is blocked",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "completed",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "open",
+          "signed": true,
+          "waits_for": [
+            "x"
+          ],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "c",
+          "state": "open",
+          "signed": true,
+          "waits_for": [
+            "b"
+          ],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "x",
+          "state": "cancelled",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "blocked",
+        "count": 2
+      }
+    },
+    {
+      "name": "nothing to hand out: every remaining unit is held by another session",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": "2026-03-01T10:05:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S3",
+          "renew_time": "2026-03-01T10:05:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "c",
+          "state": "completed",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "held",
+        "count": 2
+      }
+    },
+    {
+      "name": "nothing to hand out: a unit waits for a person",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "input_required",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "open",
+          "signed": true,
+          "waits_for": [
+            "a"
+          ],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "waiting_for_person",
+        "count": 1
+      }
+    },
+    {
+      "name": "an unsigned unit counts as waiting for a person",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "open",
+          "signed": false,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "completed",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "waiting_for_person",
+        "count": 1
+      }
+    },
+    {
+      "name": "held is answered before waiting for a person, and waiting before blocked",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": "2026-03-01T10:05:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "input_required",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "c",
+          "state": "open",
+          "signed": true,
+          "waits_for": [
+            "b"
+          ],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "held",
+        "count": 1
+      }
+    },
+    {
+      "name": "waiting for a person is answered before blocked",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "b",
+          "state": "input_required",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "c",
+          "state": "open",
+          "signed": true,
+          "waits_for": [
+            "b"
+          ],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "waiting_for_person",
+        "count": 1
+      }
+    },
+    {
+      "name": "a split unit without a check is not counted, its children are",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "p",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "c1",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": "2026-03-01T10:05:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": "p",
+          "check": null
+        },
+        {
+          "key": "c2",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S3",
+          "renew_time": "2026-03-01T10:05:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": "p",
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "held",
+        "count": 2
+      }
+    },
+    {
+      "name": "a split unit with a check is counted with its children",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "p",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "key": "c1",
+          "state": "working",
+          "signed": true,
+          "waits_for": [],
+          "holder": "S2",
+          "renew_time": "2026-03-01T10:05:00.000Z",
+          "lease_duration_seconds": 1200,
+          "parent": "p",
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "held",
+        "count": 2
+      }
+    },
+    {
+      "name": "every unit completed or cancelled",
+      "set_status": "signed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "completed",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        },
+        {
+          "key": "b",
+          "state": "cancelled",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "done"
+      }
+    },
+    {
+      "name": "a set that is a draft hands out nothing",
+      "set_status": "draft",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "not_signed"
+      }
+    },
+    {
+      "name": "a set that is completed hands out nothing",
+      "set_status": "completed",
+      "session": "S1",
+      "now": "2026-03-01T10:10:00.000Z",
+      "units": [
+        {
+          "key": "a",
+          "state": "open",
+          "signed": true,
+          "waits_for": [],
+          "holder": null,
+          "renew_time": null,
+          "lease_duration_seconds": 1200,
+          "parent": null,
+          "check": null
+        }
+      ],
+      "expected": {
+        "status": "done"
+      }
+    }
+  ]
+}

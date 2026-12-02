@@ -8,9 +8,9 @@ export const ProxyRequestInput = z.object({
   service: z.string().min(1).describe('Provider slug (e.g. "openai", "slack")'),
   url: z.string().url().describe('Full target URL'),
   method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
-  headers: z.record(z.string()).optional().describe('Extra headers (auth headers will be stripped)'),
+  headers: z.record(z.string(), z.string()).optional().describe('Extra headers (auth headers will be stripped)'),
   body: z.unknown().optional().describe('Request body'),
-  query: z.record(z.string()).optional().describe('Query parameters to append to URL'),
+  query: z.record(z.string(), z.string()).optional().describe('Query parameters to append to URL'),
   connection: ConnectionSelector.optional().describe(
     'Which connection of the service to use, by name or id. Needed only when the account holds more than one.',
   ),
@@ -51,7 +51,7 @@ export const ProxyOperationStatus = z.object({
   provider_status: z.enum(['pending', 'requires_action', 'succeeded', 'failed', 'canceled']).nullable(),
   response: z.object({
     status: z.number(),
-    headers: z.record(z.string()),
+    headers: z.record(z.string(), z.string()),
     body: z.unknown(),
   }).optional(),
 });
@@ -60,7 +60,7 @@ export type ProxyOperationStatus = z.infer<typeof ProxyOperationStatus>;
 export const ProxyResponse = z.object({
   operation_id: ProxyOperationId.optional(),
   status: z.number(),
-  headers: z.record(z.string()),
+  headers: z.record(z.string(), z.string()),
   body: z.unknown(),
 });
 export type ProxyResponse = z.infer<typeof ProxyResponse>;

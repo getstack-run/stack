@@ -15,6 +15,8 @@ export function makeService(opts: {
   dispatched?: number;
   /** The owner mail's own failure, to prove it never fails or delays the request. */
   mailOwnerFails?: boolean;
+  /** Offers a new phone call or browser task approval to the owner's chat apps. */
+  chatOffer?: GovernanceApprovalDeps['chatOffer'];
 } = {}) {
   const rows = new Map<string, GovernanceApprovalRow>();
   const notifications: Array<{ operatorId: string; eventType: string; payload: Record<string, unknown> }> = [];
@@ -117,6 +119,7 @@ export function makeService(opts: {
     notification,
     dashboardUrl: 'https://getstack.run',
     ...(opts.actions ? { actions: opts.actions } : {}),
+    ...(opts.chatOffer ? { chatOffer: opts.chatOffer } : {}),
   } as unknown as GovernanceApprovalDeps);
   return { svc, rows, notifications, ownerMails };
 }

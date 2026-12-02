@@ -1,7 +1,7 @@
 # STACK Control Socket Protocol
 
 **Specification:** STACK Control Socket Protocol
-**Version:** 1.2.0
+**Version:** 1.4.1
 **Status:** Stable
 **Licence:** Apache-2.0
 
@@ -181,6 +181,9 @@ The gateway asks after it has authenticated the caller and counted the action, a
 - `card.checkout`
 - `wallet.payment`
 - `workspace.exec`
+- `computer.act`
+- `computer.read`
+- `computer.share`
 - `account.open`
 - `dropoff.create`
 - `dropoff.deposit`
@@ -201,6 +204,8 @@ The gateway asks after it has authenticated the caller and counted the action, a
 - `post.shred`
 - `making.quote`
 - `making.order`
+- `rentahuman.post`
+- `rentahuman.pay`
 
 <!-- /spec:generated -->
 
@@ -213,8 +218,8 @@ The `target` of each kind names exactly these fields and nothing else:
 | `tool.run` | `provider`, `endpoint` |
 | `email.send` | `recipients` (list of `{ address, domain }`, address lower-cased), `recipient_count` |
 | `sms.send` | `recipients` (list of `{ number }` in E.164), `recipient_count` |
-| `call.start` | `recipients` (list of `{ number }`), `recipient_count`, `max_seconds` |
-| `call.answer` | `caller` (`{ number, attestation }`: the number calling in E.164, or null when it was withheld, and what the carrier vouches for it with, `A`, `B` or `C`, or null; a caller ID can be faked), `max_seconds` |
+| `call.start` | `recipients` (list of `{ number }`), `recipient_count`, `max_seconds`, and when STACK can say, `from` (the account's number the call goes out on, E.164) and `held_by` (`agent`, `stack` or `provider`: who holds the call) |
+| `call.answer` | `caller` (`{ number, attestation }`: the number calling in E.164, or null when it was withheld, and what the carrier vouches for it with, `A`, `B` or `C`, or null; a caller ID can be faked), `max_seconds`, and when STACK can say, `on` (the account's number the call rings on, E.164) and `held_by` (`agent` or `stack`) |
 | `meeting.join` | `event_id` (the id STACK gave the calendar event whose room the agent joins: never its title, guests or link), `max_seconds` (the longest the agent's part may last, or null when the join names none). Also asked once when an event is made or changed so that the agent attends it at each start (with the event's id and `max_seconds`); the later join at the start is not asked again |
 | `browser.session.start` | none (an empty object) |
 | `browser.navigate` | `origin`, `path` (no query string) |
@@ -242,6 +247,11 @@ The `target` of each kind names exactly these fields and nothing else:
 | `post.shred` | `item_id` |
 | `making.quote` | `supplier` (or null), `design_format`, `design_sha256`, `quantity`, `destination_country` |
 | `making.order` | `supplier`, `payment`, `design_sha256`, `quantity`, `destination_country`, `total_cents` |
+| `rentahuman.post` | `provider` (`rentahuman`), `operation` (`post`), `seats` (how many people the job hires); the request's `amount` is the quoted total, worker pay and RentAHuman's fee together. Never the job's title or description |
+| `computer.act` | `action` (`click`, `type`, `key` or `scroll`: what was done on the computer's screen), `text_length` (with `type` only: how many characters; the text itself is never sent) |
+| `computer.read` | `action` (`screenshot`: the agent reading the computer's screen) |
+| `computer.share` | `mode` (`watch` or `control`: what whoever holds the link may do), `expires_in_hours` (how long the link lasts); never the link |
+| `rentahuman.pay` | `provider` (`rentahuman`), `operation` (`pay`), `job_id` (the id STACK gave the job); paying a worker is final and moves no further money from the balance, so `amount` is null |
 
 **What is never sent.** The request carries who, what and how much; it never carries message bodies or subjects, prompts, model output, code, page text, typed text, call instructions, card numbers, credentials, Passport tokens or query strings. Recipients are sent as plain addresses or numbers because the customer chose them. A receiver MUST NOT assume it can reconstruct content from a request.
 

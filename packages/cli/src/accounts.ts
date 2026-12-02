@@ -20,7 +20,7 @@ import {
 } from './account-args.js';
 import { cmdForwardEmail, cmdReplyEmail, cmdSendEmail } from './account-email.js';
 import { cmdAccountMaking, cmdMakingSuppliers } from './making.js';
-import { cmdAccountWorkspace, cmdWorkspaceSettings, cmdWorkspaceSharing, cmdWorkspaces } from './account-workspace.js';
+import { cmdAccountWorkspace, cmdWorkspaceSettings, cmdWorkspaceSharing, cmdWorkspaceWatchLink, cmdWorkspaces } from './account-workspace.js';
 
 // Agent accounts. Opening needs no approval: the account opens at once, and a
 // retry with the same body and Idempotency-Key returns the same account. A
@@ -45,10 +45,32 @@ function refuseBotTokenInArgv(args: string[]): void {
   }
 }
 
+const PHONE_KINDS = ['twilio_local', 'twilio_toll_free', 'agentphone'];
+
+/**
+ * A phone number's options from --phone-kind (the kind a refusal named), --country and --area-code, over what a file gave. Undefined when
+ * none of the three is given. A kind and a type that disagree are refused by the API.
+ */
+function phoneOptionsFromFlags(args: string[], base: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  const kind = flag(args, '--phone-kind');
+  const country = flag(args, '--country');
+  const areaCode = flag(args, '--area-code');
+  if (kind === undefined && country === undefined && areaCode === undefined) return undefined;
+  if (kind !== undefined && !PHONE_KINDS.includes(kind)) throw new Error(`Invalid input: --phone-kind is one of ${PHONE_KINDS.join(', ')}`);
+  return {
+    ...(base ?? {}),
+    country: country ?? base?.['country'] ?? 'US',
+    ...(areaCode !== undefined ? { area_code: areaCode } : {}),
+    ...(kind !== undefined ? { kind } : {}),
+  };
+}
+
 function readOpenRequest(args: string[]): Record<string, unknown> {
   const file = flag(args, '--file');
   const request: Record<string, unknown> = {};
   if (file !== undefined) Object.assign(request, readJsonObjectFile(file));
+  const phone = phoneOptionsFromFlags(args, request['phone'] as Record<string, unknown> | undefined);
+  if (phone !== undefined) request['phone'] = phone;
   const name = flag(args, '--name');
   if (name !== undefined) request['name'] = name;
   const description = flag(args, '--description');
@@ -82,6 +104,14 @@ function readVoice(args: string[]): Record<string, string> | undefined {
   if (name !== undefined) voice['voice'] = name;
   if (language !== undefined) voice['language'] = language;
   return Object.keys(voice).length > 0 ? voice : undefined;
+}
+
+/**
+ * The account's phone number to use, from `--from <+E.164>`. Left out while the account holds one usable number; with
+ * several the API answers PHONE_NUMBER_REQUIRED and lists them. STACK never picks one.
+ */
+function readFrom(args: string[]): string | undefined {
+  return flag(args, '--from');
 }
 
 function readBody(args: string[]): string {
@@ -253,9 +283,11 @@ export async function cmdAccounts(argv: string[]): Promise<void> {
 
   if (sub === 'send-sms') {
     const to = required(args, '--to');
+    const from = readFrom(args);
     const replyToMessage = flag(args, '--reply-to-message');
     return printJson(await api('POST', `${path}/sms/send`, {
       body: {
+        ...(from !== undefined ? { from } : {}),
         to,
         ...(replyToMessage !== undefined ? { reply_to_message: replyToMessage } : {}),
         body: readBody(args),
@@ -293,8 +325,14 @@ export async function cmdAccounts(argv: string[]): Promise<void> {
   if (sub === 'call' || sub === 'answer-call') {
     const callId = sub === 'answer-call' ? positional(args, 'call id') : undefined;
     const to = sub === 'call' ? required(args, '--to') : undefined;
+    const from = sub === 'call' ? readFrom(args) : undefined;
     const onBehalfOf = flag(args, '--on-behalf-of');
     const brief = readText(args, '--brief', '--brief-file');
+    // Who holds the call. An answer has no choice: the way follows the brief, and the carrier's own model is only for a call placed.
+    const heldBy = sub === 'call' ? flag(args, '--held-by') : undefined;
+    if (heldBy !== undefined && heldBy !== 'agent' && heldBy !== 'stack' && heldBy !== 'provider') {
+      throw new Error('Invalid input: --held-by is agent, stack or provider');
+    }
     const maxSeconds = wholeNumber(args, '--max-seconds');
     const waitSeconds = wholeNumber(args, '--wait-seconds');
     const replyToMessage = sub === 'call' ? flag(args, '--reply-to-message') : undefined;
@@ -302,9 +340,11 @@ export async function cmdAccounts(argv: string[]): Promise<void> {
     const voice = readVoice(args);
     const passport = takeSwitch(args, '--passport-stdin') ? await readPassport() : undefined;
     const body: Record<string, unknown> = {
+      ...(from !== undefined ? { from } : {}),
       ...(to !== undefined ? { to } : {}),
       ...(onBehalfOf !== undefined ? { on_behalf_of: onBehalfOf } : {}),
       ...(brief !== undefined ? { brief } : {}),
+      ...(heldBy !== undefined ? { held_by: heldBy } : {}),
       ...(greeting !== undefined ? { greeting } : {}),
       ...(waitSeconds !== undefined ? { wait_seconds: waitSeconds } : {}),
       ...(maxSeconds !== undefined ? { max_seconds: maxSeconds } : {}),
@@ -346,10 +386,13 @@ export async function cmdAccounts(argv: string[]): Promise<void> {
   if (sub === 'call-voice-settings') {
     const voice = readVoice(args);
     const greeting = flag(args, '--voicemail-greeting');
+    const from = readFrom(args);
     const passport = takeSwitch(args, '--passport-stdin') ? await readPassport() : undefined;
-    if (!voice && greeting === undefined) return printJson(await api('GET', `${path}/phone/voice`, passportHeaders(passport)));
+    if (!voice && greeting === undefined) {
+      return printJson(await api('GET', `${path}/phone/voice`, { ...(from !== undefined ? { query: { from } } : {}), ...passportHeaders(passport) }));
+    }
     return printJson(await api('PUT', `${path}/phone/voice`, {
-      body: { ...(voice ?? {}), ...(greeting !== undefined ? { voicemail_greeting: greeting } : {}) },
+      body: { ...(from !== undefined ? { from } : {}), ...(voice ?? {}), ...(greeting !== undefined ? { voicemail_greeting: greeting } : {}) },
       ...passportHeaders(passport),
     }));
   }
@@ -375,6 +418,7 @@ export async function cmdAccounts(argv: string[]): Promise<void> {
   if (sub === 'tools') return cmdAccountTools(path, args);
   if (sub === 'workspace') return cmdAccountWorkspace(path, args);
   if (sub === 'workspace-sharing') return cmdWorkspaceSharing(path, args);
+  if (sub === 'watch-link') return cmdWorkspaceWatchLink(path, args);
   if (sub === 'website') return cmdAccountWebsite(path, args);
   if (sub === 'payments') return cmdAccountPayments(path, args);
 
@@ -399,9 +443,13 @@ export async function cmdAccounts(argv: string[]): Promise<void> {
 
   if (sub === 'toll-free') {
     const action = args[0] && !args[0].startsWith('--') ? args.shift() : undefined;
-    if (action === undefined) return printJson(await api('GET', `${path}/phone/toll-free-verification`));
+    const from = readFrom(args);
+    if (action === undefined) {
+      const route = `${path}/phone/toll-free-verification`;
+      return printJson(await (from !== undefined ? api('GET', route, { query: { from } }) : api('GET', route)));
+    }
     if (action !== 'submit') throw new Error('Invalid input: toll-free takes no action or submit');
-    const body = readJsonObjectFile(required(args, '--file'));
+    const body = { ...readJsonObjectFile(required(args, '--file')), ...(from !== undefined ? { from } : {}) };
     return printJson(await governedApi('POST', `${path}/phone/toll-free-verification`, { body }));
   }
 
@@ -421,15 +469,32 @@ export async function cmdAccounts(argv: string[]): Promise<void> {
     const file = flag(args, '--file');
     if (domain !== undefined && piece !== 'inbox') throw new Error('--domain belongs to the inbox piece');
     if (file !== undefined && piece !== 'phone' && piece !== 'wallet') throw new Error('--file (the options) belongs to the phone and wallet pieces');
-    const options = file !== undefined ? readJsonObjectFile(file) : {};
-    const body = { piece, ...(domain !== undefined ? { inbox: { domain } } : {}), ...(file !== undefined ? { [piece]: options } : {}) };
+    const fileOptions = file !== undefined ? readJsonObjectFile(file) : undefined;
+    const phoneFlags = piece === 'phone' ? phoneOptionsFromFlags(args, fileOptions) : undefined;
+    if (piece !== 'phone' && (flag(args, '--phone-kind') !== undefined || flag(args, '--country') !== undefined || flag(args, '--area-code') !== undefined)) {
+      throw new Error('--phone-kind, --country and --area-code belong to the phone piece');
+    }
+    const options = phoneFlags ?? fileOptions;
+    const body = { piece, ...(domain !== undefined ? { inbox: { domain } } : {}), ...(options !== undefined ? { [piece]: options } : {}) };
     return printJson(await api('POST', `${path}/pieces`, { body, headers: { 'Idempotency-Key': key } }));
   }
 
   if (sub === 'resume') {
     const piece = required(args, '--piece');
     if (piece !== 'inbox' && piece !== 'phone') throw new Error('--piece must be inbox or phone');
-    return printJson(await api('POST', `${path}/pieces/resume`, { body: { piece } }));
+    const from = readFrom(args);
+    if (from !== undefined && piece !== 'phone') throw new Error('--from names a phone number: it belongs to the phone piece');
+    return printJson(await api('POST', `${path}/pieces/resume`, { body: { piece, ...(from !== undefined ? { from } : {}) } }));
+  }
+
+  // One phone number goes back to its provider and its piece closes; the account and its other numbers stay. Owner only.
+  // The number is named in full, so there is nothing to guess and no other number is ever released.
+  if (sub === 'release-phone-number') {
+    // A number still being opened has none yet: its piece id is in the account's phone_numbers. Exactly one of the two.
+    const number = flag(args, '--number');
+    const pieceId = flag(args, '--piece-id');
+    if ((number === undefined) === (pieceId === undefined)) throw new Error('release-phone-number takes exactly one of --number and --piece-id');
+    return printJson(await api('POST', `${path}/phone/release`, { body: number !== undefined ? { number } : { piece_id: pieceId } }));
   }
 
   throw new Error('Invalid input');

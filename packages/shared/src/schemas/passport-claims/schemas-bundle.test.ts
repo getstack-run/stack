@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+import { zodToJsonSchema } from '../../utils/zod-json-schema.js';
 import { canonicalize } from '../../utils/json-canonicalize.js';
 import { ClaimEnvelope } from './envelope.js';
 import { PASSPORT_CLAIM_SCHEMAS } from './index.js';
@@ -35,12 +35,8 @@ function regenerate(): Record<string, BundleEntry> {
   const bundle: Record<string, BundleEntry> = {};
   const targets: Record<string, unknown> = { envelope: ClaimEnvelope, ...PASSPORT_CLAIM_SCHEMAS };
   for (const [key, zodSchema] of Object.entries(targets)) {
-    const converted = zodToJsonSchema(zodSchema as never, { name: key, $refStrategy: 'none' }) as {
-      definitions?: Record<string, Record<string, unknown>>;
-      $ref?: string;
-    };
-    const inner = converted.definitions?.[key] ?? (converted.$ref ? undefined : converted);
-    const body = (inner ?? converted) as Record<string, unknown>;
+    // The body is the schema itself, self-contained, without the `$schema` marker (the wrapper carries it).
+    const { $schema: _dialect, ...body } = zodToJsonSchema(zodSchema as never, { refs: 'inline' });
     bundle[key] = {
       $schema: 'http://json-schema.org/draft-07/schema#',
       content_hash: hashOf(body),

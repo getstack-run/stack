@@ -12,15 +12,16 @@ export interface SchemaLike {
   safeParse(value: unknown): { success: boolean; error?: { issues: unknown[] } };
 }
 
-// The slice of a Zod schema this test walks to find the declared keys.
+// The slice of a Zod schema this test walks to find the declared keys: through an optional, a default and the like
+// (`innerType`), and through a transform to the schema it reads (`in` of a pipe).
 interface Walkable {
   shape?: Record<string, unknown>;
-  _def?: { schema?: Walkable; innerType?: Walkable };
+  _def?: { innerType?: Walkable; in?: Walkable };
 }
 
 export function declaredKeys(schema: unknown): Set<string> {
   let node = schema as Walkable | undefined;
-  while (node && !node.shape) node = node._def?.schema ?? node._def?.innerType;
+  while (node && !node.shape) node = node._def?.in ?? node._def?.innerType;
   if (!node?.shape) throw new Error('wire-contract: cannot find the object shape of the schema');
   return new Set(Object.keys(node.shape));
 }

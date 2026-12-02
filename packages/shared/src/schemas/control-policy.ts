@@ -171,14 +171,14 @@ export const PolicyDefinition = z
         rules: z.array(PolicyConnectionRule).max(POLICY_MAX_CONNECTION_RULES).default([]),
       })
       .strict()
-      .default({}),
+      .prefault({}),
     /** One stance per kind of action; a kind not named here is allowed. */
     actions: z
       .object({
-        kinds: z.record(ControlActionTypeEnum, PolicyStanceEnum).default({}),
+        kinds: z.partialRecord(ControlActionTypeEnum, PolicyStanceEnum).prefault({}),
       })
       .strict()
-      .default({}),
+      .prefault({}),
     /**
      * Where the account's own email, texts and calls may go. Absent: anywhere the platform allows. A list names them;
      * `per_mission` leaves them to each send: the send must name the message it answers (`reply_to_message`), and
@@ -191,7 +191,7 @@ export const PolicyDefinition = z
         call: z.union([list(PhoneNumber), z.literal(POLICY_RECIPIENTS_PER_MISSION)]).optional(),
       })
       .strict()
-      .default({}),
+      .prefault({}),
     spend: z
       .object({
         /** The most one action may cost, in USD cents. */
@@ -206,7 +206,7 @@ export const PolicyDefinition = z
         categories: z.array(PolicySpendCategory).max(POLICY_MAX_SPEND_CATEGORIES).default([]),
       })
       .strict()
-      .default({}),
+      .prefault({}),
     /** Hold an action for a person above this amount, in USD cents. */
     review: z
       .object({
@@ -215,7 +215,7 @@ export const PolicyDefinition = z
         chat: PolicyChatApproval.optional(),
       })
       .strict()
-      .default({}),
+      .prefault({}),
     /** The account's own surfaces. */
     surfaces: z
       .object({
@@ -225,33 +225,33 @@ export const PolicyDefinition = z
             max_cost_per_call_cents: cents.optional(),
           })
           .strict()
-          .default({}),
-        browser: z.object({ hosts: list(HostPattern).optional() }).strict().default({}),
+          .prefault({}),
+        browser: z.object({ hosts: list(HostPattern).optional() }).strict().prefault({}),
         card: z
           .object({
             merchants: list(HostPattern).optional(),
             max_amount_cents: cents.optional(),
           })
           .strict()
-          .default({}),
+          .prefault({}),
         wallet: z
           .object({
             payees: list(WalletAddress).optional(),
             max_amount_cents: cents.optional(),
           })
           .strict()
-          .default({}),
+          .prefault({}),
         workspace: z
           .object({
             /** The longest one command may be given to run, in seconds. */
             max_timeout_seconds: z.number().int().positive().max(86_400).optional(),
           })
           .strict()
-          .default({}),
-        tools: z.object({ allowed: list(NamePattern).optional() }).strict().default({}),
+          .prefault({}),
+        tools: z.object({ allowed: list(NamePattern).optional() }).strict().prefault({}),
       })
       .strict()
-      .default({}),
+      .prefault({}),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -307,7 +307,7 @@ export const SimulateControlPolicyInput = z
       .object({
         action: ControlActionTypeEnum,
         /** The target as a decision request carries it (see the control socket docs). */
-        target: z.record(z.unknown()).default({}),
+        target: z.record(z.string(), z.unknown()).prefault({}),
         amount_cents: z.number().int().nonnegative().nullable().optional(),
         /** For action `proxy.call`: the call itself, to try the connection rules against it. */
         request: z
@@ -315,7 +315,7 @@ export const SimulateControlPolicyInput = z
             method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
             url: z.string().url(),
             body: z.unknown().optional(),
-            query: z.record(z.string()).optional(),
+            query: z.record(z.string(), z.string()).optional(),
           })
           .strict()
           .optional(),
@@ -344,7 +344,7 @@ export const PolicyRefusalEvidence = z
     rule: z.string(),
     code: PolicyReasonCodeEnum,
     /** The policy's own side of the comparison (a limit, an allowed list's size), never what the call carried. */
-    detail: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+    detail: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
   })
   .strict();
 export type PolicyRefusalEvidence = z.infer<typeof PolicyRefusalEvidence>;

@@ -15,20 +15,34 @@ import httpx
 LOCK_ACQUIRE_TIMEOUT_S = 5.0
 LOCK_RETRY_INTERVAL_S = 0.05
 LOCK_STALE_S = 30.0
+# The short wait for the lock a second time, once the file shows another process has renewed the sign-in.
+LOCK_RETAKE_TIMEOUT_S = 2.0
 
 
-@contextlib.contextmanager
-def credentials_lock(directory: Path) -> Iterator[None]:
-    """Hold `credentials.lock` in `directory` (spec/credentials-files, section 5).
+class CredentialsLockError(RuntimeError):
+    """The sign-in could not be renewed because the credentials lock could not be taken.
 
-    Renewing the sign-in rotates the refresh token, so two processes must not post the same one. The lock is an
-    exclusive create holding the process id; one older than 30 seconds is a dead holder's. A client that cannot take
-    it (a permission, the wait of 5 seconds) goes on without it. The caller reads the credentials file again once it
-    holds it.
+    Nothing was renewed and the credentials file was not touched. ``code`` is ``SIGN_IN_RENEWAL_BUSY`` (another command
+    holds the lock: run the command again) or ``SIGN_IN_LOCK_UNAVAILABLE`` (the lock file could not be created at all).
     """
-    lock = directory / "credentials.lock"
-    held = False
-    deadline = time.monotonic() + LOCK_ACQUIRE_TIMEOUT_S
+
+    def __init__(self, reason: str, detail: str | None = None) -> None:
+        if reason == "busy":
+            message = "Another STACK command is renewing the sign-in. Run the command again."
+            self.code = "SIGN_IN_RENEWAL_BUSY"
+        else:
+            message = (
+                f"STACK could not take the lock it needs to renew the sign-in ({detail or 'unknown error'}). "
+                "Check that you can write to the .stack folder in your home folder, then run the command again."
+            )
+            self.code = "SIGN_IN_LOCK_UNAVAILABLE"
+        super().__init__(message)
+        self.reason = reason
+
+
+def _take_lock(lock: Path, timeout_s: float) -> bool:
+    """An exclusive create of the lock file (mode 0600) holding the process id; False when it stays taken for ``timeout_s``."""
+    deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         try:
             fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -42,18 +56,54 @@ def credentials_lock(directory: Path) -> Iterator[None]:
                 continue  # it went away between the failed create and the look: take it
             time.sleep(LOCK_RETRY_INTERVAL_S)
             continue
-        except OSError:
-            break
+        except OSError as error:
+            raise CredentialsLockError("unavailable", error.__class__.__name__) from error
         with os.fdopen(fd, "w", encoding="utf8") as stream:
             stream.write(str(os.getpid()))
-        held = True
-        break
+        return True
+    return False
+
+
+def _stored_refresh_token(directory: Path) -> str | None:
+    try:
+        data = json.loads((directory / "credentials.json").read_text(encoding="utf8"))
+    except (OSError, ValueError):
+        return None
+    token = data.get("refresh_token") if isinstance(data, dict) else None
+    return token if isinstance(token, str) and token else None
+
+
+@contextlib.contextmanager
+def credentials_lock(
+    directory: Path,
+    *,
+    refresh_token_seen: str | None = None,
+    timeout_s: float = LOCK_ACQUIRE_TIMEOUT_S,
+    retake_timeout_s: float = LOCK_RETAKE_TIMEOUT_S,
+) -> Iterator[None]:
+    """Hold `credentials.lock` in `directory` (spec/credentials-files, section 5).
+
+    Renewing the sign-in rotates the refresh token, so two processes must not post the same one. The lock is an
+    exclusive create (mode 0600) holding the process id; one older than 30 seconds is a dead holder's. A renewal is
+    never made without it: when it is not free within ``timeout_s``, the credentials file is read once more, and if the
+    refresh token there is not ``refresh_token_seen`` another process has renewed, so the lock is tried again for a
+    short wait. Otherwise this raises ``CredentialsLockError`` and the file is left as it is. The caller reads the
+    credentials file again once it holds the lock.
+    """
+    lock = directory / "credentials.lock"
+    directory.mkdir(parents=True, exist_ok=True)
+    held = _take_lock(lock, timeout_s)
+    if not held and refresh_token_seen is not None:
+        current = _stored_refresh_token(directory)
+        if current is not None and current != refresh_token_seen:
+            held = _take_lock(lock, retake_timeout_s)
+    if not held:
+        raise CredentialsLockError("busy")
     try:
         yield
     finally:
-        if held:
-            with contextlib.suppress(OSError):
-                lock.unlink()
+        with contextlib.suppress(OSError):
+            lock.unlink()
 
 
 class AuthStrategy(ABC):
@@ -176,7 +226,7 @@ class CredentialsFileAuth(AuthStrategy):
         self.scope: str = data.get("scope", "")
 
     def _refresh(self) -> None:
-        with credentials_lock(self.path.parent):
+        with credentials_lock(self.path.parent, refresh_token_seen=self.refresh_token):
             self._refresh_locked()
 
     def _refresh_locked(self) -> None:

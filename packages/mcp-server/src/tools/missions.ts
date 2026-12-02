@@ -32,7 +32,7 @@ export function registerMissionsTools(server: ToolRegistrar, ctx: ToolContext): 
     'stack_open_mission',
     "Open a Mission with the access and limits needed for a job and return its mission_id (ms_*). Every Passport is issued for exactly one Mission, named at issuance as mission_ids: [mission_id]. agent_id assigns the Mission to one agent. A fleet agent supplies its fleet policy and requested access instead. Completing or revoking the Mission revokes every Passport bound to it. recipients, recipient_pins and reply_to_message set who the Mission may send to, for a policy rule that leaves recipients to each Mission; an agent woken by an incoming message passes that message's id as reply_to_message to reply to its sender and no one else. The agent cannot change them; only the owner can add to them. Opening a Mission is not metered; issuing its Passport is.",
     {
-      ...FleetMissionStartInput.innerType().partial().omit({ intent_summary: true, expected_output_shape: true }).shape,
+      ...z.object(FleetMissionStartInput.shape).partial().omit({ intent_summary: true, expected_output_shape: true }).shape,
       ...missionSpecShape,
       agent_id: z
         .string()
@@ -52,7 +52,7 @@ export function registerMissionsTools(server: ToolRegistrar, ctx: ToolContext): 
     {
       mission_id: z.string().describe('Mission id from stack_open_mission (ms_*).'),
       output: z
-        .record(z.unknown())
+        .record(z.string(), z.unknown())
         .optional()
         .describe(
           "Final output, checked against the Mission's declared output schema and stored encrypted.",

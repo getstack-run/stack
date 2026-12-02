@@ -374,7 +374,7 @@ class VerificationSession:
 # The catalogue: what an agent can use through its account, served as one JSON
 # document. These are the shapes of that document and of the calls that read it.
 
-CatalogueKind = Literal["model", "tool", "service", "skill", "account", "mcp_tool"]
+CatalogueKind = Literal["model", "tool", "service", "skill", "account", "mcp_tool", "software"]
 CatalogueToolAudience = Literal["agent", "owner", "both"]
 CatalogueOrigin = Literal["stack", "models", "tools", "publisher"]
 CatalogueResultTrust = Literal["standard", "untrusted"]

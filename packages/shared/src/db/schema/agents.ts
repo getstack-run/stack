@@ -63,7 +63,7 @@ export const agents = pgTable(
     created_via_grant_id: text('created_via_grant_id'),
     // 2026-05-25 — durable synthetic-agent flag for smoke tests + close-gate
     // verification agents. When true, the agent's events are excluded from
-    // the daily digest + admin view + operator-facing /v1/security-events
+    // the admin view + operator-facing /v1/security-events
     // counts. Operator-controlled; safe in that flagging your own agents
     // synthetic only hides them from your own surfaces. Sandbox-prefix +
     // 'oauth' literal exclusions remain (covers agents that have no row).

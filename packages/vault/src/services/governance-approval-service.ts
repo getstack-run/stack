@@ -26,6 +26,7 @@ import {
   GovernanceApprovalStateError,
   GovernanceApprovalRequiredError,
   GOVERNANCE_APPROVAL_TTL_SECONDS,
+  GOVERNANCE_CHAT_APP_CALL_AND_BROWSER_ACTIONS,
   GOVERNANCE_TENANT_APPROVAL_TTL_SECONDS,
   type GovernanceAction,
   type GovernanceApprovalDetail,
@@ -54,6 +55,12 @@ export interface GovernanceApprovalDeps {
   dashboardUrl: string;
   /** The deployment's own governance actions. Absent: the engine's alone. */
   actions?: GovernanceActionPreviews;
+  /**
+   * Offers a new phone call or browser task approval to the owner's chat apps. A deployment with chat apps supplies it
+   * (it is built after this service, so it reads them when called); absent, nothing is sent. A failure never fails the
+   * approval, and is waited for only briefly (`GOVERNANCE_CHAT_OFFER_WAIT_MS`).
+   */
+  chatOffer?: (approval: GovernanceApprovalRow, offer: GovernanceChatOffer) => Promise<unknown>;
 }
 
 /** Canonical hash binding an approval to the exact mutation payload. */
@@ -91,6 +98,9 @@ const SINGLE_PROMPT_GOVERNANCE_ACTIONS = new Set<GovernanceAction>([
   'agent_authority_expand',
   'service_allowed_hosts_expand',
   'trust_widen',
+  'account_call_place',
+  'account_call_answer',
+  'account_browser_task',
 ]);
 
 /**
@@ -136,7 +146,35 @@ export interface PendingApprovalInput {
    * payload hash, so this is only what the person reads.
    */
   preview?: Record<string, unknown>;
+  /**
+   * For a phone call or a browser task: what a chat prompt tells the person, and when it stops being worth answering.
+   * Read once, when the approval is created; the approval itself binds the payload hash, so this is only what is shown.
+   */
+  chat?: GovernanceChatOffer;
 }
+
+/** What STACK knows of the thing waiting on a person, as the route that asked built it. */
+export interface GovernanceChatFacts {
+  /** The number being called or the caller's number, or the site's origin. */
+  subject: string;
+  /** The agent account the action is for. */
+  account: string;
+  /** The agent's own words for why, unquoted and as written, or null when it gave none. */
+  purpose: string | null;
+  /** A phone call: the account's number it goes out or comes in on, with its kind, as STACK knows it. Absent when STACK cannot say. */
+  number?: string;
+  /** A phone call: who holds it, in words. */
+  way?: string;
+}
+
+export interface GovernanceChatOffer {
+  facts: GovernanceChatFacts;
+  /** The prompt stops being answerable at this time, when sooner than the usual ten minutes (a ringing call). */
+  expiresAt?: Date;
+}
+
+/** The longest a request waits for a chat prompt to be sent before it carries on with the 403. */
+export const GOVERNANCE_CHAT_OFFER_WAIT_MS = 4_000;
 
 export class GovernanceApprovalService {
   constructor(private deps: GovernanceApprovalDeps) {}
@@ -169,7 +207,7 @@ export class GovernanceApprovalService {
    */
   async requireApproval(input: PendingApprovalInput): Promise<never> {
     const { row, partner } = await this.createPending(input);
-    throw new GovernanceApprovalRequiredError(row.id, this.approvalUrl(row.id), partner ? 'partner' : 'operator');
+    throw new GovernanceApprovalRequiredError(row.id, this.approvalUrl(row.id), partner ? 'partner' : 'operator', input.action);
   }
 
   /**
@@ -204,7 +242,8 @@ export class GovernanceApprovalService {
         if (raw['policy']) return { policy: FleetPolicyInput.parse(raw['policy']), expected_revision: raw['expected_revision'] };
         return FleetPolicyInput.parse(raw);
       })() : (input.action === 'agent_setup' || input.action === 'service_grant_expand'
-        || input.action === 'intent_approve' || input.action === 'intent_approve_payment')
+        || input.action === 'intent_approve' || input.action === 'intent_approve_payment'
+        || input.action === 'account_call_place' || input.action === 'account_call_answer' || input.action === 'account_browser_task')
         ? (input.preview ?? null)
         : this.actionPreview(input.action, input.payload),
     };
@@ -215,8 +254,26 @@ export class GovernanceApprovalService {
     if (created && this.deps.notification) {
       void this.notifyPending(this.deps.notification, row, input, partner);
     }
+    // The same approval a retry finds again is never offered twice: only the request that created it asks the chat.
+    if (created && input.chat && this.deps.chatOffer && GOVERNANCE_CHAT_APP_CALL_AND_BROWSER_ACTIONS.has(input.action)) {
+      await this.offerToChat(row, input.chat);
+    }
 
     return { row, approvalUrl: this.approvalUrl(row.id), partner: Boolean(partner) };
+  }
+
+  /** Asks the chat apps, for at most a few seconds, and never throws: the 403 is what the caller needs and the approval page is still there. */
+  private async offerToChat(row: GovernanceApprovalRow, offer: GovernanceChatOffer): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sending = this.deps.chatOffer!(row, offer).then(
+      () => undefined,
+      (err: unknown) => console.error('[GOVERNANCE] chat prompt failed:', safeErrorSummary(err)),
+    );
+    const bound = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, GOVERNANCE_CHAT_OFFER_WAIT_MS);
+    });
+    await Promise.race([sending, bound]);
+    clearTimeout(timer);
   }
 
   /** The approval as stored, scoped to its customer. */
@@ -530,6 +587,8 @@ export class GovernanceApprovalService {
       ...(row.action === 'agent_setup' ? { setup_preview: row.policy_preview ?? null } : {}),
       ...(row.action === 'service_grant_expand' ? { grant_preview: row.policy_preview ?? null } : {}),
       ...(row.action === 'intent_approve' || row.action === 'intent_approve_payment' ? { intent_preview: row.policy_preview ?? null } : {}),
+      ...(row.action === 'account_call_place' || row.action === 'account_call_answer' ? { call_preview: row.policy_preview ?? null } : {}),
+      ...(row.action === 'account_browser_task' ? { browser_preview: row.policy_preview ?? null } : {}),
       requested_via: row.requested_via as GovernanceApprovalView['requested_via'],
       status: row.status as GovernanceApprovalView['status'],
       expires_at: row.expires_at.toISOString(),

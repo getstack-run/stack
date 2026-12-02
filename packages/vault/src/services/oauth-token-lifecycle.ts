@@ -95,7 +95,7 @@ export async function maybeFetchClientCredentialsToken(args: {
   }
   if (!tokenUrl) {
     // No token endpoint and no application token: a key set that carries the provider's own client id and secret (STACK's
-    // Azure sandbox and Agentcard logins), used as stored. A token that expired with no endpoint to renew it still asks
+    // Agentcard login), used as stored. A token that expired with no endpoint to renew it still asks
     // for a reconnect.
     if (!fields.access_token) return fields;
     throw new OAuthLifecycleError(true);

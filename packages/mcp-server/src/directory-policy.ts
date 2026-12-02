@@ -14,28 +14,16 @@
  *   identified, never lists the money tools and cannot call them.
  */
 
+import { toolsThatMoveMoney } from './tool-approval.js';
+
 /**
- * Every tool whose purpose is to pay, buy, top up or move money or crypto. Hidden from ChatGPT sessions; held for a
- * person's approval on every call from every other directory session. Selling (payment links and checkout pages the
- * customer gets paid through, `stack_payments_*`) and configuration (`stack_set_wallet_caps`) are not in it.
+ * Every tool that pays, buys, tops up or pays out: the tools of `tool-approval.ts` whose row
+ * says `movesMoney`. Hidden from ChatGPT sessions; held for a person's approval, or approved by the customer on their
+ * own device, as that table says, for every other directory session. Selling (payment links and checkout pages the
+ * customer gets paid through, `stack_payments_*`), configuration (`stack_set_wallet_caps`) and metered use at the
+ * provider's cost (texts, calls, model calls, workspace time, stored files) are not in it.
  */
-export const DIRECTORY_MONEY_TOOLS: readonly string[] = [
-  // A payment from the agent account's own USDC wallet.
-  'stack_request_wallet_payment',
-  // The customer's card: starting a checkout on a merchant page and reporting how it ended.
-  'stack_browser_checkout',
-  'stack_report_purchase_result',
-  // Adding to the STACK wallet by card.
-  'stack_start_wallet_top_up',
-  // Opening and topping up a RentAHuman account, both steps, paid in USDC from the agent's wallet.
-  'stack_join_rentahuman',
-  'stack_join_rentahuman_complete',
-  'stack_fund_rentahuman',
-  'stack_fund_rentahuman_complete',
-  // Ordering from the customer's own print supplier account, which then charges the customer.
-  'stack_order_making',
-  'stack_place_making_order',
-];
+export const DIRECTORY_MONEY_TOOLS: readonly string[] = toolsThatMoveMoney();
 
 /** Who is on the other side of a directory session's OAuth client. */
 export type DirectoryClientKind = 'chatgpt' | 'other' | 'unknown';

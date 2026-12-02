@@ -158,7 +158,7 @@ export const BehavioralGenomeClaim = z.object({
    * detector inspects keyset for "new service appeared" and per-value
    * counts for "service load shifted."
    */
-  scope_histogram: z.record(z.string(), z.number().int().nonnegative()).default({}),
+  scope_histogram: z.record(z.string(), z.number().int().nonnegative()).prefault({}),
 
   /**
    * 24-bucket distribution of call counts by UTC hour-of-day. Index 0
@@ -190,7 +190,7 @@ export const BehavioralGenomeClaim = z.object({
    * keyset for "model changed" and per-value counts for "model
    * mix shifted."
    */
-  model_distribution: z.record(z.string(), z.number().int().nonnegative()).default({}),
+  model_distribution: z.record(z.string(), z.number().int().nonnegative()).prefault({}),
 
   // ── Chain pointer ──
 

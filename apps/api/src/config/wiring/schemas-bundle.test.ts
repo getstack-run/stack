@@ -44,7 +44,7 @@ describe('API runtime image', () => {
       // The hosted image copies the release bundle, which adds the file named in the build plan.
       const plan = readFileSync(join(root, '..', '..', 'scripts', 'release-image.mjs'), 'utf8');
       expect(plan).toContain("'packages/shared/src/generated/schemas-bundle.json'");
-      expect(readFileSync(hosted, 'utf8')).toMatch(/^COPY --link --from=bundle \/ \/app\/\r?$/m);
+      expect(readFileSync(hosted, 'utf8')).toMatch(/^COPY --link --from=bundle-build \/bundle \/app\/\r?$/m);
       return;
     }
     const dockerfile = readFileSync(join(root, '..', '..', 'deploy', 'docker', 'Dockerfile'), 'utf8');

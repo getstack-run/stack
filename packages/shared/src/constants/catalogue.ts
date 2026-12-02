@@ -10,9 +10,10 @@ export const CATALOGUE_SPEC_VERSION = '1';
 
 /**
  * What an entry is. An `mcp_tool` is one tool of STACK's own MCP server (its definition, who it is for and which
- * piece it belongs to), listed so an agent can find a tool that its session does not list.
+ * piece it belongs to), listed so an agent can find a tool that its session does not list. A `software` is one of the
+ * open-source programs every agent workspace has installed, with the command to run it and who makes what it makes.
  */
-export const CATALOGUE_KINDS = ['model', 'tool', 'service', 'skill', 'account', 'mcp_tool'] as const;
+export const CATALOGUE_KINDS = ['model', 'tool', 'service', 'skill', 'account', 'mcp_tool', 'software'] as const;
 export type CatalogueKind = (typeof CATALOGUE_KINDS)[number];
 
 /**

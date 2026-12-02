@@ -81,8 +81,8 @@ export type GovernanceDecisionChannel =
       via: 'chat_telegram' | 'chat_sms' | 'chat_slack';
       identityId: string;
       requestId: string;
-      /** The payment's amount the prompt was bound to, in USD cents. */
-      amountCents: number;
+      /** The payment's amount the prompt was bound to, in USD cents. Null for a phone call or a browser task, which have none. */
+      amountCents: number | null;
     };
 
 /** The channels whose decision is an answer in a chat app, not the browser and not an MCP client. */

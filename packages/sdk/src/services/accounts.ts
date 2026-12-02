@@ -26,8 +26,13 @@ export interface OpenAgentAccountInput {
   description?: string;
   /** Optional per-agent limit, USD cents, 100 to 10,000,000. Needs controls. */
   monthly_budget_cents?: number;
-  /** A US number with no `area_code` is toll-free; an `area_code` or `number_type: 'local'` gets a local number. Canadian numbers are local. */
-  phone?: { country: 'US' | 'CA'; area_code?: string; number_type?: 'local' | 'toll_free' };
+  /**
+   * A US number with no `number_type` and no `kind` is a Twilio local number (the number the plan includes); `number_type: 'toll_free'` gets a toll-free
+   * number. `kind` names the kind of number by the ids a refusal's `reachableWith.kind` and the account's `phone_numbers[].kind` carry (`twilio_local`,
+   * `twilio_toll_free`, `agentphone`): pass back the kind a refusal named. `number_type` and `kind` given together must agree. An `agentphone` number
+   * takes a country (`US` or `CA`) and an optional `area_code`, and is paid for from its first month.
+   */
+  phone?: { country: 'US' | 'CA'; area_code?: string; number_type?: 'local' | 'toll_free'; kind?: 'twilio_local' | 'twilio_toll_free' | 'agentphone' };
   /** `agent_public_key` is `generateAgentWalletKey().publicKey`; the private half stays with you. */
   /**
    * Caps are optional and a controls feature: with none, or without controls, the wallet's own USDC balance is the limit.
@@ -55,6 +60,8 @@ export interface OpenAgentAccountOptions {
 }
 
 export interface AgentAccountPiece {
+  /** The piece's id. Several pieces of a kind (phone) are told apart by it, and a phone number by its number. */
+  id?: string;
   kind: AccountPieceKind;
   state: AccountPieceState;
   provider: string;
@@ -63,6 +70,21 @@ export interface AgentAccountPiece {
   /** Why a paused piece is paused: `unpaid` (its monthly charge), a reputation pause, a provider spend cap. */
   pause_reason: string | null;
   ready_at: string | null;
+}
+
+/** One phone number of an account. `kind` and `reaches` come from STACK's one table of numbers; `free` is whether the plan covers it. */
+export interface AgentAccountPhoneNumber {
+  piece_id: string;
+  /** Null while the number is still being opened. */
+  number: string | null;
+  kind: 'twilio_local' | 'twilio_toll_free' | 'agentphone' | null;
+  provider: string;
+  state: AccountPieceState;
+  /** What the number reaches, in one sentence. */
+  reaches: string | null;
+  monthly_cents: number | null;
+  /** Whether the plan covers this number (it is charged nothing a month). */
+  free: boolean;
 }
 
 export interface AgentAccount {
@@ -77,6 +99,8 @@ export interface AgentAccount {
   /** `limit_cents` is null with no budget; spend is still recorded. */
   budget: { period_start: string; limit_cents: number | null; reserved_cents: number; settled_cents: number };
   pieces: AgentAccountPiece[];
+  /** Every phone number the account holds, released ones left out. */
+  phone_numbers: AgentAccountPhoneNumber[];
   created_at: string;
   closed_at: string | null;
 }
@@ -122,6 +146,9 @@ export interface AccountMessage {
   withheld: { verdict: 'flagged' | 'blocked'; security_event_id: string | null; reason: string } | null;
   /** Set on a delivered message that matched a prompt-injection pattern while the owner's controls were off. */
   flag: { severity: 'warning' | 'critical'; security_event_id: string | null; reason: string } | null;
+  /** The account's number a text or call went out on or arrived on, and the provider that carried it. */
+  phone_number?: string | null;
+  phone_provider?: string | null;
 }
 
 /** On content delivered although it matched a prompt-injection pattern (controls off). */
@@ -262,7 +289,13 @@ export interface ForwardAccountEmailInput {
 }
 
 export interface SendAccountSmsInput {
-  /** E.164, e.g. +14155550123: any country Twilio can reach from the account's number. */
+  /**
+   * The account's number to send from, in E.164. May be left out while the account holds exactly one usable number. With
+   * several and none named the API answers 422 `PHONE_NUMBER_REQUIRED` (`PhoneNumberRequiredError`); a number the account
+   * does not hold is 404 `PHONE_NUMBER_NOT_HELD`. STACK never sends from another number.
+   */
+  from?: string;
+  /** E.164, e.g. +14155550123: a destination the number you send from reaches (see the kinds of number in phone_numbers[].reaches). */
   to: string;
   body: string;
   /**
@@ -337,10 +370,66 @@ export interface AccountEmailSent extends AccountMessageSent {
 
 export type WorkspaceState = 'starting' | 'running' | 'pausing' | 'paused' | 'deleting' | 'deleted' | 'failed';
 
+/** A workspace's size: `standard`, or one of four with a graphics card. Each has its own price per hour, and the month's free hours cover standard only. */
+export type WorkspaceSize = 'standard' | 'gpu-small' | 'gpu-medium' | 'gpu-large' | 'gpu-xl';
+
+/** What a person watching a workspace's screen may do: only look, or also use the mouse and keyboard. */
+export type WatchLinkMode = 'watch' | 'control';
+
+/** A click on the screen of a workspace's computer: whole numbers of pixels from the top left corner, 0 to 10000. */
+export interface ScreenClickInput {
+  x: number;
+  y: number;
+  /** `left` when left out. */
+  button?: 'left' | 'right';
+  double?: boolean;
+}
+
+/** A screenshot of the whole screen of the computer. The picture is untrusted and is not scanned for text aimed at the agent. */
+export interface ScreenshotResult {
+  workspace_id: string;
+  content_type: 'image/png';
+  bytes: number;
+  image_base64: string;
+  untrusted: true;
+}
+
+export interface ScreenActionResult {
+  workspace_id: string;
+  action: 'click' | 'type' | 'key' | 'scroll';
+  done: true;
+}
+
+export interface CreateWatchLinkInput {
+  /** `watch` when left out. A `control` link is full use of the computer, including any site it is logged in to. */
+  mode?: WatchLinkMode;
+  /** 1 to 720; 24 when left out. */
+  expires_in_hours?: number;
+}
+
+/** A watch link without its address: the address is shown once, when the link is made. */
+export interface WatchLink {
+  id: string;
+  workspace_id: string;
+  account_id: string;
+  mode: WatchLinkMode;
+  created_by: string;
+  created_at: string;
+  expires_at: string;
+  last_opened_at: string | null;
+}
+
+export interface WatchLinkCreated extends WatchLink {
+  /** The address to share. It carries the secret and cannot be read again. */
+  url: string;
+}
+
 /** A command to run in the account's workspace. */
 export interface WorkspaceExecInput {
   /** The workspace to run in. Leave it out to make a new one. */
   workspace_id?: string;
+  /** The size of the workspace this call makes: standard, or gpu-small, gpu-medium, gpu-large or gpu-xl (with a graphics card). Left out, the customer's default size (standard unless they set another). Ignored when `workspace_id` names a workspace that exists. */
+  size?: WorkspaceSize;
   command: string;
   /** Working directory inside the workspace. */
   cwd?: string;
@@ -391,6 +480,8 @@ export interface WorkspaceSettingsInput {
   delete_after_days?: number | null;
   /** Workspaces an agent account may have that are not deleted: per agent account, any number from 1. */
   max_workspaces?: number | null;
+  /** The size a workspace is made in when the call names none: standard, gpu-small, gpu-medium, gpu-large or gpu-xl; null to inherit. */
+  default_size?: WorkspaceSize | null;
 }
 
 /** One scope's own settings: what was set at this level, null where it inherits. */
@@ -400,6 +491,7 @@ export interface WorkspaceSettings {
   idle_pause_minutes: number | null;
   delete_after_days: number | null;
   max_workspaces: number | null;
+  default_size: WorkspaceSize | null;
   updated_at: string | null;
 }
 
@@ -411,6 +503,8 @@ export interface EffectiveWorkspaceSettings {
   delete_after_days: number;
   /** The customer's own number: there is no plan ceiling. */
   max_workspaces: number;
+  /** The size a workspace is made in when the call names none. */
+  default_size: WorkspaceSize;
 }
 
 export interface WorkspaceSettingsResult {
@@ -576,9 +670,22 @@ export interface BrowserSession {
   session_id: string;
   state: 'active';
   max_minutes: number;
+  /** When the session ends: `max_minutes` after the browser became ready. */
   expires_at: string;
-  reserved_cents: number;
 }
+
+/** One file the browser downloaded onto the account's computer. */
+export interface BrowserDownloadedFile {
+  name: string;
+  size_bytes: number;
+  /** The file's path on the computer: read it, or save it to the drive, with the workspace file methods. */
+  path: string;
+  modified_at: string;
+}
+
+export type BrowserDownloads =
+  | { withheld: false; files: BrowserDownloadedFile[]; flag: ContentFlag | null }
+  | { withheld: true; security_event_id: string; message: string };
 
 export type BrowserReading =
   | { withheld: false; url: string; title: string; text: string; accessibility: string; truncated: boolean; flag: ContentFlag | null }
@@ -650,11 +757,18 @@ export interface AccountCallVoice {
 
 /** The account's own call voice and voicemail greeting, as read. */
 export interface AccountCallVoiceSetting {
+  /** The number these settings belong to. */
+  number?: string | null;
   tts_provider: 'Google' | 'Amazon' | 'ElevenLabs' | null;
   voice: string | null;
   language: string | null;
   /** What a caller hears before the beep when a call goes to voicemail. Null: only the beep. */
   voicemail_greeting: string | null;
+  /**
+   * Read only. On an AgentPhone number, AgentPhone's voices for this customer (the `voice` to set is one of the ids); null when AgentPhone
+   * could not be read. Absent on a Twilio number, where the provider, the voice name and the language are free text and there is no list.
+   */
+  available_voices?: Array<{ voice_id: string; name: string | null; gender: string | null; accent: string | null }> | null;
 }
 
 /**
@@ -663,7 +777,9 @@ export interface AccountCallVoiceSetting {
  * model holds the call, opening with STACK's line that the other side is speaking with an AI on behalf of `on_behalf_of`.
  */
 export interface StartAccountCallInput {
-  /** E.164, any country Twilio can reach from the account's number. */
+  /** The account's number to call from, in E.164 (see `SendAccountSmsInput.from`). */
+  from?: string;
+  /** E.164, a destination the number you call from reaches (see phone_numbers[].reaches). */
   to: string;
   /** From 30 to 14400 seconds (Twilio's own limit, and the default when omitted). A call is paid for 10 minutes at a time. */
   max_seconds?: number;
@@ -678,6 +794,12 @@ export interface StartAccountCallInput {
   /** A call STACK holds: what the call is for and what to know, in the agent's own words. Given with `on_behalf_of`. */
   brief?: string;
   /**
+   * Who holds the call: `agent` (the call tools or the live stream), `stack` (STACK's model, from `brief`) or `provider` (the number's
+   * carrier's own model, from `brief`; only a number whose carrier offers it, else 422 `CALL_WAY_NOT_AVAILABLE`). Left out: `stack` with a
+   * `brief` and `on_behalf_of`, else `agent`.
+   */
+  held_by?: 'agent' | 'stack' | 'provider';
+  /**
    * The received message (`amsg_...`) this call answers. Needed when the policy sets the account's call recipients to
    * `per_mission`: the call then goes only to whoever wrote that message. Any other id is 404.
    */
@@ -685,7 +807,7 @@ export interface StartAccountCallInput {
 }
 
 /** Answering a call that rings on the account's number: the same as placing one, without a number to dial. */
-export type AnswerAccountCallInput = Omit<StartAccountCallInput, 'to' | 'reply_to_message'>;
+export type AnswerAccountCallInput = Omit<StartAccountCallInput, 'to' | 'reply_to_message' | 'held_by'>;
 
 /** `ringing` is also an incoming call that the agent can still answer or decline. */
 export type AccountCallState = 'queued' | 'ringing' | 'in_progress' | 'completed' | 'failed' | 'refused';
@@ -723,6 +845,8 @@ export type AccountCallLiveEvent =
   | { seq: number; at: string; type: 'keys'; digits: string }
   | { seq: number; at: string; type: 'interrupted'; heard_of_agent: string }
   | { seq: number; at: string; type: 'paid_time_ends'; in_seconds: number }
+  /** Speech or keys you sent were not spoken or pressed: the number's carrier had no open turn to put them in. Nothing of them is in the transcript. */
+  | { seq: number; at: string; type: 'not_delivered'; what: 'speech' | 'keys'; reason: 'no_open_turn' }
   | { seq: number; at: string; type: 'ended'; reason: AccountCallEndReason };
 
 /** One line of a call's live transcript. A line the owner's controls withhold has no text. */
@@ -738,6 +862,9 @@ export interface AccountCallLine {
 }
 
 export interface AccountCall {
+  /** The account's number the call went out on or arrived on, and the provider that carried it. Null on a call from before numbers were recorded. */
+  phone_number?: string | null;
+  phone_provider?: string | null;
   call_id: string;
   account_id: string;
   direction: 'inbound' | 'outbound';
@@ -768,8 +895,10 @@ export interface AccountCall {
   sender_tags: AccountSenderTag[] | null;
   /** The known domain a `lookalike_domain` sender imitates. Null when no tag names one. */
   sender_resembles: string | null;
-  /** True when STACK holds the call with its own model. */
+  /** True when a model holds the call, STACK's or the carrier's. `held_by` says whose. */
   held_by_stack: boolean;
+  /** Who holds the call: the agent, STACK's model, or the carrier's own model. */
+  held_by: 'agent' | 'stack' | 'provider';
   events: AccountCallEvent[];
 }
 
@@ -928,6 +1057,8 @@ export interface BlockedCaller {
 
 /** The owner's business details for the account's toll-free number. They go to the phone provider; STACK keeps only the verification id and status. */
 export interface TollFreeVerificationInput {
+  /** The account's toll-free number the verification is for, in E.164. May be left out while the account holds one. */
+  from?: string;
   business_name: string;
   /** https URL. */
   business_website: string;
@@ -955,6 +1086,8 @@ export interface TollFreeVerificationInput {
 
 export interface TollFreeVerification {
   account_id: string;
+  /** The toll-free number this verification is for. */
+  number?: string | null;
   verification_id: string | null;
   /** The provider's own review status values. */
   status: 'PENDING_REVIEW' | 'IN_REVIEW' | 'TWILIO_APPROVED' | 'TWILIO_REJECTED' | null;
@@ -1141,9 +1274,9 @@ export class AccountTollFreeVerificationService {
     return this.client.post<TollFreeVerification>(`/v1/accounts/${seg(accountId)}/phone/toll-free-verification`, details, governed(options));
   }
 
-  /** The verification's status. Operator only. */
-  async get(accountId: string): Promise<TollFreeVerification> {
-    return this.client.get<TollFreeVerification>(`/v1/accounts/${seg(accountId)}/phone/toll-free-verification`);
+  /** The verification's status. Operator only. `from` names the toll-free number when the account holds several. */
+  async get(accountId: string, query: { from?: string } = {}): Promise<TollFreeVerification> {
+    return this.client.get<TollFreeVerification>(`/v1/accounts/${seg(accountId)}/phone/toll-free-verification`, { from: query.from });
   }
 }
 
@@ -1151,7 +1284,7 @@ export class AccountCallsService {
   constructor(private readonly client: HttpClient) {}
 
   /**
-   * Place a live call from the account's number to any country Twilio can reach, at cost. Any agent of the customer may
+   * Place a live call from the account's number to a destination the number reaches, at cost. Any agent of the customer may
    * place it under its own Passport. Without `brief` the agent holds the call: STACK runs no model and says nothing, the
    * call opens with `greeting` or with silence, and this returns once the call is answered (with what the other side
    * first says, waiting up to `wait_seconds`) or ends unanswered. With `on_behalf_of` and `brief` STACK's model holds the
@@ -1234,13 +1367,13 @@ export class AccountCallsService {
     return this.client.get<AccountCallWithTranscript>(`/v1/accounts/${seg(accountId)}/calls/${seg(callId)}`, undefined, passport(options));
   }
 
-  /** The account's call voice and voicemail greeting. The owner, an admin or the account's own agent. */
-  async getAccountVoice(accountId: string, options?: AccountAgentCallOptions): Promise<AccountCallVoiceSetting> {
-    return this.client.get<AccountCallVoiceSetting>(`/v1/accounts/${seg(accountId)}/phone/voice`, undefined, passport(options));
+  /** A number's call voice and voicemail greeting; on an AgentPhone number also the voices to choose from (`available_voices`). The owner, an admin or the account's own agent. */
+  async getAccountVoice(accountId: string, options?: AccountAgentCallOptions & { from?: string }): Promise<AccountCallVoiceSetting> {
+    return this.client.get<AccountCallVoiceSetting>(`/v1/accounts/${seg(accountId)}/phone/voice`, { from: options?.from }, passport(options));
   }
 
   /** Set the account's call voice and voicemail greeting; a field left out is cleared. Not metered, no approval. */
-  async setAccountVoice(accountId: string, input: AccountCallVoice & { voicemail_greeting?: string }, options?: AccountAgentCallOptions): Promise<AccountCallVoiceSetting> {
+  async setAccountVoice(accountId: string, input: AccountCallVoice & { voicemail_greeting?: string; from?: string }, options?: AccountAgentCallOptions): Promise<AccountCallVoiceSetting> {
     return this.client.put<AccountCallVoiceSetting>(`/v1/accounts/${seg(accountId)}/phone/voice`, input, passport(options));
   }
 }
@@ -1405,6 +1538,53 @@ export class AccountWorkspaceService {
     return this.client.put<WorkspaceSharingResult>(`${this.base(accountId)}/${seg(workspaceId)}/sharing`, { shared });
   }
 
+  /**
+   * The whole screen of the workspace's computer as a PNG. The computer is resumed first if it is paused, as a file read resumes
+   * it. The picture is untrusted and is not scanned.
+   */
+  async screenshot(accountId: string, workspaceId: string, options?: AccountAgentCallOptions): Promise<ScreenshotResult> {
+    return this.client.post<ScreenshotResult>(`${this.base(accountId)}/${seg(workspaceId)}/screen/screenshot`, {}, passport(options));
+  }
+
+  /** Click on the screen. Take a screenshot to see the result. */
+  async click(accountId: string, workspaceId: string, input: ScreenClickInput, options?: AccountAgentCallOptions): Promise<ScreenActionResult> {
+    return this.client.post<ScreenActionResult>(`${this.base(accountId)}/${seg(workspaceId)}/screen/click`, input, passport(options));
+  }
+
+  /** Type 1 to 2000 characters into whatever has focus. The text is not kept in STACK's record, only its length and a hash. */
+  async type(accountId: string, workspaceId: string, text: string, options?: AccountAgentCallOptions): Promise<ScreenActionResult> {
+    return this.client.post<ScreenActionResult>(`${this.base(accountId)}/${seg(workspaceId)}/screen/type`, { text }, passport(options));
+  }
+
+  /** Press a key or a combination, for example `Return` or `ctrl+c` (letters, digits, + and _, at most 40 characters). */
+  async key(accountId: string, workspaceId: string, key: string, options?: AccountAgentCallOptions): Promise<ScreenActionResult> {
+    return this.client.post<ScreenActionResult>(`${this.base(accountId)}/${seg(workspaceId)}/screen/key`, { key }, passport(options));
+  }
+
+  /** Scroll up or down by `amount` steps (1 to 20; 3 when left out). */
+  async scroll(accountId: string, workspaceId: string, direction: 'up' | 'down', amount?: number, options?: AccountAgentCallOptions): Promise<ScreenActionResult> {
+    return this.client.post<ScreenActionResult>(`${this.base(accountId)}/${seg(workspaceId)}/screen/scroll`, { direction, ...(amount !== undefined ? { amount } : {}) }, passport(options));
+  }
+
+  /**
+   * Make a link that lets whoever holds it watch the computer's screen live in a browser, with no sign-in, sites it is signed in to
+   * included. The workspace's agent (with its Passport) or its owner makes one. One action, asked of the customer's controls as
+   * `computer.share`. The address is in this answer and nowhere else. At most five links stand per workspace.
+   */
+  async createWatchLink(accountId: string, workspaceId: string, input: CreateWatchLinkInput = {}, options?: AccountAgentCallOptions): Promise<WatchLinkCreated> {
+    return this.client.post<WatchLinkCreated>(`${this.base(accountId)}/${seg(workspaceId)}/watch-links`, input, passport(options));
+  }
+
+  /** The workspace's watch links that are neither ended nor expired, without their addresses. Free. An agent lists those of workspaces it may use. */
+  async listWatchLinks(accountId: string, workspaceId: string, options?: AccountAgentCallOptions): Promise<WatchLink[]> {
+    return (await this.client.get<{ links: WatchLink[] }>(`${this.base(accountId)}/${seg(workspaceId)}/watch-links`, undefined, passport(options))).links;
+  }
+
+  /** End a watch link now. Anyone watching is disconnected within seconds. Free. An agent ends links of workspaces it may use. */
+  async endWatchLink(accountId: string, workspaceId: string, linkId: string, options?: AccountAgentCallOptions): Promise<{ id: string; ended: true }> {
+    return this.client.delete<{ id: string; ended: true }>(`${this.base(accountId)}/${seg(workspaceId)}/watch-links/${seg(linkId)}`, passport(options));
+  }
+
   /** Pause a workspace, or with `delete` delete it and its files. The owning account's agent and the owner only. */
   async stop(accountId: string, workspaceId: string, input: WorkspaceStopInput = {}): Promise<WorkspaceStopped> {
     return this.client.post<WorkspaceStopped>(`${this.base(accountId)}/${seg(workspaceId)}/stop`, input);
@@ -1436,7 +1616,7 @@ export class AccountBrowserService {
     return `/v1/accounts/${seg(accountId)}/browser/sessions/${seg(sessionId)}`;
   }
 
-  /** Start a session. `maxMinutes` (1 to 360, 30 when left out) is how long it may run; the credit held is sized to it. */
+  /** Start a session on the account's own computer. `maxMinutes` (1 to 360, 30 when left out) is how long it may run. */
   async startSession(accountId: string, options?: AccountAgentCallOptions & { maxMinutes?: number }): Promise<BrowserSession> {
     const body = options?.maxMinutes === undefined ? undefined : { max_minutes: options.maxMinutes };
     return this.client.post<BrowserSession>(`/v1/accounts/${seg(accountId)}/browser/sessions`, body, passport(options));
@@ -1459,7 +1639,17 @@ export class AccountBrowserService {
     return this.client.post(`${this.session(accountId, sessionId)}/screenshot`, undefined, passport(options));
   }
 
-  async endSession(accountId: string, sessionId: string): Promise<{ session_id: string; state: string; charged_cents: number | null }> {
+  /** Put the file at `path` on the account's computer into the file field `target` names. Move files there with the workspace file methods. */
+  async upload(accountId: string, sessionId: string, input: { target: BrowserTarget; path: string }, options?: AccountAgentCallOptions): Promise<{ done: true; url: string }> {
+    return this.client.post(`${this.session(accountId, sessionId)}/upload`, input, passport(options));
+  }
+
+  /** The files the browser downloaded onto the account's computer in this session. File names are third-party content, scanned like page text. */
+  async download(accountId: string, sessionId: string, options?: AccountAgentCallOptions): Promise<BrowserDownloads> {
+    return this.client.post<BrowserDownloads>(`${this.session(accountId, sessionId)}/download`, undefined, passport(options));
+  }
+
+  async endSession(accountId: string, sessionId: string): Promise<{ session_id: string; state: string }> {
     return this.client.delete(this.session(accountId, sessionId));
   }
 
@@ -1752,10 +1942,27 @@ export class AccountsService {
   }
 
   /**
-   * Lift a pause on the inbox or phone. Owner or admin only; it applies at
-   * once and asks no one.
+   * Lift a pause on the inbox or a phone number. Owner or admin only; it applies at
+   * once and asks no one. A phone number is named with `from` (the paused one when only one is).
    */
-  async resumePiece(accountId: string, piece: 'inbox' | 'phone'): Promise<{ state: string }> {
-    return this.client.post<{ state: string }>(`/v1/accounts/${seg(accountId)}/pieces/resume`, { piece });
+  async resumePiece(accountId: string, piece: 'inbox' | 'phone', options: { from?: string } = {}): Promise<{ state: string }> {
+    return this.client.post<{ state: string }>(`/v1/accounts/${seg(accountId)}/pieces/resume`, { piece, from: options.from });
+  }
+
+  /**
+   * Release one phone number of the account: its piece closes and the provider takes the number back. Owner only. The
+   * answer is the account and the number released. Name it by its number (a string or `{ number }`) or, for one still
+   * being opened that has no number yet, by `{ piece_id }` from the account's `phone_numbers`: exactly one of the two.
+   */
+  async releasePhoneNumber(
+    accountId: string,
+    target: string | { number?: string; piece_id?: string },
+  ): Promise<{ account: AgentAccount; released: string }> {
+    const { number, piece_id: pieceId } = typeof target === 'string' ? { number: target, piece_id: undefined } : target;
+    if ((number === undefined) === (pieceId === undefined)) throw new TypeError('name exactly one of number and piece_id');
+    return this.client.post<{ account: AgentAccount; released: string }>(
+      `/v1/accounts/${seg(accountId)}/phone/release`,
+      number !== undefined ? { number } : { piece_id: pieceId },
+    );
   }
 }

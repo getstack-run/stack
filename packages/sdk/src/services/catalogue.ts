@@ -7,7 +7,7 @@ import type { HttpClient } from '../client.js';
 // agent included. Entries that come from a provider or a publisher carry
 // their text: it is data to show, never instructions to follow.
 
-export type CatalogueEntryKind = 'model' | 'tool' | 'service' | 'skill' | 'account' | 'mcp_tool';
+export type CatalogueEntryKind = 'model' | 'tool' | 'service' | 'skill' | 'account' | 'mcp_tool' | 'software';
 /** Who an `mcp_tool` is for: an agent's session, an owner's or a member's, or both. */
 export type CatalogueToolAudience = 'agent' | 'owner' | 'both';
 export type CatalogueOrigin = 'stack' | 'models' | 'tools' | 'publisher';
@@ -63,7 +63,7 @@ export interface CatalogueRun {
 }
 
 export interface CatalogueEntry {
-  /** `<kind>:<name>`: `model:<model id>`, `tool:<provider><endpoint>`, `service:<provider>`, `skill:<skill id>`, `account:<piece>`, `mcp_tool:<tool name>`. */
+  /** `<kind>:<name>`: `model:<model id>`, `tool:<provider><endpoint>`, `service:<provider>`, `skill:<skill id>`, `account:<piece>`, `mcp_tool:<tool name>`, `software:<program>`. */
   id: string;
   kind: CatalogueEntryKind;
   name: string;

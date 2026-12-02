@@ -87,6 +87,7 @@ function makeServices(kind: 'account' | 'customer', over: Record<string, unknown
       listings: vi.fn(async () => CATALOGUE),
       release: vi.fn(async () => undefined),
       ownsJob: vi.fn(async (_op: string, _account: string, jobId: string) => jobId === 'gen-vid-mine'),
+      onUpstreamFundsRefusal: vi.fn(),
     },
     serviceConnection: {
       resolveProxyConnection: vi.fn(async () => ({ connection_id: 'conn_customer', credential_version: 1 })),
@@ -403,6 +404,41 @@ describe('an agent account\'s call on STACK\'s key', () => {
       expect(s.services.modelAccessPolicy.release).toHaveBeenCalledTimes(1);
       expect(s.services.accountModelBilling.settleCall).not.toHaveBeenCalled();
     }
+  });
+
+  it("tells the deployment of OpenRouter's refusal of STACK's own key, with the limit source it names, and answers the agent as before", async () => {
+    const body = (source: string | null) => JSON.stringify({ error: { message: 'no', metadata: source ? { limit_source: source } : {} } });
+    const cases: Array<[number, string | null]> = [
+      [402, 'openrouter_credits'], [402, null], [402, 'openrouter_key_limit'], [402, 'openrouter_in_flight_budget'], [403, 'openrouter_key_limit'],
+    ];
+    for (const [status, source] of cases) {
+      const s = await serve('account', () => new Response(body(source), { status, headers: JSON_HEADERS }));
+      const res = await call(s, '/chat/completions', post(CHAT));
+      expect(res.status, `${status} ${source}`).toBe(503);
+      expect(((await res.json()) as { error: unknown }).error).toMatchObject({ code: 'PROVIDER_CAPACITY_UNAVAILABLE' });
+      expect(s.services.modelAccessPolicy.onUpstreamFundsRefusal).toHaveBeenCalledExactlyOnceWith({ status, limitSource: source });
+    }
+  });
+
+  it('tells nobody of a refusal on the customer own key, of a flagged request, or of a 401, and a hook that throws changes nothing', async () => {
+    const credits = JSON.stringify({ error: { message: 'no', metadata: { limit_source: 'openrouter_credits' } } });
+    const own = await serve('customer', () => new Response(credits, { status: 402, headers: JSON_HEADERS }));
+    expect((await call(own, '/chat/completions', post(CHAT))).status).toBe(402);
+    expect(own.services.modelAccessPolicy.onUpstreamFundsRefusal).not.toHaveBeenCalled();
+
+    const flagged = await serve('account', () => new Response(JSON.stringify({ error: { message: 'flagged', metadata: { reasons: ['x'] } } }), { status: 403, headers: JSON_HEADERS }));
+    expect((await call(flagged, '/chat/completions', post(CHAT))).status).toBe(403);
+    expect(flagged.services.modelAccessPolicy.onUpstreamFundsRefusal).not.toHaveBeenCalled();
+
+    const refused = await serve('account', () => new Response('{}', { status: 401, headers: JSON_HEADERS }));
+    expect((await call(refused, '/chat/completions', post(CHAT))).status).toBe(503);
+    expect(refused.services.modelAccessPolicy.onUpstreamFundsRefusal).not.toHaveBeenCalled();
+
+    const throwing = await serve('account', () => new Response(credits, { status: 402, headers: JSON_HEADERS }));
+    throwing.services.modelAccessPolicy.onUpstreamFundsRefusal.mockImplementation(() => { throw new Error('down'); });
+    const res = await call(throwing, '/chat/completions', post(CHAT));
+    expect(res.status).toBe(503);
+    expect(throwing.services.modelAccessPolicy.release).toHaveBeenCalledTimes(1);
   });
 
   it('gives the hold back when OpenRouter cannot be reached, and says nothing of why', async () => {

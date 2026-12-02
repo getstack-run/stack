@@ -160,6 +160,39 @@ describe('what a refusal does', () => {
     expect(request.refundAction).toBe(true);
   });
 
+  it('a held action carries the approval page where a person decides it, not only the ref', async () => {
+    const { ask, services } = fakes();
+    const approvalLinkOf = vi.fn(async (_operatorId: string, ref: string) => (ref === 'rvw_1' ? { approval_id: 'gvr_7', approval_url: 'https://example.test/app/approve/gvr_7' } : null));
+    const withReviews = { ...(services as object), controlReviews: { approvalLinkOf } } as never;
+    ask.mockResolvedValue({
+      asked: true, verdict: 'deny', decisionId: 'dec_1', decider: 'hosted',
+      reason: { code: 'review_required', message: 'Held for a person' }, retry: { ref: 'rvw_1', after_seconds: 5 },
+    });
+    const error = await decideControl(withReviews, req(), input).catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: 'CONTROL_DENIED',
+      details: { reason_code: 'review_required', retry: { ref: 'rvw_1', after_seconds: 5 }, approval_id: 'gvr_7', approval_url: 'https://example.test/app/approve/gvr_7' },
+    });
+    expect(approvalLinkOf).toHaveBeenCalledWith('op_1', 'rvw_1');
+  });
+
+  it('a held action still answers with its ref when the page cannot be found, and other refusals carry no page', async () => {
+    const { ask, services } = fakes();
+    const approvalLinkOf = vi.fn(async () => { throw new Error('db down'); });
+    const withReviews = { ...(services as object), controlReviews: { approvalLinkOf } } as never;
+    ask.mockResolvedValue({
+      asked: true, verdict: 'deny', decisionId: 'dec_1', decider: 'hosted',
+      reason: { code: 'review_required', message: 'Held' }, retry: { ref: 'rvw_1' },
+    });
+    const held = await decideControl(withReviews, req(), input).catch((e: unknown) => e) as ControlDeniedError;
+    expect(held.details).toEqual({ decision_id: 'dec_1', reason_code: 'review_required', retry: { ref: 'rvw_1' } });
+    ask.mockResolvedValue({ asked: true, verdict: 'deny', decisionId: 'dec_2', decider: 'hosted', reason: { code: 'blocked_recipient', message: 'No' }, retry: { ref: 'apr_2' } });
+    approvalLinkOf.mockClear();
+    const other = await decideControl(withReviews, req(), input).catch((e: unknown) => e) as ControlDeniedError;
+    expect(other.details).not.toHaveProperty('approval_url');
+    expect(approvalLinkOf).not.toHaveBeenCalled();
+  });
+
   it('no usable answer from the customer\'s server is 403 CONTROL_SOCKET_UNAVAILABLE, never 5xx, and handed back', async () => {
     const { ask, services } = fakes();
     ask.mockResolvedValue({ asked: true, verdict: 'unavailable', decisionId: 'dec_2', decider: 'remote', cause: 'timeout' });

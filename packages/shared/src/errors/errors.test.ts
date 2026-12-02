@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GovernanceApprovalRequiredError,
   IdentityConfigExistsError,
   InvalidJsonError,
   PassportInvalidError,
@@ -20,6 +21,38 @@ import {
   type SsoLoginReason,
   type WorkloadAttestationReason,
 } from './index.js';
+
+describe('the approval-required error says what the person is asked to approve', () => {
+  const url = 'https://getstack.run/app/approve/gvr_1';
+
+  it('keeps the generic words for every action but a call and a browser task', () => {
+    for (const action of [undefined, 'agent_unblock', 'service_grant_expand']) {
+      const message = new GovernanceApprovalRequiredError('gvr_1', url, 'operator', action).message;
+      expect(message).toBe(`This action loosens a safety control and requires human approval. Ask the operator to approve request gvr_1 at ${url}, then retry the same call with header X-Governance-Approval: gvr_1`);
+    }
+  });
+
+  it('says plainly that a person has to approve a phone call or a browser task first, and that nothing is loosened', () => {
+    const words: Array<[string, string]> = [
+      ['account_call_place', 'A person has to approve this phone call before it is placed.'],
+      ['account_call_answer', 'A person has to approve this phone call before it is answered.'],
+      ['account_browser_task', 'A person has to approve this browser task before it starts.'],
+    ];
+    for (const [action, lead] of words) {
+      const error = new GovernanceApprovalRequiredError('gvr_1', url, 'operator', action);
+      expect(error.message).toBe(`${lead} Ask the operator to approve request gvr_1 at ${url}, then retry the same call with header X-Governance-Approval: gvr_1`);
+      expect(error.message).not.toContain('loosens');
+      expect(error.code).toBe('GOVERNANCE_APPROVAL_REQUIRED');
+      expect(error.statusCode).toBe(403);
+      expect(error.details).toEqual({ approval_id: 'gvr_1', approval_url: url });
+    }
+  });
+
+  it('keeps the partner wording of the ask for a partner tenant', () => {
+    const message = new GovernanceApprovalRequiredError('gvr_1', url, 'partner', 'account_browser_task').message;
+    expect(message).toBe('A person has to approve this browser task before it starts. Ask your partner to approve request gvr_1 in their STACK console, then retry the same call with header X-Governance-Approval: gvr_1');
+  });
+});
 
 describe('plan allowance error', () => {
   it('is the engines own: a refused agent, member or connection is 403 TIER_LIMIT_EXCEEDED', () => {

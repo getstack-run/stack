@@ -147,6 +147,30 @@ describe('account CLI wire contract', () => {
     });
   });
 
+  it('places a call from the named number held by the carrier\'s own model', async () => {
+    await cmdAccounts(['call', ACCOUNT, '--to', '+14155550123', '--from', '+14155550142', '--held-by', 'provider', '--on-behalf-of', 'Acme', '--brief', 'Book a cleaning.']);
+    expect(api).toHaveBeenCalledWith('POST', `/v1/accounts/${ACCOUNT}/calls`, {
+      body: { from: '+14155550142', to: '+14155550123', on_behalf_of: 'Acme', brief: 'Book a cleaning.', held_by: 'provider' },
+    });
+  });
+
+  it('refuses a way that is not agent, stack or provider, and takes no way on an answer', async () => {
+    await expect(cmdAccounts(['call', ACCOUNT, '--to', '+14155550123', '--held-by', 'carrier'])).rejects.toThrow(/--held-by is agent, stack or provider/);
+    await cmdAccounts(['answer-call', ACCOUNT, 'acall_1', '--held-by', 'provider']).catch(() => undefined);
+    const body = (api.mock.calls[0]?.[2] as { body?: Record<string, unknown> } | undefined)?.body;
+    expect(body ?? {}).not.toHaveProperty('held_by');
+  });
+
+  it('adds a phone number of the kind a refusal named, with its country and area code, over a file\'s options', async () => {
+    await cmdAccounts(['add-piece', ACCOUNT, '--piece', 'phone', '--idempotency-key', 'add-phone-0001', '--phone-kind', 'agentphone', '--country', 'CA', '--area-code', '416']);
+    expect(api).toHaveBeenLastCalledWith('POST', `/v1/accounts/${ACCOUNT}/pieces`, {
+      body: { piece: 'phone', phone: { country: 'CA', area_code: '416', kind: 'agentphone' } },
+      headers: { 'Idempotency-Key': 'add-phone-0001' },
+    });
+    await expect(cmdAccounts(['add-piece', ACCOUNT, '--piece', 'phone', '--idempotency-key', 'add-phone-0002', '--phone-kind', 'carrier'])).rejects.toThrow(/--phone-kind is one of/);
+    await expect(cmdAccounts(['add-piece', ACCOUNT, '--piece', 'browser', '--idempotency-key', 'add-phone-0003', '--phone-kind', 'agentphone'])).rejects.toThrow(/belong to the phone piece/);
+  });
+
   it('refuses a call with both brief sources or a bad duration', async () => {
     await expect(cmdAccounts(['call', ACCOUNT, '--on-behalf-of', 'Acme'])).rejects.toThrow(/--to/);
     await expect(cmdAccounts([
@@ -307,6 +331,65 @@ describe('account CLI wire contract', () => {
     expect(governedApi).toHaveBeenCalledWith('POST', `/v1/accounts/${ACCOUNT}/phone/toll-free-verification`, {
       body: { business_name: 'Acme', business_type: 'SOLE_PROPRIETOR' },
     });
+  });
+
+  it('puts --from on every phone action when given, and leaves it off when not', async () => {
+    const number = '+14155550199';
+    await cmdAccounts(['send-sms', ACCOUNT, '--from', number, '--to', '+14155550123', '--body', 'Hi']);
+    await cmdAccounts(['call', ACCOUNT, '--from', number, '--to', '+14155550123']);
+    await cmdAccounts(['call-voice-settings', ACCOUNT, '--from', number]);
+    await cmdAccounts(['call-voice-settings', ACCOUNT, '--from', number, '--language', 'fr-FR']);
+    await cmdAccounts(['toll-free', ACCOUNT, '--from', number]);
+    await cmdAccounts(['resume', ACCOUNT, '--piece', 'phone', '--from', number]);
+    await cmdAccounts(['toll-free', ACCOUNT, 'submit', '--file', 'toll-free.json', '--from', number]);
+    const calls = vi.mocked(api).mock.calls;
+    expect(calls[0]).toEqual(['POST', `/v1/accounts/${ACCOUNT}/sms/send`, { body: { from: number, to: '+14155550123', body: 'Hi' } }]);
+    expect(calls[1]).toEqual(['POST', `/v1/accounts/${ACCOUNT}/calls`, { body: { from: number, to: '+14155550123' } }]);
+    expect(calls[2]).toEqual(['GET', `/v1/accounts/${ACCOUNT}/phone/voice`, { query: { from: number } }]);
+    expect(calls[3]).toEqual(['PUT', `/v1/accounts/${ACCOUNT}/phone/voice`, { body: { from: number, language: 'fr-FR' } }]);
+    expect(calls[4]).toEqual(['GET', `/v1/accounts/${ACCOUNT}/phone/toll-free-verification`, { query: { from: number } }]);
+    expect(calls[5]).toEqual(['POST', `/v1/accounts/${ACCOUNT}/pieces/resume`, { body: { piece: 'phone', from: number } }]);
+    expect(governedApi).toHaveBeenCalledWith('POST', `/v1/accounts/${ACCOUNT}/phone/toll-free-verification`, {
+      body: { business_name: 'Acme', business_type: 'SOLE_PROPRIETOR', from: number },
+    });
+  });
+
+  it('refuses --from on the inbox piece', async () => {
+    await expect(cmdAccounts(['resume', ACCOUNT, '--piece', 'inbox', '--from', '+14155550199'])).rejects.toThrow(/phone piece/);
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('releases one phone number with POST /phone/release', async () => {
+    await cmdAccounts(['release-phone-number', ACCOUNT, '--number', '+14155550199']);
+    expect(api).toHaveBeenCalledWith('POST', `/v1/accounts/${ACCOUNT}/phone/release`, { body: { number: '+14155550199' } });
+    await expect(cmdAccounts(['release-phone-number', ACCOUNT])).rejects.toThrow(/exactly one/);
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases a number still being opened by --piece-id, and refuses both or neither', async () => {
+    await cmdAccounts(['release-phone-number', ACCOUNT, '--piece-id', 'apc_opening']);
+    expect(api).toHaveBeenCalledWith('POST', `/v1/accounts/${ACCOUNT}/phone/release`, { body: { piece_id: 'apc_opening' } });
+    await expect(cmdAccounts(['release-phone-number', ACCOUNT, '--number', '+14155550199', '--piece-id', 'apc_opening'])).rejects.toThrow(/exactly one/);
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+
+  it('prints every phone number of an account it reads, beside the pieces', async () => {
+    const account = {
+      id: ACCOUNT,
+      pieces: [{ id: 'p1', kind: 'phone', state: 'ready' }, { id: 'p2', kind: 'phone', state: 'ready' }],
+      phone_numbers: [
+        { piece_id: 'p1', number: '+14155550199', kind: 'twilio_local', provider: 'twilio', state: 'ready', reaches: 'US', monthly_cents: 200, free: true },
+        { piece_id: 'p2', number: '+18885550100', kind: 'twilio_toll_free', provider: 'twilio', state: 'ready', reaches: 'US and Canada', monthly_cents: 300, free: false },
+      ],
+    };
+    vi.mocked(api).mockResolvedValueOnce(account);
+    await cmdAccounts(['get', ACCOUNT]);
+    const printed = vi.mocked(printJson).mock.calls[0]?.[0] as typeof account;
+    expect(printed.pieces).toHaveLength(2);
+    expect(printed.phone_numbers.map((n) => [n.number, n.kind, n.state, n.reaches, n.monthly_cents, n.free])).toEqual([
+      ['+14155550199', 'twilio_local', 'ready', 'US', 200, true],
+      ['+18885550100', 'twilio_toll_free', 'ready', 'US and Canada', 300, false],
+    ]);
   });
 
   it('refuses a toll-free submission without a JSON object file', async () => {

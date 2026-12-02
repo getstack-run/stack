@@ -22,6 +22,9 @@ export const CONTROL_ACTION_TYPES = [
   'card.checkout',
   'wallet.payment',
   'workspace.exec',
+  'computer.act',
+  'computer.read',
+  'computer.share',
   'account.open',
   'dropoff.create',
   'dropoff.deposit',
@@ -42,6 +45,8 @@ export const CONTROL_ACTION_TYPES = [
   'post.shred',
   'making.quote',
   'making.order',
+  'rentahuman.post',
+  'rentahuman.pay',
 ] as const;
 export type ControlActionType = (typeof CONTROL_ACTION_TYPES)[number];
 

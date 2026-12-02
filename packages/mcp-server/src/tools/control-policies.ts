@@ -31,7 +31,7 @@ const refusalEvidence = 'A refusal names the rule that stopped the action and no
 
 // The simulate input is a schema with a refinement, so its fields come from the
 // object under it.
-const simulateFields = SimulateControlPolicyInput.innerType().shape;
+const simulateFields = SimulateControlPolicyInput.shape;
 
 /** The title and hints of each tool in this group (the classification rule is in tool-annotations.ts). */
 export const CONTROL_POLICIES_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>> = {

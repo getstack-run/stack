@@ -60,8 +60,7 @@ import { createRedis, runBootWithRedisRetry, waitForRedis, type WorkerDb, type W
 import type { WorkerRuntime, WorkerState } from './runtime.js';
 import { runTick } from './tick.js';
 
-// Re-exported so the entry point stays the import surface for the loop helper
-// and for the email-preview script, which renders the digest through it.
+// Re-exported so the entry point stays the import surface for the loop helper.
 export { startGuardedInterval } from './loop.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'] ?? '';

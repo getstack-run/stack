@@ -59,7 +59,7 @@ export class ElicitationConfirmer implements ToolCallConfirmer {
   async confirm(detail: ApprovalDetail): Promise<ChatDecision> {
     if (!this.canConfirm() || !detail.approval_url) return 'unavailable';
     try {
-      if (!await this.elicitor.openApprovalPage({ id: detail.approval.id, approval_url: detail.approval_url })) return 'unavailable';
+      if (!await this.elicitor.openApprovalPage({ id: detail.approval.id, approval_url: detail.approval_url, action: detail.approval.action })) return 'unavailable';
       const approvalPath = `/v1/governance/approvals/${encodeURIComponent(detail.approval.id)}`;
       const after = await this.api('GET', approvalPath) as ApprovalDetail;
       if (after.approval.status === 'approved') return 'approved';

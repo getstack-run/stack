@@ -152,6 +152,23 @@ describe('what an approval covers, as lines', () => {
     expect(approvalScopeLines({ action: 'intent_approve', intent_preview: { lines: ['a\nb', 'c'] } })).toEqual(['a b', 'c']);
   });
 
+  it.each(['account_call_place', 'account_call_answer'])('lists the call of a %s approval, each stored line on one line', (action) => {
+    const lines = ['call +14155550123', 'from the account acct_1', 'purpose: brief "Book\na cleaning."'];
+    expect(approvalScopeLines({ action, call_preview: { lines } })).toEqual(['call +14155550123', 'from the account acct_1', 'purpose: brief "Book a cleaning."']);
+  });
+
+  it.each([null, 'x', { lines: [] }, { lines: [1] }, {}])('gives no lines for a call approval with the preview %j, so the chat does not ask', (preview) => {
+    expect(approvalScopeLines({ action: 'account_call_place', call_preview: preview })).toEqual([]);
+  });
+
+  it('lists the site, the account and the purpose of an account_browser_task approval from its browser preview only', () => {
+    const lines = ['use the browser on https://shop.example', 'from the account acct_1', 'purpose: "Buy\na mug."'];
+    expect(approvalScopeLines({ action: 'account_browser_task', browser_preview: { lines } })).toEqual([
+      'use the browser on https://shop.example', 'from the account acct_1', 'purpose: "Buy a mug."',
+    ]);
+    expect(approvalScopeLines({ action: 'account_browser_task', call_preview: { lines } })).toEqual([]);
+  });
+
   it('never throws on what it is given', () => {
     for (const value of [null, 1, 'x', [], { grants: [null, 1, {}] }]) {
       expect(() => approvalScopeLines({ action: 'agent_setup', setup_preview: value })).not.toThrow();

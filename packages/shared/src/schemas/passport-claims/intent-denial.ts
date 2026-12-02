@@ -110,7 +110,7 @@ export const IntentDenialClaim = z.object({
    * - `detector_confidence: number` (detector_block)
    * - `tier_dimension: string` (tier_limit — which limit was hit)
    */
-  metadata: z.record(z.string(), z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).prefault({}),
 
   /** unix ms — when STACK recorded the denial. */
   denied_at: z.number().int(),

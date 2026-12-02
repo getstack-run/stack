@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createStackMcpServer, directoryDescriptionsOf, DIRECTORY_EXCLUDED_TOOLS, ENGINE_TOOL_MODULES, TOOL_ANNOTATIONS } from './index.js';
+import { directoryApprovalSentence } from './tool-approval.js';
 import { annotationProblems, moduleListProblems, registeredToolNames } from './tool-modules.checks.js';
 
 async function listed(server: ReturnType<typeof createStackMcpServer>): Promise<string[]> {
@@ -56,9 +57,12 @@ describe('a module\'s directory descriptions', () => {
 
   it('replace a tool\'s description in the directory profile and leave the standard profile as it was', async () => {
     const own = withText('Scan with a classifier that runs elsewhere.');
-    expect(await descriptionOf([own], 'directory')).toBe('Scan with a classifier that runs elsewhere.');
+    // The directory profile ends a tool that is not read-only with the sentence that says how approval works for it.
+    const approval = directoryApprovalSentence('stack_scan');
+    expect(approval).toBeTruthy();
+    expect(await descriptionOf([own], 'directory')).toBe(`Scan with a classifier that runs elsewhere. ${approval}`);
     expect(await descriptionOf([own], 'standard')).toBe(await descriptionOf([security], 'standard'));
-    expect(await descriptionOf([security], 'directory')).toBe(await descriptionOf([security], 'standard'));
+    expect(await descriptionOf([security], 'directory')).toBe(`${await descriptionOf([security], 'standard')} ${approval}`);
   });
 
   it('are checked: a name the module does not register, an empty text and a tool the directory leaves out are refused', () => {

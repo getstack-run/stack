@@ -147,8 +147,8 @@ export async function runTick<Parts extends object = object>(
   // Every 10 minutes: delete completed inbound-webhook receipts past the 48-hour dedupe window.
   await run('inbound_retention', (outcome) => runInboundRetention(rt, new Date(), outcome));
 
-  // Audit-chain integrity verifier, every 6 hours. Results go to Admin and the
-  // daily digest; broken chains also raise a fatal Sentry alert.
+  // Audit-chain integrity verifier, every 6 hours. The result goes to Admin; broken
+  // chains also raise a fatal Sentry alert.
   await run('audit_chain_verifier', (outcome) => maybeRunAuditChainVerifier(rt, outcome));
   await slot('end');
 

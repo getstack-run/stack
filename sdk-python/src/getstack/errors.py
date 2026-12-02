@@ -144,22 +144,6 @@ class AccountPieceNotReadyError(StackError):
         self.state: str | None = _detail_str(self.details, "state")
 
 
-class BrowserTimeUsedUpError(StackError):
-    """This month's browser time is spent (503). Nothing was charged; browsers return when the month turns."""
-
-    def __init__(self, message: str = "Browser time for this month is used up", details: dict[str, Any] | None = None):
-        super().__init__(message, "BROWSER_TIME_USED_UP", 503, details)
-        self.provider: str | None = _detail_str(self.details, "provider")
-
-
-class BrowserSessionLengthRefusedError(StackError):
-    """The browser plan does not allow a session this long (503). Nothing was charged; retrying does not help."""
-
-    def __init__(self, message: str = "Browser session length not allowed", details: dict[str, Any] | None = None):
-        super().__init__(message, "BROWSER_SESSION_LENGTH_REFUSED", 503, details)
-        self.provider: str | None = _detail_str(self.details, "provider")
-
-
 class ProviderCapacityUnavailableError(StackError):
     """A provider declined STACK's own account, or STACK paused its own spend at Twilio (503).
 
@@ -205,12 +189,97 @@ class DestinationNotAvailableError(StackError):
 
     ``reason`` is ``"no_price"`` (Twilio has no price for the destination, so STACK cannot charge it at cost) or
     ``"refused_by_twilio"`` (Twilio's own geographic permissions or high-risk number blocking do not allow it from
-    the account's number).
+    the account's number), ``"refused_by_provider"`` (the number's carrier refused the destination) or
+    ``"number_cannot_text"`` (this kind of number does not send texts). When another kind of number reaches the
+    destination, ``reachable_with`` names it: tell the user and let them decide, then send again with that number as
+    ``from``. STACK never switches a number itself.
+
+    ``from_number`` is the account number the request was made from, when the refusal names it. ``reachable_with`` is
+    a kind of number that does reach the destination (``kind``, ``provider``, ``monthly_cents``, ``reaches`` and the
+    account's own ``account_number`` of that kind or ``None``), or ``None`` when the refusal names none.
     """
 
     def __init__(self, message: str = "Destination not available", details: dict[str, Any] | None = None):
         super().__init__(message, "DESTINATION_NOT_AVAILABLE", 422, details)
         self.reason: str | None = _detail_str(self.details, "reason")
+        self.from_number: str | None = _detail_str(self.details, "from")
+        self.reachable_with: dict[str, Any] | None = _detail_dict(self.details, "reachable_with")
+
+
+class PhoneNumberRequiredError(StackError):
+    """The account holds several phone numbers and the request named none (422). Nothing was sent or charged.
+
+    Send ``from`` with one of ``numbers`` (each ``{"number", "kind", "provider"}``). STACK never picks a number for
+    the caller.
+    """
+
+    def __init__(self, message: str = "Name the phone number to use", details: dict[str, Any] | None = None):
+        super().__init__(message, "PHONE_NUMBER_REQUIRED", 422, details)
+        rows = self.details.get("numbers")
+        self.numbers: list[dict[str, Any]] = (
+            [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+        )
+
+
+class PhoneNumberNotHeldError(NotFoundError):
+    """The number named (``from``, or the one to release) is not one of the account's (404). Nothing was charged."""
+
+    def __init__(
+        self, message: str = "The account does not hold this phone number", details: dict[str, Any] | None = None
+    ):
+        StackError.__init__(self, message, "PHONE_NUMBER_NOT_HELD", 404, details)
+
+
+class CallWayNotAvailableError(StackError):
+    """The way the call was asked to be held (``held_by``) is not one this number's carrier offers (422).
+
+    ``held_by="provider"`` needs an AgentPhone number. ``available_with`` names the kind of number that offers it
+    (``kind``, ``provider``, ``monthly_cents``, ``reaches`` and the account's own ``account_number`` of that kind or
+    ``None``), or is ``None`` when none does. Nothing was held or dialled.
+    """
+
+    def __init__(
+        self, message: str = "A call cannot be held this way from this number", details: dict[str, Any] | None = None
+    ):
+        super().__init__(message, "CALL_WAY_NOT_AVAILABLE", 422, details)
+        self.held_by: str | None = _detail_str(self.details, "held_by")
+        self.from_number: str | None = _detail_str(self.details, "from")
+        self.available_with: dict[str, Any] | None = _detail_dict(self.details, "available_with")
+
+
+class NumberBusyError(StackError):
+    """The number already has a call on the line, and its carrier carries one call at a time on a number (409).
+
+    Hang that call up, or name another number. Nothing was held or dialled.
+    """
+
+    def __init__(
+        self, message: str = "This number already has a call on the line", details: dict[str, Any] | None = None
+    ):
+        super().__init__(message, "NUMBER_BUSY", 409, details)
+        self.from_number: str | None = _detail_str(self.details, "from")
+
+
+class CallVoiceFixedError(StackError):
+    """The voice of a call cannot change once it has started on this number's carrier (409).
+
+    Hang up and place the call again with the voice wanted.
+    """
+
+    def __init__(self, message: str = "The voice of this call cannot change", details: dict[str, Any] | None = None):
+        super().__init__(message, "CALL_VOICE_FIXED", 409, details)
+        self.call_id: str | None = _detail_str(self.details, "call_id")
+
+
+class CallHeldByProviderError(StackError):
+    """The carrier's own model holds this call, so it cannot be spoken on, given keys or a new voice (409).
+
+    It can be read and hung up.
+    """
+
+    def __init__(self, message: str = "The carrier's own model holds this call", details: dict[str, Any] | None = None):
+        super().__init__(message, "CALL_HELD_BY_PROVIDER", 409, details)
+        self.call_id: str | None = _detail_str(self.details, "call_id")
 
 
 class ToolPriceRefusedError(StackError):
@@ -565,11 +634,15 @@ _CODE_MAP: dict[str, Callable[[str, dict[str, Any]], StackError]] = {
     "AGENT_BUDGET_EXCEEDED": AgentBudgetExceededError,
     "ACCOUNT_PIECE_NOT_READY": AccountPieceNotReadyError,
     "PROVIDER_CAPACITY_UNAVAILABLE": ProviderCapacityUnavailableError,
-    "BROWSER_TIME_USED_UP": BrowserTimeUsedUpError,
-    "BROWSER_SESSION_LENGTH_REFUSED": BrowserSessionLengthRefusedError,
     "ACCOUNT_CALL_FAILED": AccountCallFailedError,
     "RECIPIENT_OPTED_OUT": RecipientOptedOutError,
     "DESTINATION_NOT_AVAILABLE": DestinationNotAvailableError,
+    "PHONE_NUMBER_REQUIRED": PhoneNumberRequiredError,
+    "PHONE_NUMBER_NOT_HELD": PhoneNumberNotHeldError,
+    "CALL_WAY_NOT_AVAILABLE": CallWayNotAvailableError,
+    "NUMBER_BUSY": NumberBusyError,
+    "CALL_VOICE_FIXED": CallVoiceFixedError,
+    "CALL_HELD_BY_PROVIDER": CallHeldByProviderError,
     "TOOL_PRICE_REFUSED": ToolPriceRefusedError,
     "TOOLS_UNAVAILABLE": ToolsUnavailableError,
     "TOOL_RUN_REJECTED": ToolRunRejectedError,

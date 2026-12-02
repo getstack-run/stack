@@ -29,6 +29,6 @@ export const WorkloadAttestationClaim = z.object({
   not_after_token: z.number(),                   // unix ts (from WIT `exp`)
   attested_at: z.number(),                       // unix ts when STACK accepted the WIT
   token_format: z.enum(['wimse-wit']),           // future formats added additively
-  confirmation_jwk: z.record(z.unknown()).optional(), // WIT `cnf` JWK; recorded but not verified in v1
+  confirmation_jwk: z.record(z.string(), z.unknown()).optional(), // WIT `cnf` JWK; recorded but not verified in v1
 });
 export type WorkloadAttestationClaim = z.infer<typeof WorkloadAttestationClaim>;

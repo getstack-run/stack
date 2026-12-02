@@ -122,6 +122,9 @@
                 "card.checkout",
                 "wallet.payment",
                 "workspace.exec",
+                "computer.act",
+                "computer.read",
+                "computer.share",
                 "account.open",
                 "dropoff.create",
                 "dropoff.deposit",
@@ -141,7 +144,9 @@
                 "post.forward",
                 "post.shred",
                 "making.quote",
-                "making.order"
+                "making.order",
+                "rentahuman.post",
+                "rentahuman.pay"
               ]
             },
             {

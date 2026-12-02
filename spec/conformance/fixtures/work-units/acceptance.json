@@ -1,0 +1,41 @@
+{
+  "description": "The payload hash of the audit row work.unit.accepted (SPEC.md section 9.4): the hex SHA-256 of `payload` (UTF-8), a JSON object with no white space and the members check_hash, commit, output_hash, set_hash, unit_id in that order, an absent value written as null.",
+  "cases": [
+    {
+      "name": "a unit with a check, handed in at a commit",
+      "facts": {
+        "unit_id": "wun_abcdefgh12345678",
+        "set_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "check_hash": "ae7aca4de98e885127fe392c0b60056f3472ed0f0be972870a06df422b3f140a",
+        "output_hash": "1eef57a46547bb733838e27741c428a371e0c7d37124c9dec3e7fad74b03f01d"
+      },
+      "payload": "{\"check_hash\":\"ae7aca4de98e885127fe392c0b60056f3472ed0f0be972870a06df422b3f140a\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\",\"output_hash\":\"1eef57a46547bb733838e27741c428a371e0c7d37124c9dec3e7fad74b03f01d\",\"set_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"unit_id\":\"wun_abcdefgh12345678\"}",
+      "sha256": "4c0b30bd37363409d276ae722912b32d1f93b0dd47c2d8771d690393f419653f"
+    },
+    {
+      "name": "a unit with no check, accepted by a person at a commit",
+      "facts": {
+        "unit_id": "wun_abcdefgh12345678",
+        "set_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "commit": "abcdef1",
+        "check_hash": null,
+        "output_hash": null
+      },
+      "payload": "{\"check_hash\":null,\"commit\":\"abcdef1\",\"output_hash\":null,\"set_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"unit_id\":\"wun_abcdefgh12345678\"}",
+      "sha256": "635a928591bf6bd773ffb5e5b3fdcdd1e1f05a93beeb61a976c1191334921502"
+    },
+    {
+      "name": "a unit with no check, accepted with no commit",
+      "facts": {
+        "unit_id": "wun_zzzzzzzz99999999",
+        "set_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "commit": null,
+        "check_hash": null,
+        "output_hash": null
+      },
+      "payload": "{\"check_hash\":null,\"commit\":null,\"output_hash\":null,\"set_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"unit_id\":\"wun_zzzzzzzz99999999\"}",
+      "sha256": "716d930b356e67836bd19183f909de649ac47a625c1a00d27590a54ebdfa1550"
+    }
+  ]
+}

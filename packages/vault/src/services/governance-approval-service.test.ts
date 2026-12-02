@@ -1,8 +1,9 @@
 // GovernanceApprovalService state machine + fail-closed matrix.
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ForbiddenError, NotFoundError, GovernanceApprovalRequiredError } from '@stack/shared';
 import {
+  GOVERNANCE_CHAT_OFFER_WAIT_MS,
   type GovernanceApprovalService,
   hashGovernancePayload,
 } from './governance-approval-service.js';
@@ -25,6 +26,14 @@ describe('GovernanceApprovalService', () => {
     expect(notifications[0]!.eventType).toBe('governance.approval_pending');
     expect(notifications[0]!.payload['approval_url']).toBe(`https://getstack.run/app/approve/${id}`);
     expect(notifications[0]!.payload['summary']).toBe('Disable prompt_injection detector');
+  });
+
+  it('says what a call or a browser task needs, and keeps the generic words for any other action', async () => {
+    const generic = await svc.requireApproval(baseReq).catch((e: unknown) => e as Error);
+    expect(generic.message).toContain('This action loosens a safety control and requires human approval.');
+    const asked = await svc.requireApproval({ ...baseReq, action: 'account_browser_task' }).catch((e: unknown) => e as Error);
+    expect(asked.message).toContain('A person has to approve this browser task before it starts.');
+    expect(asked.message).not.toContain('loosens');
   });
 
   it("a normal operator's approval goes to its own channels only", async () => {
@@ -386,6 +395,70 @@ describe('GovernanceApprovalService', () => {
       const a = await svc.createPending({ ...baseReq, action: 'detector_config_upsert' });
       const b = await svc.createPending({ ...baseReq, action: 'detector_config_upsert' });
       expect(b.row.id).not.toBe(a.row.id);
+    });
+  });
+
+  describe('offering a phone call or a browser task to the owner\'s chat apps', () => {
+    const chat = { facts: { subject: '+15550001111', account: 'acct_1', purpose: 'Book a table' } };
+    const call = { ...baseReq, action: 'account_call_place' as const, resourceId: 'acct_1', payload: { number: '+15550001111' }, chat };
+
+    it('is offered once, when the approval is created, with the facts the route gave; a retry of the same request offers nothing', async () => {
+      const offers: Array<{ id: string; action: string; offer: unknown }> = [];
+      const made = makeService({ chatOffer: async (row, offer) => { offers.push({ id: row.id, action: row.action, offer }); return { sent: 1 }; } });
+      const first = await made.svc.createPending(call);
+      const again = await made.svc.createPending(call);
+      expect(again.row.id).toBe(first.row.id);
+      expect(offers).toEqual([{ id: first.row.id, action: 'account_call_place', offer: chat }]);
+      // Another call is another approval and another offer.
+      await made.svc.createPending({ ...call, payload: { number: '+15550002222' } });
+      expect(offers).toHaveLength(2);
+    });
+
+    it.each(['account_call_answer', 'account_browser_task'] as const)('is offered for %s', async (action) => {
+      const offers: string[] = [];
+      const made = makeService({ chatOffer: async (row) => { offers.push(row.action); } });
+      await made.svc.createPending({ ...call, action });
+      expect(offers).toEqual([action]);
+    });
+
+    it('is offered for nothing else, and not without what to say', async () => {
+      const offers: string[] = [];
+      const made = makeService({ chatOffer: async (row) => { offers.push(row.action); } });
+      for (const action of ['trust_widen', 'account_control_loosen', 'service_grant_expand', 'detector_config_upsert'] as const) {
+        await made.svc.createPending({ ...call, action });
+      }
+      await made.svc.createPending({ ...baseReq, action: 'account_call_place', resourceId: 'x', payload: { a: 1 } });
+      expect(offers).toEqual([]);
+    });
+
+    it('a failure to send never fails the approval and is logged without its content', async () => {
+      const errors: unknown[][] = [];
+      const log = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { errors.push(args); });
+      try {
+        const made = makeService({ chatOffer: async () => { throw new Error('telegram refused +15550001111'); } });
+        const created = await made.svc.createPending(call);
+        expect(created.row.status).toBe('pending');
+        expect(JSON.stringify(errors)).not.toContain('+15550001111');
+        expect(errors.some((e) => String(e[0]).includes('[GOVERNANCE] chat prompt failed'))).toBe(true);
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it('a send that hangs delays the approval by no more than the short bound', async () => {
+      vi.useFakeTimers();
+      try {
+        const made = makeService({ chatOffer: () => new Promise(() => undefined) });
+        let done = false;
+        const pending = made.svc.createPending(call).then((r) => { done = true; return r; });
+        await vi.advanceTimersByTimeAsync(GOVERNANCE_CHAT_OFFER_WAIT_MS - 1);
+        expect(done).toBe(false);
+        await vi.advanceTimersByTimeAsync(2);
+        expect((await pending).row.status).toBe('pending');
+        expect(done).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

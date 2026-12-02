@@ -2,6 +2,12 @@
 
 This specification follows semantic versioning. A change that makes a previously conforming publisher or reader non-conforming is a major version; a new optional field, a new kind of entry or a new section is a minor version; a wording fix is a patch.
 
+## 1.5.0 - 2026-11-28
+
+- A new kind of entry, `software`: one entry for every open-source program that an agent workspace of the publisher has installed (`software:<program>`, in the `stack` section), with what it makes, the command to run, who makes the result and the words it is found by. It is free to use and is run as one action, with a command in the workspace as its `run`. A reader that does not know the kind ignores the entry, as section 3 has always said.
+- The conformance kit's `catalogue` suite accepts the kind in its ids, its section count and its order, and fails an entry whose id is not of its kind.
+- Nothing that conformed to 1.4.0 stops conforming. A validator built from the 1.4.0 JSON Schemas rejects the new kind; use the 1.5.0 schemas.
+
 ## 1.4.0 - 2026-11-06
 
 - Every description is kept in full: an entry's description (the 400-character limit is gone), a property description in an input schema (the 200-character limit is gone) and every enum value (the limit of 50 values of at most 100 characters is gone), for every entry, STACK's own included. Only a name keeps a length limit. A loosening: a reader that follows section 3 keeps working. A validator built from the 1.3.0 JSON Schemas rejects a longer description; use the 1.4.0 schemas.

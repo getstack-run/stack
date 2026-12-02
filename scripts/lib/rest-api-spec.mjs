@@ -13,7 +13,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { createRequire, register, registerHooks } from 'node:module';
+import { register, registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
@@ -591,10 +591,9 @@ export function operationKeys(document) {
   return keys.sort();
 }
 
-export function zodToJsonSchemaOf(root) {
-  const sharedRequire = createRequire(join(root, 'packages', 'shared', 'package.json'));
-  const { zodToJsonSchema } = sharedRequire('zod-to-json-schema');
-  return (schema) => zodToJsonSchema(schema, { $refStrategy: 'none', target: 'jsonSchema7' });
+/** The JSON Schema of a Zod schema, written out in full wherever it is used: `@stack/shared` renders every published schema. */
+export function zodToJsonSchemaOf(shared) {
+  return (schema) => shared.zodToJsonSchema(schema, { refs: 'inline' });
 }
 
 // ─── What the generator writes ──────────────────────────────────────
@@ -617,7 +616,7 @@ export async function generateRestApi({ root, hostedLayer, specVersion, shared, 
   const tables = await quietly(() => routeTables(root, { hostedLayer }));
   const analyser = createSourceAnalyser(root);
   const registrationFor = (route) => (route.file ? registrationOf(route, analyser.registrationsOf(route.file)) : null);
-  const toJsonSchema = zodToJsonSchemaOf(root);
+  const toJsonSchema = zodToJsonSchemaOf(shared);
   const responseSchemas = {
     'GET /v1/governance/approvals': { name: 'GovernanceApprovalList', zod: zod.object({ approvals: zod.array(shared.GovernanceApprovalView) }) },
     'GET /v1/services/connect-links': { name: 'ConnectLinkList', zod: shared.ConnectLinkList },

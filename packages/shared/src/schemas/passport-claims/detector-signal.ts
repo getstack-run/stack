@@ -77,7 +77,7 @@ export const DetectorSignalClaim = z.object({
    *
    * Schema does NOT validate metadata shape — producer-specific.
    */
-  metadata: z.record(z.string(), z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).prefault({}),
 
   /** unix ms — when STACK accepted the detector fire. */
   detected_at: z.number().int(),

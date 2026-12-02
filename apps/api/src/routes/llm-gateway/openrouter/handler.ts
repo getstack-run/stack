@@ -114,8 +114,8 @@ const REFUSAL_PEEK_BYTES = 64 * 1024;
  * rather than the request (a moderation flag or a guardrail, which the agent should read). The body is read only up to
  * `REFUSAL_PEEK_BYTES`; the answer handed back passes on every byte that was read.
  */
-async function keyRefusal(answer: UpstreamAnswer): Promise<{ keyRefused: boolean; answer: UpstreamAnswer }> {
-  if (!answer.body) return { keyRefused: false, answer };
+async function keyRefusal(answer: UpstreamAnswer): Promise<{ keyRefused: boolean; limitSource: string | null; answer: UpstreamAnswer }> {
+  if (!answer.body) return { keyRefused: false, limitSource: null, answer };
   const iterator = answer.body[Symbol.asyncIterator]();
   const read: Uint8Array[] = [];
   let size = 0;
@@ -127,12 +127,14 @@ async function keyRefusal(answer: UpstreamAnswer): Promise<{ keyRefused: boolean
     size += next.value.byteLength;
   }
   let keyRefused = false;
+  let limitSource: string | null = null;
   if (done) {
     try {
       const parsed = JSON.parse(Buffer.concat(read).toString('utf8')) as { error?: { metadata?: { limit_source?: unknown } } };
       const source = parsed?.error?.metadata?.limit_source;
       // Any limit OpenRouter names is a limit on STACK's own account or key, never the agent's to read.
-      keyRefused = typeof source === 'string' && source.length > 0;
+      limitSource = typeof source === 'string' && source.length > 0 ? source : null;
+      keyRefused = limitSource !== null;
     } catch {
       keyRefused = false;
     }
@@ -148,7 +150,21 @@ async function keyRefusal(answer: UpstreamAnswer): Promise<{ keyRefused: boolean
       }
     },
   };
-  return { keyRefused, answer: { ...answer, body } };
+  return { keyRefused, limitSource, answer: { ...answer, body } };
+}
+
+/**
+ * Tells the deployment that OpenRouter refused a call on STACK's own key for want of money. Never throws; the agent is answered as before.
+ * The engine knows nothing of who is told: a self-managed install has no hook and nothing happens. OpenRouter documents the 402 for
+ * insufficient credits and `error.metadata.limit_source` that tells the cases apart (https://openrouter.ai/docs/api_reference/errors-and-debugging and
+ * https://openrouter.ai/docs/api_reference/limits, read 1 Dec 2026); what each source means is the deployment's to decide.
+ */
+function tellOfFundsRefusal(services: Pick<Services, 'modelAccessPolicy'>, status: number, limitSource: string | null): void {
+  try {
+    services.modelAccessPolicy.onUpstreamFundsRefusal?.({ status, limitSource });
+  } catch {
+    // A failing hook is no reason to change the answer.
+  }
 }
 
 /** An answer of STACK's own key's account (no credit, a revoked key, a limit) is STACK's to carry, never the agent's to read. */
@@ -295,12 +311,19 @@ export function makeOpenRouterHandler(services: Services, deps: OpenRouterHandle
           const peeked = await keyRefusal(answer);
           answer = peeked.answer;
           if (peeked.keyRefused) {
+            tellOfFundsRefusal(services, answer.status, peeked.limitSource);
             answer.cancel();
             request.log.error({ status: answer.status }, '[openrouter] STACK key limit reached at OpenRouter');
             throw providerUnavailable();
           }
         }
         if (account && (answer.status === 401 || answer.status === 402)) {
+          // A 402 says in its body whether the credits or the key's own limit ran out (or a transient in-flight budget): the deployment is told.
+          if (answer.status === 402) {
+            const peeked = await keyRefusal(answer);
+            answer = peeked.answer;
+            tellOfFundsRefusal(services, answer.status, peeked.limitSource);
+          }
           // STACK's own key was refused or is out of credit: the agent is told it is STACK's to carry, nothing of the key's state.
           answer.cancel();
           request.log.error({ status: answer.status }, '[openrouter] STACK key refused by OpenRouter');

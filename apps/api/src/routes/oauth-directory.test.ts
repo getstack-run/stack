@@ -424,6 +424,26 @@ describe('POST /oauth/register (dynamic client registration)', () => {
     expect(response.json().error).toBe('invalid_client_metadata');
   });
 
+  it('refuses a software_id or software_version longer than 200 characters and stores one of exactly 200', async () => {
+    const { services } = fakeServices();
+    const app = await makeApp(services, resolverServing(metadataDocument()));
+    for (const field of ['software_id', 'software_version']) {
+      const tooLong = await app.inject({
+        method: 'POST',
+        url: '/oauth/register',
+        payload: { client_name: 'x', redirect_uris: ['https://client.example/cb'], [field]: 's'.repeat(201) },
+      });
+      expect(tooLong.statusCode, field).toBe(400);
+      expect(tooLong.json().error).toBe('invalid_client_metadata');
+      const atLimit = await app.inject({
+        method: 'POST',
+        url: '/oauth/register',
+        payload: { client_name: 'x', redirect_uris: ['https://client.example/cb'], [field]: 's'.repeat(200) },
+      });
+      expect(atLimit.statusCode, field).toBe(201);
+    }
+  });
+
   it('still refuses code-running and non-loopback http redirects', async () => {
     const { services } = fakeServices();
     const app = await makeApp(services, resolverServing(metadataDocument()));

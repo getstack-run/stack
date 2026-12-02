@@ -35,7 +35,7 @@ import { handleAuthorizeRequest } from './oauth-flows/authorize.js';
 import { handleConsentDecision } from './oauth-flows/consent.js';
 import { handleTokenRequest } from './oauth-flows/token-endpoint.js';
 import { handleDeviceAuthorize } from './oauth-flows/device-authorize.js';
-import { handleDeviceDecision } from './oauth-flows/device-decision.js';
+import { handleDeviceDecision, handleDeviceRequestRead } from './oauth-flows/device-decision.js';
 import { handleRevocation } from './oauth-flows/revocation.js';
 
 // ─── Route registrar ─────────────────────────────────────────────────
@@ -106,6 +106,18 @@ export function registerOAuthRoutes(
     },
     async (req, reply) => {
       return handleDeviceAuthorize(flow, req, reply);
+    },
+  );
+
+  // ─── /oauth/device/request: what a pending code asks for ──────────
+  // The user code is a short secret, so the read is limited per address like the authorize call that makes it.
+  app.post(
+    '/oauth/device/request',
+    {
+      config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+    },
+    async (req, reply) => {
+      return handleDeviceRequestRead(services, req, reply);
     },
   );
 

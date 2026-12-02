@@ -11,10 +11,10 @@
 import { assert, assertEqual, fail, runChecks, skip } from './harness.mjs';
 import { canonicalize, sha256Hex } from './canonical.mjs';
 
-const KINDS = ['model', 'tool', 'service', 'skill', 'account', 'mcp_tool'];
+const KINDS = ['model', 'tool', 'service', 'skill', 'account', 'mcp_tool', 'software'];
 const TOOL_AUDIENCES = ['agent', 'owner', 'both'];
 const SOURCES = ['stack', 'models', 'tools', 'services', 'skills'];
-const SOURCE_OF_KIND = { model: 'models', tool: 'tools', service: 'services', skill: 'skills', account: 'stack', mcp_tool: 'stack' };
+const SOURCE_OF_KIND = { model: 'models', tool: 'tools', service: 'services', skill: 'skills', account: 'stack', mcp_tool: 'stack', software: 'stack' };
 const STATUSES = ['ok', 'not_configured', 'unavailable', 'stale'];
 const UNITS = ['token', 'call', 'result', 'image', 'lines', 'free', 'varies'];
 const PRICE_PER = ['token', 'character', 'second', 'request', 'image', 'search', 'megapixel_second', 'generation', 'audio_unit', 'minute', 'hour', 'month', 'message', 'segment', 'gigabyte', 'gigabyte_month'];
@@ -35,7 +35,7 @@ const LIMITS = {
   idChars: 330, nameChars: 120,
   schemaBytes: 16 * 1024, schemaDepth: 8, schemaProperties: 64, entries: 10_000, documentBytes: 64 * 1024 * 1024,
 };
-const ID = /^(model|tool|service|skill|account|mcp_tool):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$/;
+const ID = /^(model|tool|service|skill|account|mcp_tool|software):[A-Za-z0-9~][A-Za-z0-9._~:@/+-]*$/;
 const RUN_PATH = /^\/v1\/[A-Za-z0-9._~\-/{}:]+$/;
 const PLACEHOLDER = /\{([^}]*)\}/g;
 const PLACEHOLDERS = new Set(['account_id', 'session_id']);

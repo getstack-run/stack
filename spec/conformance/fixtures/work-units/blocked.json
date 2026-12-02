@@ -1,0 +1,95 @@
+{
+  "description": "Blocked is derived (SPEC.md section 2.3): a unit is blocked while any unit it waits for is not completed. A key that names no unit of the set blocks.",
+  "cases": [
+    {
+      "name": "waits for nothing",
+      "waits_for": [],
+      "states": {},
+      "blocked": false
+    },
+    {
+      "name": "waits for a completed unit",
+      "waits_for": [
+        "a"
+      ],
+      "states": {
+        "a": "completed"
+      },
+      "blocked": false
+    },
+    {
+      "name": "waits for two completed units",
+      "waits_for": [
+        "a",
+        "b"
+      ],
+      "states": {
+        "a": "completed",
+        "b": "completed"
+      },
+      "blocked": false
+    },
+    {
+      "name": "waits for an open unit",
+      "waits_for": [
+        "a"
+      ],
+      "states": {
+        "a": "open"
+      },
+      "blocked": true
+    },
+    {
+      "name": "waits for a working unit",
+      "waits_for": [
+        "a"
+      ],
+      "states": {
+        "a": "working"
+      },
+      "blocked": true
+    },
+    {
+      "name": "waits for a unit that waits for a person",
+      "waits_for": [
+        "a"
+      ],
+      "states": {
+        "a": "input_required"
+      },
+      "blocked": true
+    },
+    {
+      "name": "waits for a cancelled unit",
+      "waits_for": [
+        "a"
+      ],
+      "states": {
+        "a": "cancelled"
+      },
+      "blocked": true
+    },
+    {
+      "name": "waits for one completed and one open unit",
+      "waits_for": [
+        "a",
+        "b"
+      ],
+      "states": {
+        "a": "completed",
+        "b": "open"
+      },
+      "blocked": true
+    },
+    {
+      "name": "waits for a key that is not in the set",
+      "waits_for": [
+        "zzz"
+      ],
+      "states": {
+        "a": "completed"
+      },
+      "blocked": true
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, stat, utimes, writeFile, mkdir } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { credentialsFilePath, readCredentialsFile, withCredentialsLock, writeCredentialsFile, type StoredCredentials } from './credentials-file.js';
+import { CredentialsLockError, credentialsFilePath, readCredentialsFile, withCredentialsLock, writeCredentialsFile, type StoredCredentials } from './credentials-file.js';
 
 // The home folder is redirected by mocking homedir, not by setting HOME: Bun reads the home folder once at start, so a
 // HOME set here would leave the test writing the real ~/.stack/credentials.json of whoever runs it.
@@ -89,6 +89,58 @@ describe('the operator sign-in file', () => {
       await withCredentialsLock(async () => {
         expect(Date.now() - started).toBeGreaterThanOrEqual(250);
       });
+    });
+
+    it('is created for its owner only (mode 0600)', async (context) => {
+      if (process.platform === 'win32') context.skip(); // Windows has no POSIX modes: the user profile's own permissions apply
+      await withCredentialsLock(async () => {
+        expect((await stat(lockPath())).mode & 0o777).toBe(0o600);
+      });
+    });
+
+    it('runs no renewal when another process holds it past the wait, and leaves the sign-in file as it is', async () => {
+      await writeCredentialsFile(CREDENTIALS);
+      const before = await readFile(await credentialsFilePath());
+      await writeFile(lockPath(), '999');
+      let ran = false;
+      const attempt = withCredentialsLock(async () => { ran = true; }, { timeoutMs: 300, refreshTokenSeen: CREDENTIALS.refresh_token });
+      await expect(attempt).rejects.toBeInstanceOf(CredentialsLockError);
+      await expect(attempt).rejects.toMatchObject({ code: 'SIGN_IN_RENEWAL_BUSY', status: 0, message: 'Another STACK command is renewing the sign-in. Run the command again.' });
+      expect(ran).toBe(false);
+      expect((await readFile(await credentialsFilePath())).equals(before)).toBe(true);
+      // The lock was not ours, so it is still there.
+      expect(await readFile(lockPath(), 'utf8')).toBe('999');
+    });
+
+    it('takes the lock a second time, briefly, when the file shows another process has renewed meanwhile', async () => {
+      await writeCredentialsFile(CREDENTIALS);
+      await writeFile(lockPath(), '999');
+      let ran = false;
+      const attempt = withCredentialsLock(async () => { ran = true; }, { timeoutMs: 300, retakeMs: 2_000, refreshTokenSeen: CREDENTIALS.refresh_token });
+      // The holder renews, then lets go, after the first wait is over.
+      setTimeout(() => {
+        void writeCredentialsFile({ ...CREDENTIALS, refresh_token: 'refresh-two' }).then(() => setTimeout(() => void rm(lockPath()), 200));
+      }, 150);
+      await attempt;
+      expect(ran).toBe(true);
+
+      // With the file unchanged, there is no second chance.
+      await writeFile(lockPath(), '999');
+      await expect(withCredentialsLock(async () => undefined, { timeoutMs: 200, retakeMs: 2_000, refreshTokenSeen: 'refresh-two' })).rejects.toMatchObject({ code: 'SIGN_IN_RENEWAL_BUSY' });
+    });
+
+    it('runs no renewal when the lock cannot be created at all', async (context) => {
+      if (process.platform === 'win32' || (process.getuid?.() ?? 1) === 0) context.skip(); // needs a folder that cannot be written, which Windows and root do not have
+      await mkdir(join(home, '.stack'), { recursive: true });
+      const { chmod } = await import('node:fs/promises');
+      await chmod(join(home, '.stack'), 0o500);
+      try {
+        let ran = false;
+        await expect(withCredentialsLock(async () => { ran = true; })).rejects.toMatchObject({ code: 'SIGN_IN_LOCK_UNAVAILABLE' });
+        expect(ran).toBe(false);
+      } finally {
+        await chmod(join(home, '.stack'), 0o700);
+      }
     });
 
     it('runs one renewal after another, never two at once', async () => {

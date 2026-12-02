@@ -11,11 +11,11 @@ The specifications are licensed under the Apache License 2.0 (see [LICENSING.md]
 | Specification | Version | History |
 |---|---|---|
 | [STACK Passport](passport/SPEC.md) | 1.3.0 | [changelog](passport/CHANGELOG.md) |
-| [STACK Control Socket Protocol](control-socket/SPEC.md) | 1.2.0 | [changelog](control-socket/CHANGELOG.md) |
+| [STACK Control Socket Protocol](control-socket/SPEC.md) | 1.4.1 | [changelog](control-socket/CHANGELOG.md) |
 | [STACK Provider Interface](provider-interface/SPEC.md) | 1.0.0 | [changelog](provider-interface/CHANGELOG.md) |
 | [STACK Record Format](record/SPEC.md) | 2.0.0 | [changelog](record/CHANGELOG.md) |
-| [STACK MCP Tool Definitions](mcp-tools/SPEC.md) | 2.6.0 | [changelog](mcp-tools/CHANGELOG.md) |
-| [STACK Catalogue](catalogue/SPEC.md) | 1.4.0 | [changelog](catalogue/CHANGELOG.md) |
+| [STACK MCP Tool Definitions](mcp-tools/SPEC.md) | 3.2.0 | [changelog](mcp-tools/CHANGELOG.md) |
+| [STACK Catalogue](catalogue/SPEC.md) | 1.5.0 | [changelog](catalogue/CHANGELOG.md) |
 | [STACK Webhooks](webhooks/SPEC.md) | 2.0.0 | [changelog](webhooks/CHANGELOG.md) |
 | [STACK Authority Receiver Protocol](authority-receiver/SPEC.md) | 1.0.0 | [changelog](authority-receiver/CHANGELOG.md) |
 | [STACK Wallet Payment Relay](wallet-relay/SPEC.md) | 1.1.0 | [changelog](wallet-relay/CHANGELOG.md) |
@@ -34,6 +34,7 @@ The specifications are licensed under the Apache License 2.0 (see [LICENSING.md]
 | [STACK Agent Identity](agent-identity/SPEC.md) | 1.0.0 | [changelog](agent-identity/CHANGELOG.md) |
 | [STACK Security Monitoring Export](siem-export/SPEC.md) | 1.0.0 | [changelog](siem-export/CHANGELOG.md) |
 | [STACK Single Sign-on Profile](sso-login/SPEC.md) | 1.3.1 | [changelog](sso-login/CHANGELOG.md) |
+| [STACK Work Units](work-units/SPEC.md) | 1.0.0 | [changelog](work-units/CHANGELOG.md) |
 
 <!-- /spec:generated -->
 

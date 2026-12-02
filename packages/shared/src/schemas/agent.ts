@@ -162,7 +162,7 @@ export const RegisterAgentInput = z.object({
   twin_llm_model: TwinLlmModel.nullable().optional(),
   // 2026-05-25 — durable synthetic flag. Smoke tests + close-gate
   // verification scripts set this true at registration; events tied to
-  // synthetic agents are excluded from the daily digest, admin view, and
+  // synthetic agents are excluded from the admin view and the
   // operator-facing /v1/security-events list. Defaults to false at the DB.
   is_synthetic: z.boolean().optional(),
   // Test and benchmark traffic. Detection stays fully on and events stay visible, but warning-and-below events

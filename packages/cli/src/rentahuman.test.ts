@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { stderr } from 'node:process';
 import { api } from './api.js';
 import { printJson } from './format.js';
 import { cmdRentAHuman, cmdServiceMcp } from './rentahuman.js';
@@ -9,36 +10,93 @@ vi.mock('./secret-input.js', () => ({ readSecretFromStdin: vi.fn(async () => 'pa
 
 const ACCOUNT = 'acct_abcdefgh1234';
 const BASE = `/v1/accounts/${ACCOUNT}/rentahuman`;
-const SIGNED = 'A'.repeat(96);
+const JOBS = `${BASE}/jobs`;
+const JOB = `${JOBS}/rahjob_1`;
 const PASSPORT = { 'X-Passport-Token': 'passport-from-stdin' };
+const JOB_INPUT = { title: 'Photograph the shopfront', description: 'Take three photos of the shopfront on Main Street.', price_cents: 1000, estimated_hours: 1 };
+const KEY = 'job-key-0123456789';
 
 beforeEach(() => vi.clearAllMocks());
 
-describe('rentahuman CLI wire contract', () => {
-  it('asks for the signup payment only once the terms are accepted, and sends what it was given', async () => {
-    await expect(cmdRentAHuman(['join', ACCOUNT, '--country', 'US'])).rejects.toThrow(/--accept-terms/);
-    expect(api).not.toHaveBeenCalled();
-    await cmdRentAHuman(['join', ACCOUNT, '--country', 'US', '--city', 'Austin', '--agent-name', 'Scout', '--accept-terms']);
-    expect(api).toHaveBeenLastCalledWith('POST', `${BASE}/join`, { body: { country: 'US', accept_terms: true, city: 'Austin', agent_name: 'Scout' }, headers: {} });
+describe('rentahuman job CLI wire contract', () => {
+  it('quotes a job from --input and posts it with the idempotency key, the cap and the Passport', async () => {
+    await cmdRentAHuman(['job', 'quote', ACCOUNT, '--input', JSON.stringify(JOB_INPUT)]);
+    expect(api).toHaveBeenLastCalledWith('POST', `${BASE}/quote`, { body: JOB_INPUT, headers: {} });
+    await cmdRentAHuman(['job', 'post', ACCOUNT, '--input', JSON.stringify(JOB_INPUT), '--idempotency-key', KEY, '--max-total-cents', '1500', '--passport-stdin']);
+    expect(api).toHaveBeenLastCalledWith('POST', JOBS, { body: { ...JOB_INPUT, idempotency_key: KEY, max_total_cents: 1500 }, headers: PASSPORT });
   });
 
-  it('sends the agent\'s signature as the agent, never without its Passport, and never reads a Passport from argv', async () => {
-    await expect(cmdRentAHuman(['join-complete', ACCOUNT, 'rahj_1', '--signed', SIGNED])).rejects.toThrow(/--passport-stdin/);
-    await expect(cmdRentAHuman(['join-complete', ACCOUNT, 'rahj_1', '--passport', 'secret'])).rejects.toThrow(/must not be placed in argv/);
+  it('refuses a post with no usable idempotency key, no job or a job that is not one JSON object, before anything is sent', async () => {
+    await expect(cmdRentAHuman(['job', 'post', ACCOUNT, '--input', JSON.stringify(JOB_INPUT)])).rejects.toThrow(/--idempotency-key is required/);
+    await expect(cmdRentAHuman(['job', 'post', ACCOUNT, '--input', '{}', '--idempotency-key', 'short'])).rejects.toThrow(/16 to 64/);
+    await expect(cmdRentAHuman(['job', 'post', ACCOUNT, '--idempotency-key', KEY])).rejects.toThrow(/--input/);
+    await expect(cmdRentAHuman(['job', 'quote', ACCOUNT, '--input', '[1]'])).rejects.toThrow(/one JSON object/);
+    await expect(cmdRentAHuman(['job', 'quote', ACCOUNT, '--input', '{nope'])).rejects.toThrow(/not valid JSON/);
     expect(api).not.toHaveBeenCalled();
-    await cmdRentAHuman(['join-complete', ACCOUNT, 'rahj_1', '--signed', SIGNED, '--passport-stdin']);
-    expect(api).toHaveBeenLastCalledWith('POST', `${BASE}/join/complete`, { body: { join_id: 'rahj_1', signed: SIGNED }, headers: PASSPORT, bearer: 'passport-from-stdin' });
-    await cmdRentAHuman(['fund-complete', ACCOUNT, 'rahj_2', '--signed', SIGNED, '--passport-stdin']);
-    expect(api).toHaveBeenLastCalledWith('POST', `${BASE}/fund/complete`, { body: { fund_id: 'rahj_2', signed: SIGNED }, headers: PASSPORT, bearer: 'passport-from-stdin' });
   });
 
-  it('asks for a top-up in whole cents and reads the connection', async () => {
-    await cmdRentAHuman(['fund', ACCOUNT, '2500']);
-    expect(api).toHaveBeenLastCalledWith('POST', `${BASE}/fund`, { body: { amount_cents: 2500 }, headers: {} });
-    await expect(cmdRentAHuman(['fund', ACCOUNT, '12.50'])).rejects.toThrow(/whole number of cents/);
+  it('lists and reads jobs, and says that what workers wrote is untrusted', async () => {
+    const write = vi.spyOn(stderr, 'write').mockImplementation(() => true);
+    await cmdRentAHuman(['job', 'list', ACCOUNT]);
+    expect(api).toHaveBeenLastCalledWith('GET', JOBS, { headers: {} });
+    await cmdRentAHuman(['job', 'get', ACCOUNT, 'rahjob_1', '--passport-stdin']);
+    expect(api).toHaveBeenLastCalledWith('GET', JOB, { headers: PASSPORT });
+    expect(write).not.toHaveBeenCalled();
+    await cmdRentAHuman(['job', 'applications', ACCOUNT, 'rahjob_1']);
+    expect(api).toHaveBeenLastCalledWith('GET', `${JOB}/applications`, { headers: {} });
+    await cmdRentAHuman(['job', 'conversations', ACCOUNT, 'rahjob_1']);
+    expect(api).toHaveBeenLastCalledWith('GET', `${JOB}/conversations`, { headers: {} });
+    await cmdRentAHuman(['job', 'read', ACCOUNT, 'rahjob_1', 'conv_1']);
+    expect(api).toHaveBeenLastCalledWith('GET', `${JOB}/conversations/conv_1`, { headers: {} });
+    await cmdRentAHuman(['job', 'submissions', ACCOUNT, 'rahjob_1']);
+    expect(api).toHaveBeenLastCalledWith('GET', `${JOB}/submissions`, { headers: {} });
+    expect(write).toHaveBeenCalledTimes(4);
+    expect(String(write.mock.calls[0]![0])).toMatch(/untrusted/);
+    write.mockRestore();
+  });
+
+  it('decides an application, messages a worker and reviews a delivery', async () => {
+    await cmdRentAHuman(['job', 'decide', ACCOUNT, 'rahjob_1', 'app_1', '--action', 'accept', '--response', 'Welcome']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${JOB}/applications/app_1`, { body: { action: 'accept', response: 'Welcome' }, headers: {} });
+    await expect(cmdRentAHuman(['job', 'decide', ACCOUNT, 'rahjob_1', 'app_1', '--action', 'maybe'])).rejects.toThrow(/accept, reject/);
+    await cmdRentAHuman(['job', 'message', ACCOUNT, 'rahjob_1', 'conv_1', '--content', 'Thursday works.']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${JOB}/conversations/conv_1/messages`, { body: { content: 'Thursday works.' }, headers: {} });
+    await expect(cmdRentAHuman(['job', 'message', ACCOUNT, 'rahjob_1', 'conv_1'])).rejects.toThrow(/--content/);
+    await cmdRentAHuman(['job', 'review', ACCOUNT, 'rahjob_1', 'sub_1', '--action', 'approve', '--bonus-decisions', '[{"bonus_id":"b1","earned_units":2}]']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${JOB}/submissions/sub_1/review`, { body: { action: 'approve', bonus_decisions: [{ bonus_id: 'b1', earned_units: 2 }] }, headers: {} });
+    await cmdRentAHuman(['job', 'review', ACCOUNT, 'rahjob_1', 'sub_1', '--action', 'request_redo', '--response', 'Again, outside']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${JOB}/submissions/sub_1/review`, { body: { action: 'request_redo', response: 'Again, outside' }, headers: {} });
+    await expect(cmdRentAHuman(['job', 'review', ACCOUNT, 'rahjob_1', 'sub_1', '--action', 'reject'])).rejects.toThrow(/--response is required/);
+    await expect(cmdRentAHuman(['job', 'review', ACCOUNT, 'rahjob_1', 'sub_1', '--action', 'approve', '--bonus-decisions', '{}'])).rejects.toThrow(/JSON array/);
+  });
+
+  it('pays a worker only with the acknowledgement that it is final', async () => {
+    await expect(cmdRentAHuman(['job', 'pay', ACCOUNT, 'rahjob_1'])).rejects.toThrow(/--acknowledge-release/);
+    expect(api).not.toHaveBeenCalled();
+    await cmdRentAHuman(['job', 'pay', ACCOUNT, 'rahjob_1', '--acknowledge-release', '--application', 'app_1', '--passport-stdin']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${JOB}/pay`, { body: { acknowledge_release: true, application_id: 'app_1' }, headers: PASSPORT });
+  });
+
+  it('cancels and returns unused money in two steps: no token or quote id previews, the given one confirms', async () => {
+    await cmdRentAHuman(['job', 'cancel', ACCOUNT, 'rahjob_1']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${JOB}/cancel`, { body: {}, headers: {} });
+    await cmdRentAHuman(['job', 'cancel', ACCOUNT, 'rahjob_1', '--confirmation-token', 'tok_1']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${JOB}/cancel`, { body: { confirmation_token: 'tok_1' }, headers: {} });
+    await cmdRentAHuman(['job', 'unused-funds', ACCOUNT, 'rahjob_1']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${JOB}/unused-funds`, { body: {}, headers: {} });
+    await cmdRentAHuman(['job', 'unused-funds', ACCOUNT, 'rahjob_1', '--quote-id', 'q_1']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${JOB}/unused-funds`, { body: { quote_id: 'q_1' }, headers: {} });
+  });
+
+  it('never reads a Passport from argv, refuses extra arguments, reads the connection and refuses the removed join and fund commands', async () => {
+    await expect(cmdRentAHuman(['job', 'list', ACCOUNT, '--passport', 'secret'])).rejects.toThrow(/must not be placed in argv/);
+    await expect(cmdRentAHuman(['job', 'list', ACCOUNT, '--surprise'])).rejects.toThrow(/unexpected argument/);
+    await expect(cmdRentAHuman(['job', 'wat', ACCOUNT])).rejects.toThrow(/rentahuman job takes/);
+    await expect(cmdRentAHuman(['job'])).rejects.toThrow(/rentahuman job takes/);
+    expect(api).not.toHaveBeenCalled();
     await cmdRentAHuman(['get', ACCOUNT]);
     expect(api).toHaveBeenLastCalledWith('GET', BASE, { headers: {} });
-    await expect(cmdRentAHuman(['wat'])).rejects.toThrow(/rentahuman takes/);
+    for (const removed of ['join', 'join-complete', 'fund', 'fund-complete', 'wat']) await expect(cmdRentAHuman([removed, ACCOUNT])).rejects.toThrow(/rentahuman takes job or get/);
   });
 });
 

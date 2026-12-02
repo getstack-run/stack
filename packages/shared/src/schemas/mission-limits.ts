@@ -45,7 +45,7 @@ export function isIanaTimeZone(zone: string): boolean {
   }
 }
 
-export const MissionCapBehaviorMap = z.record(z.enum(MISSION_CAP_NAMES), z.enum(MISSION_CAP_BEHAVIORS));
+export const MissionCapBehaviorMap = z.partialRecord(z.enum(MISSION_CAP_NAMES), z.enum(MISSION_CAP_BEHAVIORS));
 
 /** The fields of a Mission's open that say how its caps behave. */
 export const MissionLimitBehaviorInput = {

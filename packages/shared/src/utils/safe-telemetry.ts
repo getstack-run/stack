@@ -1,3 +1,6 @@
+import { StackError } from '../errors/base.js';
+
+const STACK_ERROR_CODE = /^[A-Z][A-Z0-9_]{2,63}$/u;
 const SAFE_ERROR_NAMES = new Set([
   'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError',
   'URIError', 'AggregateError', 'AbortError', 'TimeoutError', 'ZodError',
@@ -78,6 +81,14 @@ function safeCode(value: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * The code of an error STACK itself throws (`StackError`): a constant written in the source, never text from a request,
+ * so it is safe to log and says which refusal it was. Any other object's `code` is still read only by `safeCode`.
+ */
+function stackErrorCode(record: unknown): string | undefined {
+  return record instanceof StackError ? matching(STACK_ERROR_CODE, record.code) : undefined;
+}
+
 function matching(pattern: RegExp, value: unknown): string | undefined {
   return typeof value === 'string' && pattern.test(value) ? value : undefined;
 }
@@ -150,7 +161,7 @@ export function safeErrorSummary(error: unknown): SafeErrorSummary {
       try {
         const record = current as Record<string, unknown>;
         const code = record['code'];
-        summary.code ??= safeCode(code);
+        summary.code ??= safeCode(code) ?? stackErrorCode(record);
         // A bare 5-character code could be EPIPE; only a Postgres-shaped
         // error (postgres.js PostgresError, or any error with a severity)
         // contributes its code as a SQLSTATE. A `pg_code` key is an earlier

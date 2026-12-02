@@ -471,3 +471,4 @@ export * from './validation-words.js';
 export * from './agent-list-view.js';
 export * from './list-page.js';
 export * from './lean-list-views.js';
+export * from './zod-json-schema.js';

@@ -105,7 +105,7 @@ export function agentWeakenings(current: AgentAuthorityState, patch: AgentPatch)
     found.push('PII redaction is switched off, so user text reaches the model provider unredacted');
   }
   if (patch.is_synthetic === true && current['is_synthetic'] !== true) {
-    found.push('the agent is marked synthetic, which hides its security events, criticals included, from the list and the daily digest');
+    found.push('the agent is marked synthetic, which hides its security events, criticals included, from the list');
   }
   if (patch.eval_traffic === true && current['eval_traffic'] !== true) {
     found.push('the agent is marked as test traffic, which mutes the alerts of the owner for it (criticals stay live)');

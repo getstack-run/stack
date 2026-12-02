@@ -1,7 +1,7 @@
 # STACK Catalogue
 
 **Specification:** STACK Catalogue
-**Version:** 1.4.0
+**Version:** 1.5.0
 **Status:** Stable
 **Licence:** Apache-2.0
 
@@ -49,7 +49,7 @@ Searching and inspecting the catalogue is free and never counted as an action. O
 
 | Constant | Value |
 |---|---|
-| Kinds | `model`, `tool`, `service`, `skill`, `account`, `mcp_tool` |
+| Kinds | `model`, `tool`, `service`, `skill`, `account`, `mcp_tool`, `software` |
 | Sections (`source`) | `stack`, `models`, `tools`, `services`, `skills` |
 | Section statuses | `ok`, `not_configured`, `unavailable`, `stale` |
 | Price units | `token`, `call`, `result`, `image`, `lines`, `free`, `varies` |
@@ -88,6 +88,7 @@ An entry is one thing an agent can use. Its `id` is the kind, a colon, and a nam
 | `skill` | `skill:<skill id>` | `skills` | published skills |
 | `account` | `account:<piece>` | `stack` | the pieces of the account itself |
 | `mcp_tool` | `mcp_tool:<tool name>` | `stack` | the tools of STACK's own MCP server |
+| `software` | `software:<program>` | `stack` | the open-source programs every agent workspace has installed |
 
 <!-- /spec:generated -->
 
@@ -126,6 +127,8 @@ The `tool` object has four fields, all required:
 | `both` | Either. |
 
 An `mcp_tool` entry's `name` is the tool's title and its `description` is the first sentences of the tool's description that fit the length in the constants table; the whole description is in the tool definition. Its price is the price of the route the tool calls: `stack_actions` is `1` when the tool is one action on the account's meter and `0` for a read or a setting, and a tool that spends credit past the action says what (`lines`, with the same lines and free amounts as the `account` entry of its piece, or `varies` when the cost depends on the request, a supplier or a provider). It has no `run` descriptor and `result_trust` is `standard`.
+
+A **software** entry is one of the open-source programs that every agent workspace of the publisher has installed. Its `name` is the program's name, and its `description` says what the program makes, the version and licence installed, the command to run, who makes the result, and the words it is also found as, so a search for what an agent wants to make finds the program. It has no `input_schema` and no `tool` object. Its price is `free` with `stack_actions` `1`: the program costs nothing, running a command is one action, and the workspace's running time is charged as for any command. Its `run` is a command in the workspace, carried in `body.command`, and `result_trust` is `standard`. Its `origin` is `stack`, and it is in the `stack` section with the `account` and `mcp_tool` entries.
 
 ## 5. Prices
 
@@ -235,7 +238,7 @@ The catalogue does not run anything; it says where. An entry that can be run has
 |---|---|
 | `method` | `GET`, `POST` or `PUT`. |
 | `path` | A path starting with `/v1/`, with `{account_id}` standing for the account's id (and `{session_id}` for a browser session). |
-| `body` | Fields the request carries exactly as written (the model, the provider and endpoint of a tool, the service of a connect link). |
+| `body` | Fields the request carries exactly as written (the model, the provider and endpoint of a tool, the service of a connect link, the command of a program). |
 | `mcp_tool` | Optional. The MCP tool that calls the route. |
 | `cost_cap` | Optional. Where the run takes `max_cost_cents`: `{ "in": "body" | "header", "name": "..." }`. |
 

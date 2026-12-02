@@ -74,6 +74,13 @@ declare module 'fastify' {
     isPartner: boolean;
     stripeCustomerId?: string;
     memberId?: string;
+    /**
+     * True when a person signed in on this request: an OAuth access token (a client the person connected) or a dashboard
+     * session. The person is `memberId`, or the account owner when there is none. An operator API key is not a sign-in, so an
+     * agent that an API key adopts a Passport for (`adoptPassportAgent`) carries no person: what is private to a person is
+     * never shown to it.
+     */
+    memberSignIn?: boolean;
     memberRole?: string;
     allowedConnections?: string[];
     /**
@@ -477,6 +484,7 @@ function createCallerAuthentication(services: Services) {
         }
         // OAuth path: carry scope + client_id through to handlers. Per-route
         // scope gating lands; just records.
+        request.memberSignIn = true;
         request.oauthScope = (verified.payload['scope'] as string | undefined) ?? '';
         request.oauthClientId = verified.payload['client_id'] as string | undefined;
         const resourceClaim = verified.payload['resource'];
@@ -503,6 +511,7 @@ function createCallerAuthentication(services: Services) {
         // The stamp describes the CHANNEL (a human at a browser), not
         // privilege. Privilege comes from the member context below.
         request.isDashboardSession = true;
+        request.memberSignIn = true;
 
         // A member signing in at the dashboard gets a session JWT
         // carrying `member_id` (signMemberSessionToken). Until this

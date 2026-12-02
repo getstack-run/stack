@@ -81,7 +81,7 @@ export interface WorkerCore {
   securityEvent: SecurityEventService;
   missionService: MissionService;
   signerForOperator: Awaited<ReturnType<typeof buildClaimSigning>>['signerForOperator'];
-  /** The email sender of the digest and the notices the worker sends, when one is configured. */
+  /** The email sender of the notices the worker sends, when one is configured. */
   email: ResendEmailService | null;
 }
 

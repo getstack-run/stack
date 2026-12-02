@@ -26,15 +26,8 @@
     "audience": {
       "anyOf": [
         {
-          "anyOf": [
-            {
-              "not": {}
-            },
-            {
-              "type": "string",
-              "maxLength": 512
-            }
-          ]
+          "type": "string",
+          "maxLength": 512
         },
         {
           "type": "null"
@@ -57,15 +50,8 @@
     "claim_mapping_policy": {
       "anyOf": [
         {
-          "anyOf": [
-            {
-              "not": {}
-            },
-            {
-              "type": "object",
-              "additionalProperties": {}
-            }
-          ]
+          "type": "object",
+          "additionalProperties": {}
         },
         {
           "type": "null"
@@ -80,20 +66,13 @@
     "allowed_return_origins": {
       "anyOf": [
         {
-          "anyOf": [
-            {
-              "not": {}
-            },
-            {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "format": "uri",
-                "pattern": "^https:\\/\\/"
-              },
-              "maxItems": 10
-            }
-          ]
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https:\\/\\/"
+          },
+          "maxItems": 10
         },
         {
           "type": "null"
@@ -103,17 +82,10 @@
     "sso_slug": {
       "anyOf": [
         {
-          "anyOf": [
-            {
-              "not": {}
-            },
-            {
-              "type": "string",
-              "minLength": 3,
-              "maxLength": 63,
-              "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
-            }
-          ]
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 63,
+          "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
         },
         {
           "type": "null"

@@ -1,12 +1,16 @@
 {
   "name": "@getstackrun/sdk",
-  "version": "4.6.0",
+  "version": "6.2.0",
   "description": "Official JavaScript/TypeScript SDK for STACK - the runtime control plane for AI agents",
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./credentials-file": {
+      "types": "./dist/credentials-file.d.ts",
+      "default": "./dist/credentials-file.js"
     }
   },
   "main": "./dist/index.js",
