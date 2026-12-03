@@ -1,4 +1,13 @@
+import { randomBytes as cacheRandomBytes } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  DECRYPT_KEY_MAX_AGE_MS,
+  ENCRYPT_KEY_MAX_AGE_MS,
+  ENCRYPT_KEY_MAX_USES,
+  KEY_CACHE_MAX_ENTRIES,
+  formatKeyServiceLine,
+} from './kms.js';
+import type { EncryptionContext as CacheContext, KeyProvider } from './key-provider.js';
 
 // Mock the AWS KMS SDK at module level. We track every call against a shared
 // in-memory store keyed by the data-key plaintext, so an envelope encrypted
@@ -282,6 +291,7 @@ describe('KmsService — per-operator CMEK routing', () => {
       }
       throw new Error('unexpected command');
     });
+    kms.clearKeyCache(); // this process just wrote the envelope; force the read to reach the provider
     await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send = sendSpy;
 
@@ -391,6 +401,7 @@ describe('KmsService — setOperatorKeyHandlers (cache eviction + telemetry)', (
       }
       throw new Error('unexpected command');
     });
+    kms.clearKeyCache(); // this process just wrote the envelope; force the read to reach the provider
     await (kms as unknown as { provider: { ready(): Promise<void> } }).provider.ready();
     (kms as unknown as { provider: { clients: Map<string, { send: unknown }> } }).provider.clients.get('eu-north-1')!.send = sendSpy;
 
@@ -626,6 +637,7 @@ describe('KmsService — per-region client routing (Path B / chunk 8)', () => {
     });
     // Encrypt with no resolver + bare-UUID key → no keyRef in envelope.
     const { ciphertext } = await kms.encrypt('secret');
+    kms.clearKeyCache(); // this process just wrote the envelope; force the read to reach the provider
     fakeCalls.length = 0;
     await kms.decrypt(ciphertext);
 
@@ -748,5 +760,255 @@ describe('KmsService — direct-encrypt wrapper (Path B / chunk 8)', () => {
 
     const decryptCall = fakeCalls.find((c) => c.command === 'Decrypt');
     expect(decryptCall?.region).toBe('eu-north-1');
+  });
+});
+
+// -- Data-key cache ---------------------------------------------------------
+
+/** A provider that counts every call and wraps with a random handle. */
+class CountingProvider implements KeyProvider {
+  readonly kind = 'local' as const;
+  readonly supportsCustomerKeys = true;
+  generated = 0;
+  unwrapped = 0;
+  keyRefs: Array<string | undefined> = [];
+  private readonly store = new Map<string, Buffer>();
+
+  async generateDataKey(): Promise<{ plaintext: Buffer; wrapped: Buffer }> {
+    this.generated += 1;
+    const plaintext = cacheRandomBytes(32);
+    const wrapped = cacheRandomBytes(48);
+    this.store.set(wrapped.toString('base64'), plaintext);
+    return { plaintext: Buffer.from(plaintext), wrapped };
+  }
+  async unwrapDataKey(input: { wrapped: Buffer; keyRef?: string }): Promise<Buffer> {
+    this.unwrapped += 1;
+    this.keyRefs.push(input.keyRef);
+    const key = this.store.get(input.wrapped.toString('base64'));
+    if (!key) throw new Error('unknown wrapped key');
+    return Buffer.from(key);
+  }
+  async wrap(input: { plaintext: Buffer }): Promise<Buffer> {
+    return input.plaintext;
+  }
+  async unwrap(input: { blob: Buffer }): Promise<Buffer> {
+    return input.blob;
+  }
+  routableKeyRef(keyId: string): string | null {
+    return keyId.startsWith('arn:') ? keyId : null;
+  }
+  classify(): 'other' {
+    return 'other';
+  }
+  async smokeTestCustomerKey(): Promise<void> {}
+}
+
+function envelopeOf(ciphertext: string): { encryptedDataKey: string; keyRef?: string; ctx?: CacheContext } {
+  return JSON.parse(Buffer.from(ciphertext, 'base64').toString('utf8'));
+}
+
+function reencode(env: object): string {
+  return Buffer.from(JSON.stringify(env)).toString('base64');
+}
+
+type CacheView = { size: number; entries(): IterableIterator<[string, { buffer: Buffer }]> };
+
+describe('KmsService data-key cache', () => {
+  let clock = 1_000_000;
+  let provider: CountingProvider;
+  const ctxA: CacheContext = { operator_id: 'op_a', connection_id: 'c1', purpose: 'work_state' };
+  const ctxB: CacheContext = { operator_id: 'op_a', connection_id: 'c2', purpose: 'work_state' };
+
+  function build(extra: Partial<ConstructorParameters<typeof KmsService>[0]> = {}) {
+    return new KmsService({ provider, defaultKeyId: 'PLATFORM', now: () => clock, ...extra });
+  }
+
+  beforeEach(() => {
+    clock = 1_000_000;
+    provider = new CountingProvider();
+  });
+
+  it('answers 1,000 decrypts of one envelope with one unwrap', async () => {
+    const { ciphertext } = await build().encrypt('secret', ctxA);
+    const reader = build();
+    for (let i = 0; i < 1000; i++) {
+      expect(await reader.decrypt(ciphertext, ctxA)).toBe('secret');
+    }
+    expect(provider.unwrapped).toBe(1);
+  });
+
+  it('makes one key for 1,000 encrypts of one context and reads them all back with no unwrap', async () => {
+    const kms = build();
+    const sealed: string[] = [];
+    for (let i = 0; i < 1000; i++) sealed.push((await kms.encrypt(`v${i}`, ctxA)).ciphertext);
+    expect(provider.generated).toBe(1);
+    for (let i = 0; i < 1000; i++) expect(await kms.decrypt(sealed[i]!, ctxA)).toBe(`v${i}`);
+    expect(provider.unwrapped).toBe(0);
+    const ivs = new Set(sealed.map((c) => (JSON.parse(Buffer.from(c, 'base64').toString()) as { iv: string }).iv));
+    expect(ivs.size).toBe(1000);
+  });
+
+  it('makes a new key after 10 minutes', async () => {
+    const kms = build();
+    await kms.encrypt('a', ctxA);
+    clock += ENCRYPT_KEY_MAX_AGE_MS - 1;
+    await kms.encrypt('b', ctxA);
+    expect(provider.generated).toBe(1);
+    clock += 1;
+    await kms.encrypt('c', ctxA);
+    expect(provider.generated).toBe(2);
+  });
+
+  it('makes a new key after 10,000 uses', async () => {
+    const kms = build();
+    for (let i = 0; i < ENCRYPT_KEY_MAX_USES; i++) await kms.encrypt('x', ctxA);
+    expect(provider.generated).toBe(1);
+    await kms.encrypt('x', ctxA);
+    expect(provider.generated).toBe(2);
+  });
+
+  it('unwraps again 24 hours after the unwrap, however often it was read in between', async () => {
+    const { ciphertext } = await build().encrypt('secret', ctxA);
+    const reader = build();
+    await reader.decrypt(ciphertext, ctxA);
+    clock += DECRYPT_KEY_MAX_AGE_MS - 1000;
+    await reader.decrypt(ciphertext, ctxA);
+    expect(provider.unwrapped).toBe(1);
+    clock += 1000;
+    await reader.decrypt(ciphertext, ctxA);
+    expect(provider.unwrapped).toBe(2);
+  });
+
+  it('never shares a key between contexts, and still refuses another row context', async () => {
+    const kms = build();
+    const a = await kms.encrypt('one', ctxA);
+    const b = await kms.encrypt('two', ctxB);
+    expect(provider.generated).toBe(2);
+    expect(envelopeOf(a.ciphertext).encryptedDataKey).not.toBe(envelopeOf(b.ciphertext).encryptedDataKey);
+    await expect(kms.decrypt(a.ciphertext, ctxB)).rejects.toThrow(/does not match/);
+    const forged = reencode({ ...envelopeOf(a.ciphertext), ctx: ctxB });
+    await expect(kms.decrypt(forged, ctxA)).rejects.toThrow();
+    await expect(kms.decrypt(forged, ctxB)).rejects.toThrow();
+    await expect(kms.decrypt(a.ciphertext)).rejects.toThrow(/no expected context/);
+  });
+
+  describe('customer-managed keys', () => {
+    for (const status of ['active', 'migrating', 'revoking'] as const) {
+      it(`never remembers a key while the operator is ${status}`, async () => {
+        const keyArn = status === 'revoking' ? null : 'arn:aws:kms:eu-north-1:1:key/CMK';
+        const kms = build({ resolveOperatorKey: async () => ({ status, keyArn }) });
+        const sealed: string[] = [];
+        for (let i = 0; i < 5; i++) sealed.push((await kms.encrypt('s', ctxA)).ciphertext);
+        expect(provider.generated).toBe(5);
+        for (const c of sealed) await kms.decrypt(c, ctxA);
+        for (const c of sealed) await kms.decrypt(c, ctxA);
+        expect(provider.unwrapped).toBe(10);
+      });
+    }
+
+    it('does not remember when the resolver fails', async () => {
+      const { ciphertext } = await build().encrypt('s', ctxA);
+      const kms = build({
+        resolveOperatorKey: async () => {
+          throw new Error('db down');
+        },
+      });
+      await kms.decrypt(ciphertext, ctxA);
+      await kms.decrypt(ciphertext, ctxA);
+      expect(provider.unwrapped).toBe(2);
+    });
+
+    it('remembers for an operator with no customer key and for the stack system operator', async () => {
+      const kms = build({
+        stackSystemOperatorId: 'op_stack',
+        resolveOperatorKey: async (id) => {
+          if (id === 'op_stack') throw new Error('never asked');
+          return { status: 'none', keyArn: null };
+        },
+      });
+      await kms.encrypt('s', ctxA);
+      await kms.encrypt('s', ctxA);
+      await kms.encrypt('s', { operator_id: 'op_stack', purpose: 'x' });
+      await kms.encrypt('s', { operator_id: 'op_stack', purpose: 'x' });
+      expect(provider.generated).toBe(2);
+    });
+
+    it('forgetOperator drops that operator keys and no one else', async () => {
+      const kms = build();
+      const other: CacheContext = { operator_id: 'op_other', purpose: 'work_state' };
+      const mine = await kms.encrypt('s', ctxA);
+      const theirs = await kms.encrypt('s', other);
+      kms.forgetOperator('op_a');
+      await kms.decrypt(mine.ciphertext, ctxA);
+      expect(provider.unwrapped).toBe(1);
+      await kms.decrypt(theirs.ciphertext, other);
+      expect(provider.unwrapped).toBe(1);
+      await kms.encrypt('s', ctxA);
+      expect(provider.generated).toBe(3);
+    });
+
+    it('never remembers an envelope under a non-default key ref', async () => {
+      const { ciphertext } = await build().encrypt('s', ctxA);
+      const foreign = reencode({ ...envelopeOf(ciphertext), keyRef: 'arn:aws:kms:eu-north-1:2:key/OTHER' });
+      const kms = build();
+      await kms.decrypt(foreign, ctxA);
+      await kms.decrypt(foreign, ctxA);
+      expect(provider.unwrapped).toBe(2);
+      expect(provider.keyRefs).toEqual(['arn:aws:kms:eu-north-1:2:key/OTHER', 'arn:aws:kms:eu-north-1:2:key/OTHER']);
+    });
+  });
+
+  it('evicts the least recently used entry at the cap and zeroes its buffer', async () => {
+    const kms = build();
+    const firstCtx = { operator_id: 'op_a', n: '0' };
+    const first = await kms.encrypt('s', firstCtx);
+    const cache = (kms as unknown as { decryptCache: CacheView }).decryptCache;
+    const oldest = cache.entries().next().value![1].buffer;
+    expect(oldest.some((b: number) => b !== 0)).toBe(true);
+    for (let i = 1; i < KEY_CACHE_MAX_ENTRIES; i++) await kms.encrypt('s', { operator_id: 'op_a', n: String(i) });
+    expect(cache.size).toBe(KEY_CACHE_MAX_ENTRIES);
+    expect(oldest.some((b: number) => b !== 0)).toBe(true);
+    await kms.encrypt('s', { operator_id: 'op_a', n: 'overflow' });
+    expect(cache.size).toBe(KEY_CACHE_MAX_ENTRIES);
+    expect(oldest.every((b: number) => b === 0)).toBe(true);
+    expect(await kms.decrypt(first.ciphertext, firstCtx)).toBe('s');
+    expect(provider.unwrapped).toBe(1);
+  }, 30_000);
+
+  it('logs one line with purposes and counts and nothing else', async () => {
+    const kms = build();
+    const ctx: CacheContext = { operator_id: 'op_SECRET_OPERATOR', row_id: 'row_SECRET_ROW', purpose: 'work_state' };
+    const sealed = (await kms.encrypt('s', ctx)).ciphertext;
+    for (let i = 0; i < 5; i++) await kms.decrypt(sealed, ctx);
+    await kms.encrypt('s', { operator_id: 'op_SECRET_OPERATOR', purpose: 'row_SECRET_ROW with spaces' });
+    const stats = kms.keyServiceStats();
+    expect(stats.totalCalls).toBe(2);
+    expect(stats.totalHits).toBe(5);
+    const line = formatKeyServiceLine(stats);
+    expect(line).toBe('[kms] last hour: 2 key-service calls (other 1, work_state 1), 5 answered from memory');
+    expect(line).not.toContain('SECRET');
+    const view = (kms as unknown as { decryptCache: CacheView }).decryptCache;
+    for (const [, e] of view.entries()) {
+      expect(line).not.toContain(e.buffer.toString('base64'));
+      expect(line).not.toContain(e.buffer.toString('hex'));
+    }
+  });
+
+  it('reports every interval through an unref timer and starts the count again', async () => {
+    vi.useFakeTimers();
+    try {
+      const kms = build();
+      const lines: string[] = [];
+      const stop = kms.startKeyServiceReport((l) => lines.push(l), 1000);
+      await kms.encrypt('s', ctxA);
+      vi.advanceTimersByTime(1000);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/1 key-service calls \(work_state 1\), 0 answered from memory/);
+      vi.advanceTimersByTime(1000);
+      expect(lines[1]).toMatch(/0 key-service calls, 0 answered/);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

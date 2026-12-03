@@ -376,17 +376,22 @@ export async function cmdLogout(): Promise<void> {
  * ~/.stack/credentials.lock (the SDK's `withCredentialsLock`); see the note above for the
  * race this prevents.
  */
-export async function getAccessToken(): Promise<string | null> {
+export interface AccessTokenOptions {
+  /** How long to wait for the credentials lock (default 5 s). A caller with a local copy to fall back on waits less. */
+  lockTimeoutMs?: number;
+}
+
+export async function getAccessToken(options: AccessTokenOptions = {}): Promise<string | null> {
   const agentId = env['STACK_AGENT_ID'];
   if (agentId) {
     const { createAgentTokenProvider } = await import('@getstackrun/sdk');
     return createAgentTokenProvider({ agentId, baseUrl: API_URL,
-      bearerProvider: async () => (await getOperatorAccessToken()) ?? '' })();
+      bearerProvider: async () => (await getOperatorAccessToken(options)) ?? '' })();
   }
-  return getOperatorAccessToken();
+  return getOperatorAccessToken(options);
 }
 
-async function getOperatorAccessToken(): Promise<string | null> {
+async function getOperatorAccessToken(options: AccessTokenOptions = {}): Promise<string | null> {
   const apiKey = env['STACK_API_KEY'];
   if (apiKey) return apiKey; // legacy path — no rotation, no lock needed
 
@@ -441,7 +446,7 @@ async function getOperatorAccessToken(): Promise<string | null> {
       refresh_expires_at: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
     });
     return data.access_token;
-  }, { dir: CREDS_DIR, refreshTokenSeen: probe.refresh_token });
+  }, { dir: CREDS_DIR, refreshTokenSeen: probe.refresh_token, ...(options.lockTimeoutMs !== undefined ? { timeoutMs: options.lockTimeoutMs } : {}) });
 }
 
 // Suppress unused-import warnings for crypto helpers we may need in

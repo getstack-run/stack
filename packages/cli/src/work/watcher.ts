@@ -20,7 +20,9 @@ import {
 import { ClaudeCodeReader } from './records/claude-code.js';
 import { CodexReader, readCodexRollout } from './records/codex.js';
 import { pushBytes } from './records/shared.js';
-import { writePickup } from './pickup.js';
+import { clearPickup, entryFor, freshPickupFor, noteEmptyNewerWork, writePickup } from './pickup.js';
+import { PICKUP_JOIN_WINDOW_MS, joinedWorkId, pickedUpField, pickedUpNote } from './pickup-wire.js';
+import type { PutWorkSessionStateResult } from '@getstackrun/sdk';
 import { redact } from './redact.js';
 import { formatResume, type ResumeResult } from './resume.js';
 import { buildState, type WorkState } from './state.js';
@@ -50,6 +52,8 @@ export const BACKLOG_PER_PASS = 5;
 /** Transcript files sent in any 60 seconds, so a first run cannot spend hundreds of metered actions in a minute. */
 export const UPLOADS_PER_MINUTE = 30;
 const SAVE_EVERY_MS = 5_000;
+/** A folder's local copy of the pick-up is read again at most this often: it is a fallback for clients with no network, and each read costs the server. */
+export const PICKUP_REFRESH_MS = 60_000;
 const WINDOW_BYTES = 64 * 1024 * 1024;
 const UPLOAD_RETRY_MS = 10 * 60_000;
 const BACKOFF_MS = 60_000;
@@ -269,8 +273,10 @@ export class Watcher {
   private lastSaveAt = Number.NEGATIVE_INFINITY;
   private readonly uploadTimes: number[] = [];
   /** Folders whose state was written and whose local copy of the pick-up is to be refreshed. */
-  private readonly pickupDue = new Map<string, { repositoryKey: string; branch: string | null }>();
+  private readonly pickupDue = new Map<string, { repositoryKey: string; branch: string | null; force: boolean }>();
   private readonly pickupAt = new Map<string, number>();
+  /** The last note the server gave, for each folder, for a `picked_up` it did not use. */
+  private readonly pickupNotes = new Map<string, { note: string; at: string }>();
   private backlogTotal = 0;
   private backlogDone = 0;
   private writesTotal = 0;
@@ -282,7 +288,9 @@ export class Watcher {
   constructor(private readonly deps: WatcherDeps) {
     this.now = deps.now ?? Date.now;
     this.startedAt = new Date(this.now()).toISOString();
-    this.writesTotal = readWatcherStatus(deps.paths)?.writes_total ?? 0;
+    const earlier = readWatcherStatus(deps.paths);
+    this.writesTotal = earlier?.writes_total ?? 0;
+    for (const note of earlier?.pickup_notes ?? []) this.pickupNotes.set(note.folder, { note: note.note, at: note.at });
   }
 
   private get platform(): NodeJS.Platform {
@@ -441,6 +449,7 @@ export class Watcher {
       writes_total: this.writesTotal,
       catching_up: this.backlogDone < this.backlogTotal ? { done: this.backlogDone, total: this.backlogTotal } : null,
       last_error: state.last_error,
+      pickup_notes: [...this.pickupNotes].map(([folder, { note, at }]) => ({ folder, note, at })),
       sessions: Object.values(state.sessions).map((memory) => ({
         session: `${memory.client}:${memory.client_session_id.slice(0, 8)}`,
         state_writes: memory.state_writes,
@@ -556,19 +565,48 @@ export class Watcher {
   }
 
   /**
+   * Writes the copy of a folder, except when that would put a work with nothing in it in the place of an open work that has something:
+   * a session that just started here has a work of its own that is empty, and the copy must keep showing what the person left.
+   */
+  private keepPickup(folder: string, due: { repositoryKey: string; branch: string | null }, result: ResumeResult, now: number): void {
+    const empty = isEmptyWork(result);
+    const earlier = entryFor(this.deps.paths, folder)?.entry;
+    if (earlier && result.work && empty && earlier.work_id && earlier.work_id !== result.work.id && earlier.work_open === true && earlier.empty === false) {
+      noteEmptyNewerWork(this.deps.paths, folder, result.work.id, new Date(now));
+      return;
+    }
+    writePickup(this.deps.paths, folder, formatResume(result, null), { repository_key: due.repositoryKey, branch: due.branch, work_id: result.work?.id ?? null, work_open: result.work?.status === 'open', empty }, new Date(now));
+  }
+
+  /**
+   * The pick-up this session made, from a `resume` that ran off the local copy: the first session to start in the folder within the window
+   * of it, one that resumed none of its own and is not in a linked worktree. Records older than the window are dropped.
+   */
+  private pickedUpFor(folder: string, startedAt: string | null, resumedFrom: string | null, linkedWorktree: boolean, now: number): { work_id: string; at: string } | null {
+    if (resumedFrom || linkedWorktree || !startedAt) return null;
+    const record = freshPickupFor(this.deps.paths, folder, now);
+    if (!record) return null;
+    const started = Date.parse(startedAt);
+    if (Number.isNaN(started) || Math.abs(started - Date.parse(record.at)) > PICKUP_JOIN_WINDOW_MS) return null;
+    return { work_id: record.work_id, at: record.at };
+  }
+
+  /**
    * The local copy of the pick-up of each folder whose state was just written: what `resume` prints, from a free read of the same
-   * route, kept on disk so a client with no network still finds it. At most once in the write gap for a folder; no model, not metered.
+   * route, kept on disk so a client with no network still finds it. At most once a minute for a folder, and only after a write that changed
+   * something; no model, not metered.
    */
   private async refreshPickups(): Promise<void> {
     for (const [folder, due] of [...this.pickupDue]) {
       if (this.fatal) return;
       const now = this.now();
-      if (now - (this.pickupAt.get(folder) ?? Number.NEGATIVE_INFINITY) < MIN_WRITE_GAP_MS) continue;
+      // A session just joined to the work a pick-up showed, or one that has ended, refreshes the copy at once; any other change waits for the minute.
+      if (!due.force && now - (this.pickupAt.get(folder) ?? Number.NEGATIVE_INFINITY) < PICKUP_REFRESH_MS) continue;
       this.pickupDue.delete(folder);
       this.pickupAt.set(folder, now);
       try {
         const result = await this.deps.api.call<ResumeResult>('GET', '/v1/work/resume', { query: { repository_key: due.repositoryKey, branch: due.branch ?? undefined } });
-        if (result && (Array.isArray(result.todos) || Array.isArray(result.owed))) writePickup(this.deps.paths, folder, formatResume(result, null), { repository_key: due.repositoryKey, branch: due.branch }, new Date(now));
+        if (result && (Array.isArray(result.todos) || Array.isArray(result.owed))) this.keepPickup(folder, due, result, now);
       } catch (error) {
         this.fail(error);
       }
@@ -624,6 +662,8 @@ export class Watcher {
     const endedWrite = quiet && !t.endedDone;
 
     if (t.dirty || endedWrite) {
+      const folder = ctx.topLevel ?? facts.cwd;
+      const pickedUp = this.pickedUpFor(folder, t.startedAt ?? memory.started_at ?? null, t.resumedFrom, ctx.linkedWorktree, now);
       const label = t.client === 'codex' ? 'Codex' : 'Claude Code';
       // `at` is when the session last changed: the time of its last line, else the record's own time; never the time of this pass.
       const state = buildState(facts, ctx.summary, { now: isoOf(facts.lastAt, t.mtime) });
@@ -640,10 +680,11 @@ export class Watcher {
         machine_label: config.machine_label,
         observed_paths: ctx.summary.changed.slice(0, 200),
         ended: endedWrite,
+        ...pickedUpField(pickedUp),
         ...(SEND_SESSION_START && memory.started_at ? { started_at: isoOf(memory.started_at, t.mtime) } : {}),
       });
       t.lastWriteAt = now;
-      const result = await this.deps.api.call<{ work_id: string; session_id: string }>('PUT', `/v1/work/sessions/${t.client}/${encodeURIComponent(sessionId)}/state`, { body });
+      const result = await this.deps.api.call<Pick<PutWorkSessionStateResult, 'work_id' | 'session_id'> & Partial<Pick<PutWorkSessionStateResult, 'joined_work_id' | 'picked_up_note'>>>('PUT', `/v1/work/sessions/${t.client}/${encodeURIComponent(sessionId)}/state`, { body });
       memory.record_seen = { size: t.size, mtime: t.mtime };
       if (endedWrite) {
         t.endedDone = true;
@@ -660,6 +701,7 @@ export class Watcher {
         memory.ended_record = null;
       }
       wrote = true;
+      const earlierSent = memory.last_sent;
       memory.state_writes += 1;
       memory.last_state_at = new Date(now).toISOString();
       memory.last_sent = {
@@ -672,7 +714,16 @@ export class Watcher {
         tail: (body as { tail?: string }).tail ?? null,
       };
       rememberSessionId(this.deps.paths, `${t.client}:${sessionId}`, result.session_id);
-      this.pickupDue.set(ctx.topLevel ?? facts.cwd, { repositoryKey: ctx.key.key, branch: ctx.branch });
+      // Told the server which work a pick-up showed: once is enough. When it joined this session to that work, the folder's copy is refreshed now.
+      if (pickedUp) clearPickup(this.deps.paths, folder);
+      // A pick-up the server did not use says why; that is kept for `watch status` and never fails the write.
+      const note = pickedUpNote(result);
+      if (note) this.pickupNotes.set(folder, { note: redact(note).slice(0, 300), at: new Date(now).toISOString() });
+      else if (pickedUp) this.pickupNotes.delete(folder);
+      // The copy is read again only when this write changed something for the folder, at once when it joined a session to a work or ended one.
+      const changed = !earlierSent || earlierSent.work_id !== result.work_id || (earlierSent.tail ?? null) !== (memory.last_sent.tail ?? null) || withoutTime(earlierSent.state) !== withoutTime(memory.last_sent.state);
+      const force = joinedWorkId(result) !== null || endedWrite;
+      if (changed || force) this.pickupDue.set(folder, { repositoryKey: ctx.key.key, branch: ctx.branch, force: force || (this.pickupDue.get(folder)?.force ?? false) });
       this.dirtyState = true;
     }
 
@@ -781,6 +832,15 @@ export function resumedFromOf(client: WorkClient, text: string, ownId: string): 
     if (id !== ownId && SESSION_ID.test(id)) return id;
   }
   return null;
+}
+
+const withoutTime = (state: Record<string, unknown>): string => JSON.stringify({ ...state, at: undefined });
+
+/** A work with nothing asked and nothing reported: one a session has only just made. */
+export function isEmptyWork(result: ResumeResult): boolean {
+  const state = result.work?.state;
+  const count = (value: unknown): number => (Array.isArray(value) ? value.length : 0);
+  return !state || (count(state['asked']) === 0 && count(state['reported']) === 0);
 }
 
 const yieldToLoop = (): Promise<void> => new Promise((resolveYield) => setImmediate(resolveYield));

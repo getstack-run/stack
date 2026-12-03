@@ -183,3 +183,55 @@ def test_the_lock_is_taken_a_second_time_when_another_process_renewed_meanwhile(
         credentials_lock(tmp_path, refresh_token_seen="refresh-two", timeout_s=0.2, retake_timeout_s=2.0),
     ):
         pass
+
+
+def _failing_create(monkeypatch: pytest.MonkeyPatch, error: OSError) -> list[int]:
+    attempts: list[int] = []
+    real_open = os.open
+
+    def fake_open(path: Any, flags: int, mode: int = 0o777) -> int:
+        if str(path).endswith("credentials.lock"):
+            attempts.append(1)
+            raise error
+        return real_open(path, flags, mode)
+
+    monkeypatch.setattr(os, "open", fake_open)
+    return attempts
+
+
+def test_a_lock_that_cannot_be_created_fails_at_once_when_the_folder_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts = _failing_create(monkeypatch, OSError(30, "Read-only file system"))
+    started = time.monotonic()
+    with pytest.raises(CredentialsLockError) as raised, credentials_lock(tmp_path):
+        pass
+    assert raised.value.code == "SIGN_IN_LOCK_UNAVAILABLE"
+    assert time.monotonic() - started < 1.0
+    assert len(attempts) == 1
+
+
+def test_a_permission_error_with_no_lock_file_fails_within_a_moment_after_a_few_paused_tries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts = _failing_create(monkeypatch, PermissionError(13, "Permission denied"))
+    started = time.monotonic()
+    with pytest.raises(CredentialsLockError) as raised, credentials_lock(tmp_path):
+        pass
+    assert raised.value.code == "SIGN_IN_LOCK_UNAVAILABLE"
+    assert time.monotonic() - started < 2.0
+    assert len(attempts) == 4
+
+
+def test_a_permission_error_while_a_lock_file_is_there_is_waited_out_as_contention(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "credentials.lock").write_text("4242", encoding="utf8")
+    attempts = _failing_create(monkeypatch, PermissionError(13, "Permission denied"))
+    started = time.monotonic()
+    with pytest.raises(CredentialsLockError) as raised, credentials_lock(tmp_path, timeout_s=0.4):
+        pass
+    assert raised.value.code == "SIGN_IN_RENEWAL_BUSY"
+    assert time.monotonic() - started >= 0.35
+    # About one try every 50 ms, not a spin.
+    assert 4 <= len(attempts) <= 12

@@ -74,6 +74,13 @@ export interface PutWorkSessionStateInput {
   /** The files really changed, from which observed claims are written. Left out, the observed claims stay. */
   observed_paths?: string[];
   ended?: boolean;
+  /** When the session really began, for one found in a backlog. It can move a start earlier, never later. */
+  started_at?: string;
+  /**
+   * The client's word that a pick-up showed this person `work_id` just before this session began (`at` within 10 minutes, not in the
+   * future). A new session in a main checkout that has no `resumed_from` joins that work. Ignored, with a note in the answer, when it does not hold.
+   */
+  picked_up?: { work_id: string; at: string };
 }
 
 /** Where an item from a session's task list came from. */
@@ -131,6 +138,10 @@ export interface PutWorkSessionStateResult {
   owed: WorkTodoItem[];
   /** How many to-do items are open in the account. */
   todo_open: number;
+  /** The work the session joined in this write because a pick-up had shown it; null when none. */
+  joined_work_id: string | null;
+  /** Why a `picked_up` was ignored, in a sentence; null when none was sent or it was used. */
+  picked_up_note: string | null;
   overlaps: WorkOverlap[];
   /** Units this session held whose lease had lapsed: they are open again and may already be another session's. */
   lost_units: { unit_id: string; set_id: string; key: string }[];
@@ -206,6 +217,17 @@ export interface WorkResumeQuery {
 }
 
 /** The pick-up: open to-do items first, then the work, the tail of its last session, its transcripts, and live claims and held units in the repository. */
+/** Another work whose live claims are in the repository, named once with its areas. */
+export interface WorkOtherWork {
+  work_id: string;
+  title: WorkFlaggedText;
+  private_principal: string;
+  client: WorkClientName;
+  areas: { area: WorkArea; source: WorkClaimSource }[];
+  /** How many more areas than `areas` lists. */
+  areas_more: number;
+}
+
 export interface WorkResumeResult {
   todos: WorkTodoItem[];
   /** The same items as `todos`. The name before `todos`. @deprecated Use `todos`. */
@@ -217,6 +239,14 @@ export interface WorkResumeResult {
   live_claims: { work_id: string; title: WorkFlaggedText; private_principal: string; client: WorkClientName; area: WorkArea; source: WorkClaimSource }[];
   /** How many live claim areas there are beyond the 50 listed. */
   live_claims_more: number;
+  /** The work this pick-up skipped because a session had just started in the folder; null when it skipped none. */
+  skipped_work_id: string | null;
+  /** A sentence saying so when `skipped_work_id` is set. */
+  skipped_note: string | null;
+  /** Other work in the repository whose live claims meet yours, each work named once with its areas. */
+  other_work: WorkOtherWork[];
+  /** How many more works than `other_work` lists there are. */
+  other_work_more: number;
   held_units: { unit_id: string; set_id: string; key: string; holder_identity: string }[];
 }
 

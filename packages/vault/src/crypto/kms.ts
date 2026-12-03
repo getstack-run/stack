@@ -1,9 +1,123 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { CmekRevokedError } from '@stack/shared';
 import { AwsKeyProvider, parseKmsRegion } from './aws-key-provider.js';
 import type { EncryptionContext, KeyProvider } from './key-provider.js';
 
 export { parseKmsRegion };
 export type { EncryptionContext };
+
+/** How long an unwrapped data key may be remembered, counted from the unwrap and never extended by reads. */
+export const DECRYPT_KEY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** The most unwrapped data keys, and the most reusable encrypt keys, kept in memory at once. */
+export const KEY_CACHE_MAX_ENTRIES = 5_000;
+/** How long one generated data key keeps sealing new values for the same context. */
+export const ENCRYPT_KEY_MAX_AGE_MS = 10 * 60 * 1000;
+/** How many values one generated data key may seal before a new one is made. */
+export const ENCRYPT_KEY_MAX_USES = 10_000;
+/** How often the key-service usage line is logged. */
+export const KEY_SERVICE_REPORT_INTERVAL_MS = 60 * 60 * 1000;
+/** Purposes shown by name in the usage line; the rest are folded into "other". */
+const REPORT_MAX_PURPOSES = 10;
+
+/** A purpose is logged only when it looks like a purpose word, never an id or a value. */
+const PURPOSE_PATTERN = /^[a-z0-9_.:-]{1,40}$/i;
+
+interface CachedKey {
+  buffer: Buffer;
+  operatorId: string | undefined;
+}
+
+interface DecryptEntry extends CachedKey {
+  unwrappedAt: number;
+}
+
+interface EncryptEntry extends CachedKey {
+  wrapped: Buffer;
+  createdAt: number;
+  uses: number;
+}
+
+/**
+ * Least-recently-used map of key buffers. A buffer is zeroed the moment it
+ * leaves the map, whether it was evicted, replaced, expired or forgotten.
+ */
+class KeyMap<V extends CachedKey> {
+  private readonly map = new Map<string, V>();
+
+  constructor(private readonly maxEntries: number) {}
+
+  get size(): number {
+    return this.map.size;
+  }
+
+  entries(): IterableIterator<[string, V]> {
+    return this.map.entries();
+  }
+
+  get(key: string): V | undefined {
+    const entry = this.map.get(key);
+    if (!entry) return undefined;
+    this.map.delete(key);
+    this.map.set(key, entry);
+    return entry;
+  }
+
+  set(key: string, entry: V): void {
+    this.delete(key);
+    this.map.set(key, entry);
+    while (this.map.size > this.maxEntries) {
+      const oldest = this.map.keys().next().value as string;
+      this.delete(oldest);
+    }
+  }
+
+  delete(key: string): void {
+    const entry = this.map.get(key);
+    if (!entry) return;
+    entry.buffer.fill(0);
+    this.map.delete(key);
+  }
+
+  forgetOperator(operatorId: string): void {
+    for (const [key, entry] of [...this.map]) {
+      if (entry.operatorId === operatorId) this.delete(key);
+    }
+  }
+
+  clear(): void {
+    for (const key of [...this.map.keys()]) this.delete(key);
+  }
+}
+
+export interface KeyServiceStats {
+  /** Calls made to the key service in the period, by purpose. */
+  calls: Record<string, number>;
+  /** Data keys answered from memory in the period, by purpose. */
+  hits: Record<string, number>;
+  totalCalls: number;
+  totalHits: number;
+}
+
+function purposeOf(context?: EncryptionContext): string {
+  const purpose = context?.['purpose'];
+  if (!purpose) return 'none';
+  return PURPOSE_PATTERN.test(purpose) ? purpose : 'other';
+}
+
+function sortedCounts(counts: Record<string, number>): Array<[string, number]> {
+  return Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+/** The one line logged each period. Holds purposes and counts only. */
+export function formatKeyServiceLine(stats: KeyServiceStats): string {
+  const sorted = sortedCounts(stats.calls);
+  const shown = sorted.slice(0, REPORT_MAX_PURPOSES);
+  const rest = sorted.slice(REPORT_MAX_PURPOSES).reduce((sum, [, n]) => sum + n, 0);
+  const parts = shown.map(([purpose, n]) => `${purpose} ${n}`);
+  if (rest > 0) parts.push(`other ${rest}`);
+  const detail = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+  return `[kms] last hour: ${stats.totalCalls.toLocaleString('en-US')} key-service calls${detail}, ${stats.totalHits.toLocaleString('en-US')} answered from memory`;
+}
 
 /**
  * Per-operator CMEK status as resolved at encrypt/decrypt time.
@@ -72,6 +186,8 @@ export interface KmsConfig {
    * If omitted, every call uses the default key — useful in dev/test.
    */
   resolveOperatorKey?: ResolveOperatorKey;
+  /** Clock in milliseconds; tests inject one. Defaults to `Date.now`. */
+  now?: () => number;
 }
 
 interface Envelope {
@@ -163,8 +279,17 @@ export class KmsService {
   private resolveOperatorKey?: ResolveOperatorKey;
   private evictCache?: (operatorId: string) => void;
   private onLegacyFallback?: (info: { operatorId?: string; hasExpectedContext: boolean }) => void;
+  private readonly now: () => number;
+  /** Unwrapped data keys by (wrapped key, context, keyRef). Platform default key only. */
+  private readonly decryptCache = new KeyMap<DecryptEntry>(KEY_CACHE_MAX_ENTRIES);
+  /** Generated data keys still sealing new values, by (key id, context). Platform default key only. */
+  private readonly encryptKeys = new KeyMap<EncryptEntry>(KEY_CACHE_MAX_ENTRIES);
+  private readonly pendingGenerate = new Map<string, Promise<EncryptEntry>>();
+  private statCalls = new Map<string, number>();
+  private statHits = new Map<string, number>();
 
   constructor(config: KmsConfig) {
+    this.now = config.now ?? Date.now;
     if (config.provider) {
       this.provider = config.provider;
     } else if (config.region) {
@@ -214,26 +339,194 @@ export class KmsService {
    *  - revoked:   throw CmekRevokedError — writing new ciphertext we can
    *               never read is worse than failing the request.
    */
-  private async resolveEncryptKey(context?: EncryptionContext): Promise<string> {
-    if (!this.resolveOperatorKey || !context?.operator_id) return this.defaultKeyId;
+  private async resolveEncryptKey(
+    context?: EncryptionContext,
+  ): Promise<{ keyId: string; platformOnly: boolean }> {
+    const platform = { keyId: this.defaultKeyId, platformOnly: true };
+    if (!this.resolveOperatorKey || !context?.operator_id) return platform;
     // Dogfood carve-out, asserted at the resolver layer so the carve-out at
     // CmekService.enable + CmekMigrationWorker.tick is not the only line of
     // defense. If anything ever reaches `kms.encrypt` for the dogfood operator
     // via a path that bypasses those services, the platform key stays in use.
     if (this.stackSystemOperatorId && context.operator_id === this.stackSystemOperatorId) {
-      return this.defaultKeyId;
+      return platform;
     }
     const state = await this.resolveOperatorKey(context.operator_id);
     switch (state.status) {
       case 'active':
       case 'migrating':
-        return state.keyArn ?? this.defaultKeyId;
+        return { keyId: state.keyArn ?? this.defaultKeyId, platformOnly: false };
       case 'revoked':
         throw new CmekRevokedError(context.operator_id, state.keyArn ?? undefined);
       case 'revoking':
+        // Writes go back to the platform key, but the operator is mid-change:
+        // nothing about them is remembered.
+        return { keyId: this.defaultKeyId, platformOnly: false };
       case 'none':
       default:
-        return this.defaultKeyId;
+        return platform;
+    }
+  }
+
+  /**
+   * Whether an operator's data keys may be remembered: only while the operator
+   * has no customer-managed key in play. An unreadable state is never cached.
+   */
+  private async operatorUsesPlatformKey(operatorId: string | undefined): Promise<boolean> {
+    if (!operatorId || !this.resolveOperatorKey) return true;
+    if (this.stackSystemOperatorId && operatorId === this.stackSystemOperatorId) return true;
+    try {
+      return (await this.resolveOperatorKey(operatorId)).status === 'none';
+    } catch {
+      return false;
+    }
+  }
+
+  private countCall(purpose: string): void {
+    this.statCalls.set(purpose, (this.statCalls.get(purpose) ?? 0) + 1);
+  }
+
+  private countHit(purpose: string): void {
+    this.statHits.set(purpose, (this.statHits.get(purpose) ?? 0) + 1);
+  }
+
+  /** Counts since the last report, by purpose. Never holds a key, an operator or a row id. */
+  keyServiceStats(): KeyServiceStats {
+    const toRecord = (m: Map<string, number>): Record<string, number> => Object.fromEntries(m);
+    const sum = (m: Map<string, number>): number => [...m.values()].reduce((a, b) => a + b, 0);
+    return {
+      calls: toRecord(this.statCalls),
+      hits: toRecord(this.statHits),
+      totalCalls: sum(this.statCalls),
+      totalHits: sum(this.statHits),
+    };
+  }
+
+  /**
+   * Log one usage line every `intervalMs` (an hour by default) and start the
+   * count again. The timer never keeps the process alive. Returns a stop function.
+   */
+  startKeyServiceReport(
+    log: (line: string) => void,
+    intervalMs: number = KEY_SERVICE_REPORT_INTERVAL_MS,
+  ): () => void {
+    const timer = setInterval(() => {
+      const stats = this.keyServiceStats();
+      this.statCalls = new Map();
+      this.statHits = new Map();
+      log(formatKeyServiceLine(stats));
+    }, intervalMs);
+    timer.unref();
+    return () => clearInterval(timer);
+  }
+
+  /** Drop every remembered key of one operator (its customer key changed or was revoked). */
+  forgetOperator(operatorId: string): void {
+    this.decryptCache.forgetOperator(operatorId);
+    this.encryptKeys.forgetOperator(operatorId);
+  }
+
+  /** Drop every remembered key. For tests. */
+  clearKeyCache(): void {
+    this.decryptCache.clear();
+    this.encryptKeys.clear();
+  }
+
+  /** The operator's customer key failed: forget its keys here and in the caller's resolver cache. */
+  private evictOperator(operatorId: string): void {
+    this.forgetOperator(operatorId);
+    this.evictCache?.(operatorId);
+  }
+
+  private decryptCacheKey(wrapped: Buffer, canonicalContext: string, keyRef: string | undefined): string {
+    return createHash('sha256')
+      .update(wrapped)
+      .update('\0')
+      .update(canonicalContext)
+      .update('\0')
+      .update(keyRef ?? '')
+      .digest('hex');
+  }
+
+  private rememberUnwrapped(cacheKey: string, key: Buffer, operatorId: string | undefined): void {
+    this.decryptCache.set(cacheKey, {
+      buffer: Buffer.from(key),
+      operatorId,
+      unwrappedAt: this.now(),
+    });
+  }
+
+  private async generateDataKey(
+    keyId: string,
+    context: EncryptionContext | undefined,
+  ): Promise<{ plaintext: Buffer; wrapped: Buffer }> {
+    this.countCall(purposeOf(context));
+    try {
+      return await this.provider.generateDataKey({
+        keyId,
+        ...(context ? { context } : {}),
+      });
+    } catch (err) {
+      if (
+        this.provider.classify(err) === 'access_denied'
+        && context?.operator_id
+        && keyId !== this.defaultKeyId
+      ) {
+        this.evictOperator(context.operator_id);
+        throw new CmekRevokedError(context.operator_id, keyId);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * A data key for the platform default key and this context, reused while it
+   * is young and has sealed few values. The caller gets a copy to zero after use.
+   */
+  private async reusableDataKey(
+    keyId: string,
+    context: EncryptionContext | undefined,
+    canonicalContext: string,
+  ): Promise<{ plaintext: Buffer; wrapped: Buffer }> {
+    const mapKey = `${keyId}\0${canonicalContext}`;
+    for (;;) {
+      const current = this.encryptKeys.get(mapKey);
+      if (current) {
+        const fresh = this.now() - current.createdAt < ENCRYPT_KEY_MAX_AGE_MS
+          && current.uses < ENCRYPT_KEY_MAX_USES;
+        if (fresh) {
+          current.uses += 1;
+          return { plaintext: Buffer.from(current.buffer), wrapped: current.wrapped };
+        }
+        this.encryptKeys.delete(mapKey);
+      }
+      let pending = this.pendingGenerate.get(mapKey);
+      if (!pending) {
+        pending = this.generateDataKey(keyId, context)
+          .then((generated) => {
+            const entry: EncryptEntry = {
+              buffer: Buffer.from(generated.plaintext),
+              wrapped: Buffer.from(generated.wrapped),
+              operatorId: context?.operator_id,
+              createdAt: this.now(),
+              uses: 0,
+            };
+            this.encryptKeys.set(mapKey, entry);
+            // Reading back what this process wrote costs nothing.
+            const keyRef = this.provider.routableKeyRef(keyId) ?? undefined;
+            this.rememberUnwrapped(
+              this.decryptCacheKey(entry.wrapped, canonicalContext, keyRef),
+              generated.plaintext,
+              context?.operator_id,
+            );
+            return entry;
+          })
+          .finally(() => {
+            this.pendingGenerate.delete(mapKey);
+          });
+        this.pendingGenerate.set(mapKey, pending);
+      }
+      await pending;
     }
   }
 
@@ -252,33 +545,27 @@ export class KmsService {
     plaintext: string,
     context?: EncryptionContext,
   ): Promise<{ ciphertext: string; keyRef: string }> {
-    const keyId = await this.resolveEncryptKey(context);
-    let dataKey: { plaintext: Buffer; wrapped: Buffer };
-    try {
-      dataKey = await this.provider.generateDataKey({
-        keyId,
-        ...(context ? { context } : {}),
-      });
-    } catch (err) {
-      if (
-        this.provider.classify(err) === 'access_denied'
-        && context?.operator_id
-        && keyId !== this.defaultKeyId
-      ) {
-        this.evictCache?.(context.operator_id);
-        throw new CmekRevokedError(context.operator_id, keyId);
-      }
-      throw err;
-    }
+    const { keyId, platformOnly } = await this.resolveEncryptKey(context);
+    const reusable = platformOnly && keyId === this.defaultKeyId;
+    const dataKey = reusable
+      ? await this.reusableDataKey(keyId, context, context ? canonicalize(context) : '')
+      : await this.generateDataKey(keyId, context);
 
-    const { createCipheriv, randomBytes } = await import('node:crypto');
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', dataKey.plaintext, iv);
-    if (context) {
-      cipher.setAAD(Buffer.from(canonicalize(context), 'utf8'));
+    let iv: Buffer;
+    let encrypted: Buffer;
+    let authTag: Buffer;
+    try {
+      iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', dataKey.plaintext, iv);
+      if (context) {
+        cipher.setAAD(Buffer.from(canonicalize(context), 'utf8'));
+      }
+      encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+      authTag = cipher.getAuthTag();
+    } finally {
+      // The reusable path hands out a private copy; a provider's own buffer is never touched.
+      if (reusable) dataKey.plaintext.fill(0);
     }
-    const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-    const authTag = cipher.getAuthTag();
 
     // Embed keyRef in the envelope only when the provider can route by it:
     // bare UUIDs (the platform default key id in prod today) have no region
@@ -329,37 +616,70 @@ export class KmsService {
     // was written under a different key (platform-key rotation, per-operator
     // CMEK keys, etc.). The envelope's keyRef is only a routing hint (the
     // region of the wrapping key), never a key choice.
-    let dataKey: Buffer;
-    try {
-      dataKey = await this.provider.unwrapDataKey({
-        wrapped: Buffer.from(envelope.encryptedDataKey, 'base64'),
-        ...(envelopeCtx ? { context: envelopeCtx } : {}),
-        ...(envelope.keyRef ? { keyRef: envelope.keyRef } : {}),
-      });
-    } catch (err) {
-      if (this.provider.classify(err) === 'access_denied' && envelopeCtx?.operator_id) {
-        this.evictCache?.(envelopeCtx.operator_id);
-        throw new CmekRevokedError(envelopeCtx.operator_id);
+    const wrapped = Buffer.from(envelope.encryptedDataKey, 'base64');
+    const purpose = purposeOf(envelopeCtx);
+    const canonicalContext = envelopeCtx ? canonicalize(envelopeCtx) : '';
+
+    // Only the platform default key is remembered: an envelope under any other
+    // key ref, or of an operator with a customer key in play, always goes to the provider.
+    const cacheable = (!envelope.keyRef
+      || envelope.keyRef === this.provider.routableKeyRef(this.defaultKeyId))
+      && await this.operatorUsesPlatformKey(envelopeCtx?.operator_id);
+    const cacheKey = cacheable
+      ? this.decryptCacheKey(wrapped, canonicalContext, envelope.keyRef)
+      : '';
+
+    let dataKey: Buffer | undefined;
+    let ownCopy = false;
+    if (cacheable) {
+      const hit = this.decryptCache.get(cacheKey);
+      if (hit) {
+        if (this.now() - hit.unwrappedAt < DECRYPT_KEY_MAX_AGE_MS) {
+          dataKey = Buffer.from(hit.buffer);
+          ownCopy = true;
+          this.countHit(purpose);
+        } else {
+          this.decryptCache.delete(cacheKey);
+        }
       }
-      throw err;
+    }
+    if (!dataKey) {
+      this.countCall(purpose);
+      try {
+        dataKey = await this.provider.unwrapDataKey({
+          wrapped,
+          ...(envelopeCtx ? { context: envelopeCtx } : {}),
+          ...(envelope.keyRef ? { keyRef: envelope.keyRef } : {}),
+        });
+      } catch (err) {
+        if (this.provider.classify(err) === 'access_denied' && envelopeCtx?.operator_id) {
+          this.evictOperator(envelopeCtx.operator_id);
+          throw new CmekRevokedError(envelopeCtx.operator_id);
+        }
+        throw err;
+      }
+      if (cacheable) this.rememberUnwrapped(cacheKey, dataKey, envelopeCtx?.operator_id);
     }
 
-    const { createDecipheriv } = await import('node:crypto');
-    const decipher = createDecipheriv(
-      'aes-256-gcm',
-      dataKey,
-      Buffer.from(envelope.iv, 'base64'),
-    );
-    if (envelopeCtx) {
-      decipher.setAAD(Buffer.from(canonicalize(envelopeCtx), 'utf8'));
-    }
-    decipher.setAuthTag(Buffer.from(envelope.authTag, 'base64'));
-    const decrypted = Buffer.concat([
-      decipher.update(Buffer.from(envelope.data, 'base64')),
-      decipher.final(),
-    ]);
+    try {
+      const decipher = createDecipheriv(
+        'aes-256-gcm',
+        dataKey,
+        Buffer.from(envelope.iv, 'base64'),
+      );
+      if (envelopeCtx) {
+        decipher.setAAD(Buffer.from(canonicalContext, 'utf8'));
+      }
+      decipher.setAuthTag(Buffer.from(envelope.authTag, 'base64'));
+      const decrypted = Buffer.concat([
+        decipher.update(Buffer.from(envelope.data, 'base64')),
+        decipher.final(),
+      ]);
 
-    return decrypted.toString('utf8');
+      return decrypted.toString('utf8');
+    } finally {
+      if (ownCopy) dataKey.fill(0);
+    }
   }
 
   /**
@@ -378,8 +698,9 @@ export class KmsService {
   async encryptDirect(plaintext: Buffer, opts?: { operatorId?: string; context?: EncryptionContext }): Promise<Buffer> {
     let keyId = this.defaultKeyId;
     if (opts?.operatorId && this.resolveOperatorKey) {
-      keyId = await this.resolveEncryptKey({ operator_id: opts.operatorId, ...(opts.context ?? {}) });
+      keyId = (await this.resolveEncryptKey({ operator_id: opts.operatorId, ...(opts.context ?? {}) })).keyId;
     }
+    this.countCall(purposeOf(opts?.context));
     try {
       const rawBlob = await this.provider.wrap({
         keyId,
@@ -398,7 +719,7 @@ export class KmsService {
         && opts?.operatorId
         && keyId !== this.defaultKeyId
       ) {
-        this.evictCache?.(opts.operatorId);
+        this.evictOperator(opts.operatorId);
         throw new CmekRevokedError(opts.operatorId, keyId);
       }
       throw err;
@@ -430,12 +751,15 @@ export class KmsService {
     // raw blob for the unwrap. Wrapper absent → legacy shape, route to the
     // default (pre-Path-B writes were single-region).
     const { keyRef, rawBlob } = unwrapDirectBlob(ciphertext);
-    const tryDecrypt = (withContext: boolean): Promise<Buffer> =>
-      this.provider.unwrap({
+    const directPurpose = purposeOf(opts?.expectedContext);
+    const tryDecrypt = (withContext: boolean): Promise<Buffer> => {
+      this.countCall(directPurpose);
+      return this.provider.unwrap({
         blob: rawBlob,
         ...(withContext && opts?.expectedContext ? { context: opts.expectedContext } : {}),
         ...(keyRef ? { keyRef } : {}),
       });
+    };
 
     try {
       // Path A: try with expectedContext (new CMEK-aware rows).
@@ -444,7 +768,7 @@ export class KmsService {
     } catch (err) {
       const failure = this.provider.classify(err);
       if (failure === 'access_denied' && opts?.operatorId) {
-        this.evictCache?.(opts.operatorId);
+        this.evictOperator(opts.operatorId);
         throw new CmekRevokedError(opts.operatorId);
       }
       // Path B fallback: the row was encryptDirect'd before CMEK landed
@@ -457,7 +781,7 @@ export class KmsService {
           result = await tryDecrypt(false);
         } catch (fallbackErr) {
           if (this.provider.classify(fallbackErr) === 'access_denied' && opts?.operatorId) {
-            this.evictCache?.(opts.operatorId);
+            this.evictOperator(opts.operatorId);
             throw new CmekRevokedError(opts.operatorId);
           }
           throw fallbackErr;
@@ -492,7 +816,7 @@ export class KmsService {
         // Smoke-test runs at enable time, before the cache holds anything
         // CMEK-shaped, but evict for symmetry: a `none` state cached just
         // before a failed enable would otherwise outlive the failure.
-        this.evictCache?.(operatorId);
+        this.evictOperator(operatorId);
         throw new CmekRevokedError(operatorId, keyArn);
       }
       throw err;

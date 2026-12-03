@@ -17,6 +17,8 @@ LOCK_RETRY_INTERVAL_S = 0.05
 LOCK_STALE_S = 30.0
 # The short wait for the lock a second time, once the file shows another process has renewed the sign-in.
 LOCK_RETAKE_TIMEOUT_S = 2.0
+# How many creates in a row may fail with no lock file in sight before the folder is taken to be unwritable.
+LOCK_UNWRITABLE_TRIES = 4
 
 
 class CredentialsLockError(RuntimeError):
@@ -41,11 +43,24 @@ class CredentialsLockError(RuntimeError):
 
 
 def _take_lock(lock: Path, timeout_s: float) -> bool:
-    """An exclusive create of the lock file (mode 0600) holding the process id; False when it stays taken for ``timeout_s``."""
+    """An exclusive create of the lock file (mode 0600) with the process id; False when it stays taken."""
     deadline = time.monotonic() + timeout_s
+    without_holder = 0
     while time.monotonic() < deadline:
         try:
             fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except PermissionError as error:
+            # On Windows a create that meets a lock being made or deleted fails with PermissionError: contention
+            # while the lock file is there to wait for.
+            # A folder that cannot be written has none, and says so after a few tries, not a long wait.
+            if lock.exists():
+                without_holder = 0
+            else:
+                without_holder += 1
+                if without_holder >= LOCK_UNWRITABLE_TRIES:
+                    raise CredentialsLockError("unavailable", error.__class__.__name__) from error
+            time.sleep(LOCK_RETRY_INTERVAL_S)
+            continue
         except FileExistsError:
             try:
                 if time.time() - lock.stat().st_mtime > LOCK_STALE_S:

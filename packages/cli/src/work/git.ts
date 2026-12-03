@@ -24,7 +24,7 @@ export const runGit: GitRunner = (cwd, args) => {
   }
 };
 
-const runSshG = (host: string): string => execFileSync('ssh', ['-G', host], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5_000, windowsHide: true });
+const runSshG = (host: string): string => execFileSync('ssh', ['-G', host], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 1_500, windowsHide: true });
 
 export interface RepoContext {
   isRepo: boolean;
@@ -98,6 +98,28 @@ function mainCheckoutName(git: GitRunner, cwd: string, platform: NodeJS.Platform
   const flavour = platform === 'win32' ? win32 : posix;
   const common = flavour.resolve(cwd, dirs.commonDir.trim());
   return flavour.basename(common) === '.git' ? flavour.basename(flavour.dirname(common)) || null : null;
+}
+
+/**
+ * Which repository and branch a folder is: what a pick-up asks the server about, from three git calls instead of the nine a state write
+ * needs (a sandbox runs each slowly). It does not look at the default branch, the head, the changed files or whether the checkout is a
+ * linked worktree: those fields hold their empty values.
+ */
+export function repoIdentity(cwd: string, git: GitRunner = runGit, ssh: (host: string) => string = runSshG, platform: NodeJS.Platform = process.platform): RepoContext {
+  const both = (git(cwd, ['rev-parse', '--show-toplevel', '--abbrev-ref', 'HEAD']) ?? '').split(/\r?\n/).filter(Boolean);
+  const top = both.length >= 1 && both[0] ? both[0].trim() : trimmed(git(cwd, ['rev-parse', '--show-toplevel']));
+  if (!top) return repoContext(cwd, git, ssh, platform);
+  const named = both.length >= 2 ? (both[1] as string).trim() : (trimmed(git(cwd, ['branch', '--show-current'])) ?? 'HEAD');
+  const branch = named === 'HEAD' ? null : named;
+  let locator = trimmed(git(cwd, ['remote', 'get-url', 'origin']));
+  if (!locator) {
+    const first = (git(cwd, ['remote']) ?? '').split(/\r?\n/).map((name) => name.trim()).find(Boolean);
+    locator = first ? trimmed(git(cwd, ['remote', 'get-url', first])) : null;
+  }
+  const fromRemote = locator ? repositoryKeyFromLocator(locator, (host) => resolveSshHostAlias(host, ssh)) : null;
+  const linked = fromRemote ? false : isLinkedWorktree(git, cwd, platform);
+  const key = fromRemote ?? folderRepositoryKey((linked ? mainCheckoutName(git, cwd, platform) : null) ?? basename(top));
+  return { isRepo: true, key, branch, defaultBranch: null, onDefaultBranch: false, linkedWorktree: false, topLevel: top, summary: { branch, head: null, ahead: null, behind: null, changed: [] } };
 }
 
 export function repoContext(cwd: string, git: GitRunner = runGit, ssh: (host: string) => string = runSshG, platform: NodeJS.Platform = process.platform): RepoContext {

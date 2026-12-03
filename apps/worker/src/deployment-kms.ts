@@ -25,11 +25,14 @@ export function createDeploymentKms(
     return new KmsService(selection.config);
   }
   if (env['AWS_KMS_KEY_ID']) {
-    return new KmsService({
+    const kms = new KmsService({
       region: env['AWS_REGION'] ?? 'eu-north-1',
       defaultKeyId: env['AWS_KMS_KEY_ID'],
       stackSystemOperatorId,
     });
+    // The hourly count of key-service calls is what the AWS bill follows.
+    if (kms.providerKind === 'aws-kms') kms.startKeyServiceReport((line) => console.log(line));
+    return kms;
   }
   return fallback;
 }

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { isLinkedWorktree, repoContext, type GitRunner } from './git.js';
+import { isLinkedWorktree, repoContext, repoIdentity, type GitRunner } from './git.js';
 
 let root: string;
 let main: string;
@@ -51,6 +51,33 @@ describe('linked_worktree in the state write', () => {
 
 /** A runner that answers the two questions with what git printed. */
 const answering = (answers: { absolute: string | null; plain?: string | null }): GitRunner => (_cwd, args) => (args.includes('--path-format=absolute') ? answers.absolute : (answers.plain ?? null));
+
+describe('the light look a pick-up takes', () => {
+  it('names the same repository and branch as the full look, in a main checkout, a linked worktree and a subfolder, with fewer git calls', () => {
+    for (const cwd of [main, join(main, 'src'), linked, join(linked, 'src', 'deep')]) {
+      const full = repoContext(cwd);
+      let calls = 0;
+      const counted: GitRunner = (folder, args) => {
+        calls += 1;
+        return execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      };
+      const light = repoIdentity(cwd, (folder, args) => {
+        try {
+          return counted(folder, args);
+        } catch {
+          return null;
+        }
+      });
+      expect(light.key, cwd).toEqual(full.key);
+      expect(light.branch, cwd).toBe(full.branch);
+      expect(light.topLevel, cwd).toBe(full.topLevel);
+      expect(calls, cwd).toBeLessThanOrEqual(5);
+    }
+    const plain = join(root, 'plain');
+    mkdirSync(plain);
+    expect(repoIdentity(plain)).toMatchObject({ isRepo: false });
+  }, 60_000);
+});
 
 describe('how a linked worktree is told from a main checkout', () => {
   it('compares Windows paths as Windows does: slashes either way, any case, a trailing slash', () => {

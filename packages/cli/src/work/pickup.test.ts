@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { launcherContent, launcherPath, removeLaunchers, writeLauncher } from './launcher.js';
 import { workPaths } from './local.js';
-import { ageOf, findPickup, todoSectionOf, pickupDir, pickupFileName, readPickupIndex, removePickups, writePickup } from './pickup.js';
+import { ageOf, clearPickup, entryFor, findPickup, freshPickupFor, noteEmptyNewerWork, readPickups, recordPickup, todoSectionOf, pickupDir, pickupFileName, readPickupIndex, removePickups, writePickup } from './pickup.js';
 
 let home: string;
 let paths: ReturnType<typeof workPaths>;
@@ -63,6 +63,44 @@ describe('the local copy of the pick-up', () => {
   });
 });
 
+describe('the record of what a session picked up from the copy', () => {
+  const folder = (): string => join(home, 'project');
+
+  it('keeps one entry for each folder, readable by its owner only, and drops one older than 10 minutes', () => {
+    const now = Date.parse('2026-12-02T12:00:00Z');
+    recordPickup(paths, folder(), 'wrk_first1234567', new Date(now - 20 * 60_000));
+    recordPickup(paths, join(home, 'other'), 'wrk_second123456', new Date(now - 2 * 60_000));
+    // Recording again, even long after, writes only what is still fresh: the stale one is gone.
+    expect(Object.keys(readPickups(paths))).toEqual([join(home, 'other')]);
+    recordPickup(paths, join(home, 'other'), 'wrk_third1234567', new Date(now));
+    expect(Object.values(readPickups(paths))).toEqual([{ work_id: 'wrk_third1234567', at: '2026-12-02T12:00:00.000Z', folder: join(home, 'other') }]);
+    if (process.platform !== 'win32') expect(statSync(join(home, '.stack', 'work', 'pickups.json')).mode & 0o777).toBe(0o600);
+    expect(readdirSync(join(home, '.stack', 'work')).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('is found while fresh, dropped once stale, and cleared when it has been sent', () => {
+    const now = Date.parse('2026-12-02T12:00:00Z');
+    recordPickup(paths, folder(), 'wrk_first1234567', new Date(now));
+    expect(freshPickupFor(paths, folder(), now + 9 * 60_000)?.work_id).toBe('wrk_first1234567');
+    expect(freshPickupFor(paths, folder(), now + 11 * 60_000)).toBeNull();
+    expect(readPickups(paths)).toEqual({});
+    recordPickup(paths, folder(), 'wrk_again123456', new Date(now));
+    clearPickup(paths, folder());
+    expect(freshPickupFor(paths, folder(), now)).toBeNull();
+  });
+
+  it('is removed with the local copies', () => {
+    recordPickup(paths, folder(), 'wrk_first1234567');
+    writePickup(paths, folder(), COPY, { repository_key: 'k', branch: null, work_id: 'wrk_first1234567', work_open: true, empty: false });
+    expect(entryFor(paths, folder())?.entry).toMatchObject({ work_id: 'wrk_first1234567', work_open: true, empty: false });
+    noteEmptyNewerWork(paths, folder(), 'wrk_newborn12345', new Date('2026-12-02T12:00:00Z'));
+    expect(entryFor(paths, folder())?.entry.newer_empty_work).toEqual({ work_id: 'wrk_newborn12345', at: '2026-12-02T12:00:00.000Z' });
+    removePickups(paths);
+    expect(existsSync(join(home, '.stack', 'work', 'pickups.json'))).toBe(false);
+    expect(entryFor(paths, folder())).toBeNull();
+  });
+});
+
 describe('the launcher', () => {
   it('runs this CLI\'s own entry with the node that runs the watcher, on Windows and elsewhere', () => {
     expect(launcherContent('win32', 'C:\\Program Files\\nodejs\\node.exe', 'C:\\cli\\100%\\index.js')).toBe('@echo off\r\n"C:\\Program Files\\nodejs\\node.exe" "C:\\cli\\100%%\\index.js" resume %*\r\n');
@@ -85,8 +123,9 @@ describe('the launcher', () => {
 const TSX = createRequire(import.meta.url).resolve('tsx/cli');
 const INDEX = fileURLToPath(new URL('../index.ts', import.meta.url));
 
-function runResume(cwd: string, args: string[] = ['resume']): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, STACK_API_URL: 'http://127.0.0.1:1', NO_COLOR: '1' } as Record<string, string>;
+function runResume(cwd: string, args: string[] = ['resume'], asHome: string = home): Promise<{ code: number | null; stdout: string; stderr: string; ms: number }> {
+  const started = Date.now();
+  const env = { ...process.env, HOME: asHome, USERPROFILE: asHome, STACK_API_URL: 'http://127.0.0.1:1', NO_COLOR: '1' } as Record<string, string>;
   delete env['STACK_API_KEY'];
   delete env['STACK_AGENT_ID'];
   return new Promise((resolve) => {
@@ -95,25 +134,34 @@ function runResume(cwd: string, args: string[] = ['resume']): Promise<{ code: nu
     let stderr = '';
     child.stdout.on('data', (chunk) => (stdout += chunk));
     child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
+    child.on('close', (code) => resolve({ code, stdout, stderr, ms: Date.now() - started }));
   });
 }
 
 describe('resume with no way to reach STACK', () => {
-  // One real process, the cost of loading the whole CLI under tsx: the cases that need none (no sign-in, no copy, the to-do list, a real
-  // answer from the API) are proved in process in resume.test.ts and cli.test.ts.
-  it('prints the local copy and exits 0 when the API is unreachable, and leaves the sign-in file as it was', async () => {
+  // One real process (loading the whole CLI under tsx is the cost of this file): another command holds the sign-in lock. The cases that need
+  // no process (the API unreachable, no sign-in, no copy, the to-do list, a real answer from the API) are proved in process in resume.test.ts
+  // and cli.test.ts.
+  it('prints the local copy and exits 0 when the sign-in lock is held, says what happened, and leaves the sign-in and the lock as they were', async () => {
     const project = join(home, 'project');
     mkdirSync(project, { recursive: true });
-    writePickup(paths, project, COPY, { repository_key: 'folder:project', branch: null }, new Date(Date.now() - 3 * 3_600_000));
+    writePickup(paths, project, COPY, { repository_key: 'folder:project', branch: null, work_id: 'wrk_shown1234567' }, new Date(Date.now() - 3 * 3_600_000));
     const credentials = join(home, '.stack', 'credentials.json');
     writeFileSync(credentials, JSON.stringify({ client_id: 'client-1', refresh_token: 'refresh-0', scope: 'x' }));
+    writeFileSync(join(home, '.stack', 'credentials.lock'), '4242');
     const before = readFileSync(credentials);
 
-    const unreachable = await runResume(project);
-    expect(unreachable.code, unreachable.stderr).toBe(0);
-    expect(unreachable.stdout.split('\n')[0]).toMatch(/^This is the watcher's local copy of the pick-up, written 3 hours ago /);
-    expect(unreachable.stdout).toContain('Call the client');
+    const held = await runResume(project);
+    expect(held.code, held.stderr).toBe(0);
+    expect(held.stdout.split('\n')[0]).toMatch(/^This is the watcher's local copy of the pick-up, written 3 hours ago /);
+    expect(held.stdout.split('\n')[0]).toContain('The sign-in could not be renewed from here, because another STACK command holds the sign-in lock');
+    expect(held.stdout).not.toContain('could not be reached');
+    expect(held.stdout).toContain('Call the client');
+    // How long it waited for the lock is proved in resume.test.ts (it asks for 1.5 seconds when there is a copy, the usual 5 when there is
+    // none); the process's own time here is mostly loading the CLI under tsx.
     expect(readFileSync(credentials).equals(before)).toBe(true);
+    expect(readFileSync(join(home, '.stack', 'credentials.lock'), 'utf8')).toBe('4242');
+    // It recorded which work it showed, for the watcher to pass on.
+    expect(Object.values(readPickups(paths)).map((entry) => entry.work_id)).toEqual(['wrk_shown1234567']);
   }, 60_000);
 });

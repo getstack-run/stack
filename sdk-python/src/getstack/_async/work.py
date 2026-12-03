@@ -52,11 +52,13 @@ class AsyncWorkService:
         12 writes a minute per session.
 
         ``body`` is ``{"state", "repository_key", "repository_label", "tail"?, "branch"?, "on_default_branch"?,
-        "linked_worktree"?, "resumed_from"?, "machine_label"?, "observed_paths"?, "ended"?}``.
+        "linked_worktree"?, "resumed_from"?, "machine_label"?, "observed_paths"?, "ended"?, "started_at"?,
+        "picked_up"? (``{"work_id", "at"}``)}``.
 
         The answer is ``{"work_id", "session_id", "todos", "owed", "todo_open", "overlaps", "lost_units"}``:
         ``todos`` (and ``owed``, its old name) is always empty (read the items with ``resume`` or ``list_todos``)
-        and ``todo_open`` counts the open ones.
+        and ``todo_open`` counts the open ones. ``joined_work_id`` is the work the session joined because a pick-up
+        had shown it (else ``None``), and ``picked_up_note`` says why a ``picked_up`` was ignored.
         """
         return cast(
             "dict[str, Any]",

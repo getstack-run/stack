@@ -7,7 +7,8 @@ import type { RepoContext } from './git.js';
 import { readConfig, readSessionIds, readWatcherState, readWatcherStatus, workPaths, writeWatcherStatus, type WatchConfig, type WorkPaths } from './local.js';
 import { folderRepositoryKey } from './repository.js';
 import { backlogLines, cmdWatch } from './watch.js';
-import { findPickup, readPickupIndex } from './pickup.js';
+import { PICKUP_REFRESH_MS } from './watcher.js';
+import { clearPickup, findPickup, freshPickupFor, readPickupIndex, readPickups, recordPickup } from './pickup.js';
 import { formatResume, type ResumeResult } from './resume.js';
 import { insideFolders, Watcher } from './watcher.js';
 
@@ -56,15 +57,19 @@ interface Request {
   query?: Record<string, string | number | undefined>;
 }
 
-function fakes(): { api: WorkApi; requests: Request[]; uploads: Array<{ name: string; text: string }>; brain: string[][]; uploader: Uploader } {
+function fakes(): { api: WorkApi; requests: Request[]; uploads: Array<{ name: string; text: string }>; brain: string[][]; uploader: Uploader; behaviour: { resume: ResumeResult; join: boolean; note: string | null } } {
+  const behaviour = { resume: RESUME, join: false, note: null as string | null };
   const requests: Request[] = [];
   const uploads: Array<{ name: string; text: string }> = [];
   const brain: string[][] = [];
   const api: WorkApi = {
     async call<T>(method: Method, path: string, options?: { body?: unknown; query?: Record<string, string | number | undefined> }): Promise<T> {
       requests.push({ method, path, body: options?.body, query: options?.query });
-      if (method === 'GET' && path === '/v1/work/resume') return RESUME as T;
-      if (method === 'PUT') return { work_id: 'wrk_abcdefgh1234', session_id: `wsn_${path.split('/')[5]?.slice(0, 8)}abcdefgh` } as T;
+      if (method === 'GET' && path === '/v1/work/resume') return behaviour.resume as T;
+      if (method === 'PUT') {
+        const joined = behaviour.join && (options?.body as { picked_up?: { work_id: string } } | undefined)?.picked_up;
+        return { work_id: 'wrk_abcdefgh1234', session_id: `wsn_${path.split('/')[5]?.slice(0, 8)}abcdefgh`, ...(joined ? { joined_work_id: joined.work_id } : {}), ...(behaviour.note && (options?.body as { picked_up?: unknown } | undefined)?.picked_up ? { picked_up_note: behaviour.note } : {}) } as T;
+      }
       return undefined as T;
     },
   };
@@ -77,7 +82,7 @@ function fakes(): { api: WorkApi; requests: Request[]; uploads: Array<{ name: st
       brain.push(ids);
     },
   };
-  return { api, requests, uploads, brain, uploader };
+  return { api, requests, uploads, brain, uploader, behaviour };
 }
 
 const repo = (): RepoContext => ({
@@ -629,5 +634,255 @@ describe('the local copy of the pick-up', () => {
     expect(puts(f)).toHaveLength(1);
     expect(readPickupIndex(paths).folders).toEqual({});
     expect(readWatcherStatus(paths)?.last_error?.code).toBe('api_500');
+  });
+});
+
+describe('a pick-up made from the local copy', () => {
+  const OTHER = 'cccccccc-1111-2222-3333-444444444444';
+  const picked = (f: ReturnType<typeof fakes>): Array<{ path: string; picked_up?: { work_id: string; at: string } }> =>
+    puts(f).map((request) => ({ path: request.path, picked_up: (request.body as { picked_up?: { work_id: string; at: string } }).picked_up }));
+  const pickupAt = (offsetMs: number): Date => new Date(clock + offsetMs);
+
+  it('is sent with the state write of the one session that started here around that time, and then forgotten', async () => {
+    const at = pickupAt(0).toISOString();
+    recordPickup(paths, followed, 'wrk_shown1234567', new Date(at));
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'new session'));
+    const f = fakes();
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    expect(picked(f)).toEqual([{ path: `/v1/work/sessions/claude_code/${INSIDE}/state`, picked_up: { work_id: 'wrk_shown1234567', at } }]);
+    expect(readPickups(paths)).toEqual({});
+    // A second session in the folder is not told as having picked it up.
+    writeFileSync(recordPath(OTHER), user(OTHER, followed, 'another one'));
+    clock += 20_000;
+    await watcher.tick();
+    expect(picked(f).filter((entry) => entry.picked_up)).toHaveLength(1);
+  });
+
+  it('covers a session that started before the pick-up as well as after it, and not one that started long before or after', async () => {
+    // The session's first line is a minute before the clock; a pick-up 8 minutes later is still its own, one 20 minutes later is not.
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'early'));
+    recordPickup(paths, followed, 'wrk_shown1234567', pickupAt(8 * 60_000));
+    const f = fakes();
+    clock += 9_000;
+    await watcherWith(f).tick();
+    expect(picked(f)[0]?.picked_up?.work_id).toBe('wrk_shown1234567');
+
+    rmSync(recordPath(INSIDE));
+    clearPickup(paths, followed);
+    recordPickup(paths, followed, 'wrk_late12345678', pickupAt(30 * 60_000));
+    const g = fakes();
+    writeFileSync(recordPath(OTHER), user(OTHER, followed, 'too early for it'));
+    clock += 9_000;
+    await watcherWith(g).tick();
+    expect(picked(g).filter((entry) => entry.picked_up)).toEqual([]);
+  });
+
+  it('is not sent for a session that resumed another, nor one in a linked worktree, and a record older than 10 minutes is dropped', async () => {
+    recordPickup(paths, followed, 'wrk_shown1234567', pickupAt(0));
+    // A record whose first line carries another session's id is a resumed session.
+    writeFileSync(recordPath(INSIDE), user('ffffffff-1111-2222-3333-444444444444', followed, 'copied history') + user(INSIDE, followed, 'resumed'));
+    const f = fakes();
+    clock += 9_000;
+    await watcherWith(f).tick();
+    expect(picked(f).filter((entry) => entry.picked_up)).toEqual([]);
+    expect(Object.keys(readPickups(paths))).toHaveLength(1);
+
+    rmSync(recordPath(INSIDE));
+    writeFileSync(recordPath(OTHER), user(OTHER, followed, 'in a worktree'));
+    const linkedRepo = (): RepoContext => ({ ...repo(), linkedWorktree: true });
+    const g = fakes();
+    clock += 9_000;
+    await new Watcher({ paths, api: g.api, uploader: g.uploader, state: readWatcherState(paths), now: () => clock, repo: linkedRepo, config }).tick();
+    expect(picked(g).filter((entry) => entry.picked_up)).toEqual([]);
+
+    clock += 11 * 60_000;
+    expect(freshPickupFor(paths, followed, clock)).toBeNull();
+    expect(readPickups(paths)).toEqual({});
+  });
+
+  it('keeps the note the server gives for a pick-up it did not use, in the status, and never fails the write', async () => {
+    const f = fakes();
+    f.behaviour.note = 'The work shown was closed in the meantime.';
+    recordPickup(paths, followed, 'wrk_shown1234567', pickupAt(0));
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'new session'));
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    expect(puts(f)).toHaveLength(1);
+    expect(readWatcherStatus(paths)?.pickup_notes).toEqual([{ folder: followed, note: 'The work shown was closed in the meantime.', at: expect.any(String) }]);
+    expect(readWatcherStatus(paths)?.last_error).toBeNull();
+    let text = '';
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string) => { text += String(chunk); return true; }) as never);
+    try {
+      await cmdWatch(['status'], { paths, processes: { alive: () => false } });
+    } finally {
+      out.mockRestore();
+    }
+    expect(text).toContain(`Last pick-up note for ${followed}: The work shown was closed in the meantime.`);
+    // A later pick-up that was used clears it; a restart keeps what it had.
+    expect(readWatcherStatus(paths)?.pickup_notes).toHaveLength(1);
+    f.behaviour.note = null;
+    recordPickup(paths, followed, 'wrk_shown1234567', pickupAt(10_000));
+    writeFileSync(recordPath(OTHER), user(OTHER, followed, 'second'));
+    (watcher as unknown as { lastDiscover: number }).lastDiscover = Number.NEGATIVE_INFINITY;
+    clock += 12_000;
+    await watcher.tick();
+    expect(readWatcherStatus(paths)?.pickup_notes).toEqual([]);
+  });
+
+  it('refreshes the folder\'s copy at once when the server joined the session to the work, even inside the usual gap', async () => {
+    const f = fakes();
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'first'));
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    const gets = (): number => f.requests.filter((request) => request.method === 'GET').length;
+    expect(gets()).toBe(1);
+    f.behaviour.join = true;
+    recordPickup(paths, followed, 'wrk_shown1234567', pickupAt(0));
+    writeFileSync(recordPath(OTHER), user(OTHER, followed, 'second'));
+    (watcher as unknown as { lastDiscover: number }).lastDiscover = Number.NEGATIVE_INFINITY;
+    clock += 3_000; // inside the 6 second gap since the last refresh
+    await watcher.tick();
+    expect(picked(f).at(-1)?.picked_up?.work_id).toBe('wrk_shown1234567');
+    expect(gets()).toBe(2);
+  });
+});
+
+describe('the copy keeps the work with something in it', () => {
+  const workOf = (id: string, asked: string[], status = 'open'): ResumeResult =>
+    ({ ...RESUME, work: { id, title: { text: 'T', flag: null }, status, repository_label: 'demo', branch: 'feature', state: { asked, reported: [], tasks: [], turn_finished: true }, state_at: '2026-12-02T10:00:00Z', notes: null, notes_version: 0, notes_at: null } }) as unknown as ResumeResult;
+
+  it('is not replaced by an empty work born under the asker, and says so in the index', async () => {
+    const f = fakes();
+    f.behaviour.resume = workOf('wrk_old123456789', ['the real work']);
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'first'));
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    const earlier = findPickup(paths, followed)!;
+    expect(earlier.entry).toMatchObject({ work_id: 'wrk_old123456789', work_open: true, empty: false });
+    expect(earlier.text).toContain('the real work');
+
+    // The asker's own new work: nothing asked, nothing reported.
+    f.behaviour.resume = workOf('wrk_newborn12345', []);
+    writeFileSync(recordPath(OTHER_ID), user(OTHER_ID, followed, 'new session'));
+    clock += 9_000;
+    await watcherWith(f).tick();
+    const kept = findPickup(paths, followed)!;
+    expect(kept.text).toBe(earlier.text);
+    expect(kept.entry.work_id).toBe('wrk_old123456789');
+    expect(kept.entry.newer_empty_work?.work_id).toBe('wrk_newborn12345');
+
+    let text = '';
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string) => { text += String(chunk); return true; }) as never);
+    try {
+      await cmdWatch(['status'], { paths, processes: { alive: () => false } });
+    } finally {
+      out.mockRestore();
+    }
+    expect(text).toContain('kept, because the newer work wrk_newborn12345 is empty');
+  });
+
+  it('is replaced when the newer work has something in it, when the earlier work is closed, or when the earlier copy held nothing', async () => {
+    const run = async (earlier: ResumeResult, later: ResumeResult, expected: string): Promise<void> => {
+      rmSync(join(home, '.stack'), { recursive: true, force: true });
+      const f = fakes();
+      f.behaviour.resume = earlier;
+      writeFileSync(recordPath(INSIDE), user(INSIDE, followed, `first ${expected}`));
+      clock += 20_000;
+      const first = watcherWith(f);
+      await first.tick();
+      f.behaviour.resume = later;
+      appendFileSync(recordPath(INSIDE), user(INSIDE, followed, 'again'));
+      clock += 62_000; // the copy is read again at most once a minute
+      await first.tick();
+      clock += 9_000;
+      await first.tick();
+      expect(findPickup(paths, followed)?.entry.work_id, expected).toBe(expected);
+    };
+    await run(workOf('wrk_old123456789', ['real']), workOf('wrk_new123456789', ['has content']), 'wrk_new123456789');
+    await run(workOf('wrk_old123456789', ['real'], 'closed'), workOf('wrk_new123456789', []), 'wrk_new123456789');
+    await run(workOf('wrk_old123456789', []), workOf('wrk_new123456789', []), 'wrk_new123456789');
+    // The same work, refreshed, is always written.
+    await run(workOf('wrk_old123456789', ['real']), workOf('wrk_old123456789', []), 'wrk_old123456789');
+  });
+});
+
+const OTHER_ID = 'dddddddd-1111-2222-3333-444444444444';
+
+describe('how often the copy of the pick-up is read', () => {
+  const gets = (f: ReturnType<typeof fakes>): number => f.requests.filter((request) => request.method === 'GET' && request.path === '/v1/work/resume').length;
+
+  it('is once a minute at most: 20 state writes within a minute are one read, and the next change after the minute is another', async () => {
+    expect(PICKUP_REFRESH_MS).toBe(60_000);
+    const f = fakes();
+    const watcher = watcherWith(f);
+    const ids = Array.from({ length: 20 }, (_, i) => `eeee${String(i).padStart(4, '0')}-1111-2222-3333-444444444444`);
+    for (const id of ids) {
+      writeFileSync(recordPath(id), user(id, followed, `session ${id}`));
+      (watcher as unknown as { lastDiscover: number }).lastDiscover = Number.NEGATIVE_INFINITY;
+      clock += 2_500;
+      await watcher.tick();
+    }
+    expect(puts(f)).toHaveLength(20);
+    expect(gets(f)).toBe(1);
+    // The writes since that read changed something, so one more read follows once the minute is up, and only then.
+    clock += PICKUP_REFRESH_MS;
+    await watcher.tick();
+    expect(gets(f)).toBe(2);
+    clock += PICKUP_REFRESH_MS;
+    await watcher.tick();
+    expect(gets(f)).toBe(2);
+  }, 60_000);
+
+  it('is not read after a write that changed nothing, even once the minute has passed', async () => {
+    const f = fakes();
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'hello'));
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    expect(gets(f)).toBe(1);
+    // The record is touched, the state it makes is the same.
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(recordPath(INSIDE), later, later);
+    clock += PICKUP_REFRESH_MS + 1_000;
+    await watcher.tick();
+    clock += 9_000;
+    await watcher.tick();
+    expect(puts(f)).toHaveLength(2);
+    expect(gets(f)).toBe(1);
+  });
+
+  it('is read at once when a session is joined to the work a pick-up showed, inside the minute', async () => {
+    const f = fakes();
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'first'));
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    expect(gets(f)).toBe(1);
+    f.behaviour.join = true;
+    recordPickup(paths, followed, 'wrk_shown1234567', new Date(clock));
+    writeFileSync(recordPath('ffff0000-1111-2222-3333-444444444444'), user('ffff0000-1111-2222-3333-444444444444', followed, 'second'));
+    (watcher as unknown as { lastDiscover: number }).lastDiscover = Number.NEGATIVE_INFINITY;
+    clock += 3_000;
+    await watcher.tick();
+    expect(gets(f)).toBe(2);
+  });
+
+  it('is read when a session ends, even though its last state is the one already sent and the minute has not passed', async () => {
+    const f = fakes();
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'working'));
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    expect(gets(f)).toBe(1);
+    // Twenty minutes quiet: the final write carries the same state, and the copy is read again for it.
+    clock += 21 * 60_000;
+    await watcher.tick();
+    expect(puts(f).at(-1)?.body).toMatchObject({ ended: true });
+    expect(gets(f)).toBe(2);
   });
 });

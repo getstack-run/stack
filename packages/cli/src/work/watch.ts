@@ -230,7 +230,7 @@ export async function cmdWatch(argv: string[], options: WatchOptions = {}): Prom
         ended_sent_at: session.ended_sent_at ?? null,
       }));
     const lastError = status?.last_error ?? state.last_error;
-    if (json) return printJson({ running: pid !== null, pid, folders: config?.folders ?? [], machine_label: config?.machine_label ?? null, status, sessions, last_error: lastError, pickup: readPickupIndex(paths).folders });
+    if (json) return printJson({ running: pid !== null, pid, folders: config?.folders ?? [], machine_label: config?.machine_label ?? null, status, sessions, last_error: lastError, pickup: readPickupIndex(paths).folders, pickup_notes: status?.pickup_notes ?? [] });
     out(pid !== null ? `The watcher is running (pid ${pid}).` : 'The watcher is not running.');
     out(config ? `Machine label: ${config.machine_label}\nFolders:\n${config.folders.map((folder) => `  ${folder}`).join('\n') || '  none'}` : `Not turned on: ${invokeHint('watch on --folder <path>')}`);
     const lastPass = status?.last_pass_at ?? state.last_run_at;
@@ -238,7 +238,8 @@ export async function cmdWatch(argv: string[], options: WatchOptions = {}): Prom
     if (status?.catching_up) out(`Catching up: ${status.catching_up.done} of ${status.catching_up.total} sessions`);
     for (const session of sessions) out(`  ${session.session}: ${session.state_writes} state writes, last ${session.last_state_at ? when(session.last_state_at) : 'none yet'}; ${session.transcript_parts_uploaded} transcript parts, last upload ${session.last_upload_at ? when(session.last_upload_at) : 'none yet'}`);
     const copies = Object.entries(readPickupIndex(paths).folders);
-    out(copies.length ? `Kept locally in ${pickupDir(paths)}: a pick-up copy for ${copies.length} folder${copies.length === 1 ? '' : 's'}\n${copies.map(([folder, entry]) => `  ${folder}: written ${when(entry.written_at)} (${ageOf(entry.written_at)})`).join('\n')}` : 'Kept locally: no pick-up copies yet.');
+    out(copies.length ? `Kept locally in ${pickupDir(paths)}: a pick-up copy for ${copies.length} folder${copies.length === 1 ? '' : 's'}\n${copies.map(([folder, entry]) => `  ${folder}: written ${when(entry.written_at)} (${ageOf(entry.written_at)})${entry.work_id ? `, work ${entry.work_id}` : ''}${entry.newer_empty_work ? `; kept, because the newer work ${entry.newer_empty_work.work_id} is empty` : ''}`).join('\n')}` : 'Kept locally: no pick-up copies yet.');
+    for (const note of status?.pickup_notes ?? []) out(`Last pick-up note for ${note.folder}: ${note.note} (${when(note.at)})`);
     out(lastError ? `Last error: ${lastError.code} at ${when(lastError.at)}${lastError.code === 'auth' || lastError.code === 'invalid_grant' || lastError.code === 'not_signed_in' ? `. Sign in again with ${invokeHint('auth login')}, then ${invokeHint('watch on')}.` : ''}` : 'Last error: none');
     return;
   }

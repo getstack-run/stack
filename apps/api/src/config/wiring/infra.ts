@@ -129,7 +129,12 @@ export function createConfiguredKms(input: ConfiguredKmsInput): KmsService {
     keyFile: input.keyFile,
     keyEncryptionKey: input.keyEncryptionKey,
   });
-  if (selection.kind !== 'none') return new KmsService(selection.config);
+  if (selection.kind !== 'none') {
+    const kms = new KmsService(selection.config);
+    // The hourly count of key-service calls is what the AWS bill follows.
+    if (kms.providerKind === 'aws-kms') kms.startKeyServiceReport((line) => console.log(line));
+    return kms;
+  }
   if (input.nodeEnv === 'production') {
     throw new Error(
       '[BOOT] AWS_KMS_KEY_ID is required in production, or a key-encryption key (STACK_KEY_FILE or STACK_KEY_ENCRYPTION_KEY)',

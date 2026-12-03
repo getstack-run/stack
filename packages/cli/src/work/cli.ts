@@ -5,12 +5,13 @@ import { api, apiWithOldRoute } from '../api.js';
 import { flag, positional, takeSwitch } from '../account-args.js';
 import { invokeHint } from '../auth.js';
 import { fmt, printJson, printTable } from '../format.js';
-import { repoContext, type RepoContext } from './git.js';
+import { repoContext, repoIdentity, type RepoContext } from './git.js';
 import { workPaths, type WorkPaths } from './local.js';
 import { redact } from './redact.js';
 import { FROM_EARLIER_SESSIONS, day, firstLine, flagged, out, safe, when, type FlaggedText } from './render.js';
 import { confirmYes, type ConfirmOptions } from './prompt.js';
-import { askServer, localCopy } from './resume.js';
+import { askServer, FALLBACK_LOCK_WAIT_MS, localCopy } from './resume.js';
+import { findPickup } from './pickup.js';
 import { todoSectionOf } from './pickup.js';
 import { exit } from '../exit.js';
 import { requireSession, serverSessionId } from './session.js';
@@ -81,7 +82,7 @@ export async function cmdWork(argv: string[], options: CommandOptions = {}): Pro
     const status = flag(args, '--status');
     const all = takeSwitch(args, '--all');
     noExtra(args, 'work list');
-    const context = options.context ?? repoContext(options.cwd ?? process.cwd());
+    const context = options.context ?? repoIdentity(options.cwd ?? process.cwd());
     const result = await api<{ work: WorkRow[] }>('GET', '/v1/work', { query: { status, repository_key: all ? undefined : context.key.key } });
     if (json) return printJson(result);
     out(FROM_EARLIER_SESSIONS);
@@ -203,12 +204,14 @@ export async function cmdTodo(argv: string[], options: CommandOptions = {}): Pro
   if (sub === 'list') {
     const all = takeSwitch(args, '--all');
     noExtra(args, 'todo list');
-    const answer = await askServer<{ todos?: TodoRow[]; owed?: TodoRow[] }>('GET', '/v1/work/todos', { state: all ? 'all' : 'open' }, '/v1/work/owed');
+    const paths = options.paths ?? workPaths();
+    const cwd = options.cwd ?? process.cwd();
+    const answer = await askServer<{ todos?: TodoRow[]; owed?: TodoRow[] }>('GET', '/v1/work/todos', { state: all ? 'all' : 'open' }, '/v1/work/owed', findPickup(paths, cwd) ? { lockTimeoutMs: FALLBACK_LOCK_WAIT_MS } : {});
     if (!answer.ok) {
-      const copy = localCopy(options.paths ?? workPaths(), options.cwd ?? process.cwd(), answer.reason);
+      const copy = localCopy(paths, cwd, answer);
       if (!copy) return exit(1);
       const section = todoSectionOf(copy.text);
-      if (json) return printJson({ fallback: true, reason: answer.reason, written_at: copy.written_at, todos: section });
+      if (json) return printJson({ fallback: true, kind: answer.kind, reason: answer.reason, written_at: copy.written_at, todos: section });
       out(`${copy.head}${all ? ' Only open items are kept locally; closed ones need STACK.' : ''}\n\n${FROM_EARLIER_SESSIONS}\n${section ?? 'The to-do list is empty.'}`);
       return;
     }
@@ -228,7 +231,7 @@ export async function cmdTodo(argv: string[], options: CommandOptions = {}): Pro
     const workId = flag(args, '--work');
     noExtra(args, 'todo open');
     if (owner !== 'person' && owner !== 'agent') throw new Error('Invalid input: --owner person|agent is required (whom the item is for)');
-    const context = options.context ?? repoContext(options.cwd ?? process.cwd());
+    const context = options.context ?? repoIdentity(options.cwd ?? process.cwd());
     const body = { text: redact(text), owner_kind: owner, ...(workId ? { work_id: workId } : { repository_key: context.key.key, folder_label: redact(context.key.label).slice(0, 200) }), source: 'session' };
     const item = await apiWithOldRoute<TodoRow>('POST', '/v1/work/todos', '/v1/work/owed', { body });
     if (json) return printJson(item);

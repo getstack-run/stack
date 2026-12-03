@@ -64,6 +64,8 @@ export const LOCK_STALE_MS = 30_000;
 /** The short wait for the lock a second time, once the file shows another process has renewed the sign-in. */
 export const LOCK_RETAKE_TIMEOUT_MS = 2_000;
 export const LOCK_FILE_NAME = 'credentials.lock';
+/** How many creates in a row may fail with no lock file in sight before the folder is taken to be unwritable. */
+export const LOCK_UNWRITABLE_TRIES = 4;
 
 /**
  * The sign-in could not be renewed because the lock that keeps two processes from spending the same refresh token could
@@ -103,6 +105,8 @@ type Taken = 'held' | 'busy';
 async function takeLock(lockPath: string, timeoutMs: number): Promise<Taken> {
   const { writeFile, stat, unlink } = await import('node:fs/promises');
   const deadline = Date.now() + timeoutMs;
+  /** Tries in a row that failed to create the lock while no lock file was there to wait for. */
+  let withoutHolder = 0;
   while (Date.now() < deadline) {
     try {
       // An exclusive create, readable by its owner only, holding the process id.
@@ -118,8 +122,14 @@ async function takeLock(lockPath: string, timeoutMs: number): Promise<Taken> {
           await unlink(lockPath).catch(() => undefined);
           continue;
         }
+        withoutHolder = 0;
       } catch {
-        continue; // the lock went away between the failed create and the look: take it
+        // There is no lock file to wait for. For EEXIST it went away between the failed create and the look: take it. For EPERM and EBUSY
+        // it is either a create that met a lock being made or removed (it passes in a moment) or a folder that cannot be written at all (it
+        // never does): after a few tries a day-long wait for a lock nobody holds is not the answer, so it says so.
+        if (code === 'EEXIST') continue;
+        withoutHolder += 1;
+        if (withoutHolder >= LOCK_UNWRITABLE_TRIES) throw new CredentialsLockError('unavailable', code ?? 'error');
       }
       await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_INTERVAL_MS));
     }

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, posix, win32 } from 'node:path';
 import { readJson, writeJson, writeText, type WorkPaths } from './local.js';
+import { PICKUP_JOIN_WINDOW_MS } from './pickup-wire.js';
 
 /**
  * The local copy of the pick-up. The watcher keeps, for every folder it follows, what `resume` prints for it, so a client that
@@ -15,6 +16,13 @@ export interface PickupEntry {
   written_at: string;
   repository_key: string;
   branch: string | null;
+  /** The work the copy shows, so a reader of the copy can say which work it picked up. */
+  work_id?: string | null;
+  /** Whether that work is open, and whether it holds nothing yet (nothing asked, nothing reported). */
+  work_open?: boolean;
+  empty?: boolean;
+  /** A newer work was found empty and the earlier copy was kept: which, and when. */
+  newer_empty_work?: { work_id: string; at: string };
 }
 
 export interface PickupIndex {
@@ -41,15 +49,92 @@ export function readPickupIndex(paths: WorkPaths): PickupIndex {
 }
 
 /** Writes the copy for one folder, then the index that names it, each through a temporary file and a rename. */
-export function writePickup(paths: WorkPaths, folder: string, text: string, meta: { repository_key: string; branch: string | null }, now: Date = new Date(), platform: NodeJS.Platform = process.platform): void {
+export interface PickupMeta {
+  repository_key: string;
+  branch: string | null;
+  work_id?: string | null;
+  work_open?: boolean;
+  empty?: boolean;
+}
+
+export function writePickup(paths: WorkPaths, folder: string, text: string, meta: PickupMeta, now: Date = new Date(), platform: NodeJS.Platform = process.platform): void {
   const key = flavourOf(platform).resolve(folder);
   const file = pickupFileName(key, platform);
   writeText(join(pickupDir(paths), file), text);
   const index = readPickupIndex(paths);
   // One entry for each folder, whichever way its case or slashes were written.
   for (const existing of Object.keys(index.folders)) if (fold(existing, platform) === fold(key, platform)) delete index.folders[existing];
-  index.folders[key] = { file, written_at: now.toISOString(), repository_key: meta.repository_key, branch: meta.branch };
+  index.folders[key] = {
+    file,
+    written_at: now.toISOString(),
+    repository_key: meta.repository_key,
+    branch: meta.branch,
+    ...(meta.work_id !== undefined ? { work_id: meta.work_id } : {}),
+    ...(meta.work_open !== undefined ? { work_open: meta.work_open } : {}),
+    ...(meta.empty !== undefined ? { empty: meta.empty } : {}),
+  };
   writeJson(pickupIndexFile(paths), index);
+}
+
+/** The index entry of a folder (exactly that folder, not one above it), with the key it is stored under. */
+export function entryFor(paths: WorkPaths, folder: string, platform: NodeJS.Platform = process.platform): { key: string; entry: PickupEntry } | null {
+  const index = readPickupIndex(paths);
+  for (const [key, entry] of Object.entries(index.folders)) if (fold(key, platform) === fold(folder, platform)) return { key, entry };
+  return null;
+}
+
+/** Notes on the index entry of a folder that the earlier copy was kept because the newer work was empty. */
+export function noteEmptyNewerWork(paths: WorkPaths, folder: string, work_id: string, now: Date, platform: NodeJS.Platform = process.platform): void {
+  const found = entryFor(paths, folder, platform);
+  if (!found) return;
+  const index = readPickupIndex(paths);
+  index.folders[found.key] = { ...found.entry, newer_empty_work: { work_id, at: now.toISOString() } };
+  writeJson(pickupIndexFile(paths), index);
+}
+
+// ── Picked up from the local copy ─────────────────────────────────────
+
+/**
+ * When `resume` printed from the local copy it could not tell the server which work it showed. It records that here, per folder, and
+ * the watcher sends it with the next state write of the session that started there (`picked_up`). Readable by its owner only.
+ */
+export interface PickupRecord {
+  work_id: string;
+  at: string;
+  folder: string;
+}
+
+export const pickupsFile = (paths: WorkPaths): string => join(paths.workDir, 'pickups.json');
+
+export function readPickups(paths: WorkPaths): Record<string, PickupRecord> {
+  const stored = readJson<{ entries?: Record<string, PickupRecord> }>(pickupsFile(paths));
+  return stored && typeof stored.entries === 'object' && stored.entries !== null ? stored.entries : {};
+}
+
+export function recordPickup(paths: WorkPaths, folder: string, workId: string, now: Date = new Date(), platform: NodeJS.Platform = process.platform): void {
+  const entries = readPickups(paths);
+  for (const key of Object.keys(entries)) if (fold(key, platform) === fold(folder, platform)) delete entries[key];
+  entries[folder] = { work_id: workId, at: now.toISOString(), folder };
+  writeJson(pickupsFile(paths), { version: 1, entries: dropOld(entries, now.getTime()) });
+}
+
+function dropOld(entries: Record<string, PickupRecord>, nowMs: number): Record<string, PickupRecord> {
+  return Object.fromEntries(Object.entries(entries).filter(([, entry]) => nowMs - Date.parse(entry.at) <= PICKUP_JOIN_WINDOW_MS));
+}
+
+/** The record for a folder if it is still fresh, dropping every record older than the window. */
+export function freshPickupFor(paths: WorkPaths, folder: string, nowMs: number, platform: NodeJS.Platform = process.platform): PickupRecord | null {
+  const all = readPickups(paths);
+  const fresh = dropOld(all, nowMs);
+  if (Object.keys(fresh).length !== Object.keys(all).length) writeJson(pickupsFile(paths), { version: 1, entries: fresh });
+  for (const [key, entry] of Object.entries(fresh)) if (fold(key, platform) === fold(folder, platform)) return entry;
+  return null;
+}
+
+export function clearPickup(paths: WorkPaths, folder: string, platform: NodeJS.Platform = process.platform): void {
+  const entries = readPickups(paths);
+  for (const key of Object.keys(entries)) if (fold(key, platform) === fold(folder, platform)) delete entries[key];
+  writeJson(pickupsFile(paths), { version: 1, entries });
 }
 
 export interface FoundPickup {
@@ -79,6 +164,7 @@ export function findPickup(paths: WorkPaths, cwd: string, platform: NodeJS.Platf
 
 export function removePickups(paths: WorkPaths): void {
   rmSync(pickupDir(paths), { recursive: true, force: true });
+  rmSync(pickupsFile(paths), { force: true });
 }
 
 /** How long ago, in words a person reads. */

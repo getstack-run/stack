@@ -79,6 +79,7 @@ export async function startCmekMigration(deps: {
     cmekSubscriber.on('message', (channel: string, message: string) => {
       if (channel === 'stack:cmek-updated' && message) {
         cmekResolverCache.delete(message);
+        cmekKms.forgetOperator(message);
       }
     });
 
