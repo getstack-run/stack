@@ -240,7 +240,7 @@ export async function cmdWatch(argv: string[], options: WatchOptions = {}): Prom
     const copies = Object.entries(readPickupIndex(paths).folders);
     out(copies.length ? `Kept locally in ${pickupDir(paths)}: a pick-up copy for ${copies.length} folder${copies.length === 1 ? '' : 's'}\n${copies.map(([folder, entry]) => `  ${folder}: written ${when(entry.written_at)} (${ageOf(entry.written_at)})${entry.work_id ? `, work ${entry.work_id}` : ''}${entry.newer_empty_work ? `; kept, because the newer work ${entry.newer_empty_work.work_id} is empty` : ''}`).join('\n')}` : 'Kept locally: no pick-up copies yet.');
     for (const note of status?.pickup_notes ?? []) out(`Last pick-up note for ${note.folder}: ${note.note} (${when(note.at)})`);
-    out(lastError ? `Last error: ${lastError.code} at ${when(lastError.at)}${lastError.code === 'auth' || lastError.code === 'invalid_grant' || lastError.code === 'not_signed_in' ? `. Sign in again with ${invokeHint('auth login')}, then ${invokeHint('watch on')}.` : ''}` : 'Last error: none');
+    out(lastError ? `Last error: ${lastError.code}${lastError.detail ? ` (${lastError.detail})` : ''} at ${when(lastError.at)}${lastError.code === 'auth' || lastError.code === 'invalid_grant' || lastError.code === 'not_signed_in' ? `. Sign in again with ${invokeHint('auth login')}, then ${invokeHint('watch on')}.` : ''}` : 'Last error: none');
     return;
   }
 

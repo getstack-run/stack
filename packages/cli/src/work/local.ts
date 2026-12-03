@@ -158,10 +158,17 @@ export interface SessionMemory {
   open_chars?: number;
 }
 
+/** The last error: its code, when, and for an API refusal the server's own code and message (a field name, never content). */
+export interface LastError {
+  code: string;
+  at: string;
+  detail?: string;
+}
+
 export interface WatcherState {
   version: 1;
   sessions: Record<string, SessionMemory>;
-  last_error: { code: string; at: string } | null;
+  last_error: LastError | null;
   last_run_at: string | null;
 }
 
@@ -216,7 +223,7 @@ export interface WatcherStatus {
   writes_total: number;
   /** Records the watcher found already quiet, sent once each as a plain write: `done` of `total`. Null when it has caught up. */
   catching_up: { done: number; total: number } | null;
-  last_error: { code: string; at: string } | null;
+  last_error: LastError | null;
   /** The last note the server gave for a pick-up it did not use, one for each folder. */
   pickup_notes: Array<{ folder: string; note: string; at: string }>;
   sessions: Array<{

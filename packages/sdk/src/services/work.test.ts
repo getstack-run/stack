@@ -61,6 +61,16 @@ describe('WorkService', () => {
     expect(calls[5]).toMatchObject({ method: 'GET', path: '/v1/work/board' });
   });
 
+  it('sends record only when it is given, as true or false', async () => {
+    const calls = stubFetch({ status: 200, body: { todos: [], owed: [], work: null } });
+    await stack().work.resume({ repository_key: KEY });
+    await stack().work.resume({ repository_key: KEY, record: false });
+    await stack().work.resume({ repository_key: KEY, record: true });
+    expect(new URLSearchParams(calls[0]!.search).has('record')).toBe(false);
+    expect(new URLSearchParams(calls[1]!.search).get('record')).toBe('false');
+    expect(new URLSearchParams(calls[2]!.search).get('record')).toBe('true');
+  });
+
   it('writes a session state to the path the client and its session id make, encoding the id', async () => {
     const calls = stubFetch({ status: 200, body: { work_id: WORK, session_id: SESSION, todos: [], owed: [], todo_open: 0, overlaps: [], lost_units: [] } });
     const result = await stack().work.putSessionState('codex', 'a/b', {

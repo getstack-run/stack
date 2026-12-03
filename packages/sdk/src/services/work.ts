@@ -214,6 +214,11 @@ export interface WorkResumeQuery {
   repository_key: string;
   branch?: string;
   work_id?: string;
+  /**
+   * Remember this read as the person's pick-up in the folder, so the next new session they start there joins the work it showed. Default
+   * true. Pass `false` for a background read that only refreshes a copy: it reads the pick-up and records nothing.
+   */
+  record?: boolean;
 }
 
 /** The pick-up: open to-do items first, then the work, the tail of its last session, its transcripts, and live claims and held units in the repository. */
@@ -508,7 +513,7 @@ export class WorkService {
 
   /** The pick-up for a repository: open to-do items first, then the work, the tail of its last session, its transcripts, live claims and held units. */
   async resume(query: WorkResumeQuery, options?: WorkCallOptions): Promise<WorkResumeResult> {
-    return this.client.get<WorkResumeResult>('/v1/work/resume', { repository_key: query.repository_key, branch: query.branch, work_id: query.work_id }, passport(options));
+    return this.client.get<WorkResumeResult>('/v1/work/resume', { repository_key: query.repository_key, branch: query.branch, work_id: query.work_id, record: query.record === undefined ? undefined : String(query.record) }, passport(options));
   }
 
   async list(query: ListWorkQuery = {}, options?: WorkCallOptions): Promise<{ work: Work[] }> {

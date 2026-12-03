@@ -21,7 +21,8 @@ import { ClaudeCodeReader } from './records/claude-code.js';
 import { CodexReader, readCodexRollout } from './records/codex.js';
 import { pushBytes } from './records/shared.js';
 import { clearPickup, entryFor, freshPickupFor, noteEmptyNewerWork, writePickup } from './pickup.js';
-import { PICKUP_JOIN_WINDOW_MS, joinedWorkId, pickedUpField, pickedUpNote } from './pickup-wire.js';
+import { NO_RECORD_QUERY, PICKUP_JOIN_WINDOW_MS, joinedWorkId, pickedUpField, pickedUpNote } from './pickup-wire.js';
+import { clampStateWrite } from './limits.js';
 import type { PutWorkSessionStateResult } from '@getstackrun/sdk';
 import { redact } from './redact.js';
 import { formatResume, type ResumeResult } from './resume.js';
@@ -54,6 +55,11 @@ export const UPLOADS_PER_MINUTE = 30;
 const SAVE_EVERY_MS = 5_000;
 /** A folder's local copy of the pick-up is read again at most this often: it is a fallback for clients with no network, and each read costs the server. */
 export const PICKUP_REFRESH_MS = 60_000;
+/**
+ * A folder's copy is read once more this long after its last state write: the server's live window for a session just seen (60 s) and a
+ * margin. A session killed there has a work of its own that the pick-up skips for that minute; the read after it shows the killed one.
+ */
+export const PICKUP_SETTLE_MS = 75_000;
 const WINDOW_BYTES = 64 * 1024 * 1024;
 const UPLOAD_RETRY_MS = 10 * 60_000;
 const BACKOFF_MS = 60_000;
@@ -275,6 +281,8 @@ export class Watcher {
   /** Folders whose state was written and whose local copy of the pick-up is to be refreshed. */
   private readonly pickupDue = new Map<string, { repositoryKey: string; branch: string | null; force: boolean }>();
   private readonly pickupAt = new Map<string, number>();
+  /** The last state write of each folder, until a read of its copy has been made PICKUP_SETTLE_MS after it. */
+  private readonly pickupSettle = new Map<string, { at: number; repositoryKey: string; branch: string | null }>();
   /** The last note the server gave, for each folder, for a `picked_up` it did not use. */
   private readonly pickupNotes = new Map<string, { note: string; at: string }>();
   private backlogTotal = 0;
@@ -314,12 +322,15 @@ export class Watcher {
     if (error instanceof TokenSourceError) code = error.code;
     else if (error instanceof WorkApiError) code = `api_${error.status}`;
     else if (error instanceof WatcherStop) code = error.code;
-    this.deps.state.last_error = { code, at: new Date(now).toISOString() };
+    // For an API refusal the server's own code and message are kept: a validation message names a field, never content.
+    const detail = error instanceof WorkApiError ? redact(`${error.code ?? ''} ${error.message}`.trim()).slice(0, 300) : undefined;
+    this.deps.state.last_error = { code, at: new Date(now).toISOString(), ...(detail ? { detail } : {}) };
     this.dirtyState = true;
     this.deps.log?.(code);
     const authLost = (error instanceof TokenSourceError && (error.code === 'invalid_grant' || error.code === 'not_signed_in')) || (error instanceof WorkApiError && error.status === 401);
     if (authLost) this.fatal = code === 'api_401' ? 'auth' : code;
-    if (t && error instanceof WorkApiError && (error.status === 429 || error.status >= 500)) t.holdUntil = now + BACKOFF_MS;
+    // A refusal of the write itself (400) is not retried on every pass: it would be refused again, ten times a minute.
+    if (t && error instanceof WorkApiError && (error.status === 400 || error.status === 429 || error.status >= 500)) t.holdUntil = now + BACKOFF_MS;
   }
 
   // ── Finding records ─────────────────────────────────────────────────
@@ -596,6 +607,17 @@ export class Watcher {
    * route, kept on disk so a client with no network still finds it. At most once a minute for a folder, and only after a write that changed
    * something; no model, not metered.
    */
+  /** One read of the pick-up for a folder, written to its copy; a failure is the watcher's error, not the caller's. */
+  private async readPickup(folder: string, due: { repositoryKey: string; branch: string | null }, now: number): Promise<void> {
+    this.pickupAt.set(folder, now);
+    try {
+      const result = await this.deps.api.call<ResumeResult>('GET', '/v1/work/resume', { query: { repository_key: due.repositoryKey, branch: due.branch ?? undefined, ...NO_RECORD_QUERY } });
+      if (result && (Array.isArray(result.todos) || Array.isArray(result.owed))) this.keepPickup(folder, due, result, now);
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
   private async refreshPickups(): Promise<void> {
     for (const [folder, due] of [...this.pickupDue]) {
       if (this.fatal) return;
@@ -603,13 +625,18 @@ export class Watcher {
       // A session just joined to the work a pick-up showed, or one that has ended, refreshes the copy at once; any other change waits for the minute.
       if (!due.force && now - (this.pickupAt.get(folder) ?? Number.NEGATIVE_INFINITY) < PICKUP_REFRESH_MS) continue;
       this.pickupDue.delete(folder);
-      this.pickupAt.set(folder, now);
-      try {
-        const result = await this.deps.api.call<ResumeResult>('GET', '/v1/work/resume', { query: { repository_key: due.repositoryKey, branch: due.branch ?? undefined } });
-        if (result && (Array.isArray(result.todos) || Array.isArray(result.owed))) this.keepPickup(folder, due, result, now);
-      } catch (error) {
-        this.fail(error);
-      }
+      await this.readPickup(folder, due, now);
+    }
+    // A folder whose sessions stopped writing is read once more after the settle time, unless a read has been made since: the one made at the
+    // last write may have shown an older work while the server still counted the session as live.
+    for (const [folder, last] of [...this.pickupSettle]) {
+      if (this.fatal) return;
+      const now = this.now();
+      if (now - last.at < PICKUP_SETTLE_MS) continue;
+      this.pickupSettle.delete(folder);
+      this.pickupDue.delete(folder);
+      if ((this.pickupAt.get(folder) ?? Number.NEGATIVE_INFINITY) >= last.at + PICKUP_SETTLE_MS) continue;
+      await this.readPickup(folder, last, now);
     }
   }
 
@@ -668,7 +695,7 @@ export class Watcher {
       // `at` is when the session last changed: the time of its last line, else the record's own time; never the time of this pass.
       const state = buildState(facts, ctx.summary, { now: isoOf(facts.lastAt, t.mtime) });
       const tail = tailOf(t.events, 0, { clientLabel: label, replyLabel: t.client === 'codex' ? 'Codex' : 'Claude' });
-      const body = redactDeep({
+      const body = clampStateWrite(redactDeep({
         state: toApiState(state, t.mtime),
         ...(tail ? { tail } : {}),
         repository_key: ctx.key.key,
@@ -682,7 +709,7 @@ export class Watcher {
         ended: endedWrite,
         ...pickedUpField(pickedUp),
         ...(SEND_SESSION_START && memory.started_at ? { started_at: isoOf(memory.started_at, t.mtime) } : {}),
-      });
+      }));
       t.lastWriteAt = now;
       const result = await this.deps.api.call<Pick<PutWorkSessionStateResult, 'work_id' | 'session_id'> & Partial<Pick<PutWorkSessionStateResult, 'joined_work_id' | 'picked_up_note'>>>('PUT', `/v1/work/sessions/${t.client}/${encodeURIComponent(sessionId)}/state`, { body });
       memory.record_seen = { size: t.size, mtime: t.mtime };
@@ -723,6 +750,7 @@ export class Watcher {
       // The copy is read again only when this write changed something for the folder, at once when it joined a session to a work or ended one.
       const changed = !earlierSent || earlierSent.work_id !== result.work_id || (earlierSent.tail ?? null) !== (memory.last_sent.tail ?? null) || withoutTime(earlierSent.state) !== withoutTime(memory.last_sent.state);
       const force = joinedWorkId(result) !== null || endedWrite;
+      this.pickupSettle.set(folder, { at: now, repositoryKey: ctx.key.key, branch: ctx.branch });
       if (changed || force) this.pickupDue.set(folder, { repositoryKey: ctx.key.key, branch: ctx.branch, force: force || (this.pickupDue.get(folder)?.force ?? false) });
       this.dirtyState = true;
     }

@@ -75,7 +75,8 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('PassportService block integration'
   it('writes real Redis revocation markers and publishes the committed cascade', async () => {
     await subscriber.subscribe(REVOCATION_CHANNEL);
     const eventPromise = new Promise<Record<string, unknown>>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Timed out waiting for revocation event')), 2_000);
+      // The event usually arrives in milliseconds; the bound is for a loaded machine (a release builds images beside the tests).
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for revocation event')), 15_000);
       subscriber.once('message', (_channel, body) => {
         clearTimeout(timer);
         resolve(JSON.parse(body) as Record<string, unknown>);

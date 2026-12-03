@@ -6,6 +6,12 @@
 /** A session that started within this long of a pick-up (before or after it) is the one that picked it up. */
 export const PICKUP_JOIN_WINDOW_MS = 10 * 60_000;
 
+/**
+ * The query that makes a pick-up read record nothing. The server remembers a pick-up of every read made as the person, so that the next new
+ * session in the folder joins the work shown; the watcher's own background reads must not plant one. `resume`, run by a client, sends nothing.
+ */
+export const NO_RECORD_QUERY: Record<string, string> = { record: 'false' };
+
 /** The state write's optional field naming the work a pick-up showed: `{ work_id, at }`. */
 export const PICKED_UP_FIELD = 'picked_up';
 

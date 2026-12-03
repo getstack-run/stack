@@ -145,7 +145,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('suspending an account revokes its 
     expect(await revokedAt(jtis.other)).toBeNull();
     expect(await redis.mget(`revoked:${jtis.one}`, `revoked:${jtis.two}`)).toEqual(['1', '1']);
     // The announcement arrives over Redis pub/sub: wait for it rather than a fixed time, which a busy machine outruns.
-    await vi.waitFor(() => expect(events.length).toBeGreaterThan(0), { timeout: 5_000, interval: 20 });
+    await vi.waitFor(() => expect(events.length).toBeGreaterThan(0), { timeout: 15_000, interval: 20 });
     expect(events).toEqual([
       expect.objectContaining({ type: 'bulk_operator', operator_id: operatorId, revoked_count: 2, reason: 'Account suspended' }),
     ]);

@@ -10,10 +10,12 @@ export type { EncryptionContext };
 export const DECRYPT_KEY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** The most unwrapped data keys, and the most reusable encrypt keys, kept in memory at once. */
 export const KEY_CACHE_MAX_ENTRIES = 5_000;
-/** How long one generated data key keeps sealing new values for the same context. */
-export const ENCRYPT_KEY_MAX_AGE_MS = 10 * 60 * 1000;
-/** How many values one generated data key may seal before a new one is made. */
-export const ENCRYPT_KEY_MAX_USES = 10_000;
+/** How long one generated data key keeps sealing new values for the same account and purpose. */
+export const ENCRYPT_KEY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** How many values one generated data key may seal before a new one is made (2^24; random 96-bit IVs stay safe far beyond it). */
+export const ENCRYPT_KEY_MAX_USES = 2 ** 24;
+/** The entries of a context that the key service sees: the account and the purpose, never the row. */
+const KEY_SERVICE_CONTEXT_FIELDS = ['operator_id', 'purpose'] as const;
 /** How often the key-service usage line is logged. */
 export const KEY_SERVICE_REPORT_INTERVAL_MS = 60 * 60 * 1000;
 /** Purposes shown by name in the usage line; the rest are folded into "other". */
@@ -96,6 +98,21 @@ export interface KeyServiceStats {
   hits: Record<string, number>;
   totalCalls: number;
   totalHits: number;
+}
+
+/** The part of a context the key service sees: only the account and the purpose, whichever are present. */
+export function reducedContext(ctx: EncryptionContext): EncryptionContext {
+  const reduced: EncryptionContext = {};
+  for (const field of KEY_SERVICE_CONTEXT_FIELDS) {
+    const value = ctx[field];
+    if (value !== undefined) reduced[field] = value;
+  }
+  return reduced;
+}
+
+/** A context handed to the key service, or none at all when it is empty. */
+function keyServiceContext(ctx: EncryptionContext | undefined): EncryptionContext | undefined {
+  return ctx && Object.keys(ctx).length > 0 ? ctx : undefined;
 }
 
 function purposeOf(context?: EncryptionContext): string {
@@ -191,13 +208,22 @@ export interface KmsConfig {
 }
 
 interface Envelope {
-  /** Envelope version — absent/1 means no context, 2 means context-bound. */
+  /**
+   * Envelope version — absent/1 means no context, 2 means context-bound, 3 means
+   * context-bound with the data key wrapped under the reduced context `kctx`.
+   */
   v?: number;
   iv: string;
   authTag: string;
   data: string;
   encryptedDataKey: string;
   ctx?: EncryptionContext;
+  /**
+   * Version 3 only: the context the data key was wrapped under at the key service, the
+   * `operator_id` and `purpose` entries of `ctx`. Stored so decrypt never re-derives what
+   * the key was wrapped under, and checked against `ctx` so it cannot be swapped.
+   */
+  kctx?: EncryptionContext;
   /**
    * The reference the provider needs to route the unwrap of
    * `encryptedDataKey` back to the key that wrapped it. For AWS KMS it is the
@@ -480,13 +506,14 @@ export class KmsService {
   }
 
   /**
-   * A data key for the platform default key and this context, reused while it
-   * is young and has sealed few values. The caller gets a copy to zero after use.
+   * A data key for the platform default key and this key-service context, reused
+   * while it is young and has sealed few values. The caller gets a copy to zero after use.
    */
   private async reusableDataKey(
     keyId: string,
     context: EncryptionContext | undefined,
     canonicalContext: string,
+    operatorId: string | undefined,
   ): Promise<{ plaintext: Buffer; wrapped: Buffer }> {
     const mapKey = `${keyId}\0${canonicalContext}`;
     for (;;) {
@@ -507,7 +534,7 @@ export class KmsService {
             const entry: EncryptEntry = {
               buffer: Buffer.from(generated.plaintext),
               wrapped: Buffer.from(generated.wrapped),
-              operatorId: context?.operator_id,
+              operatorId,
               createdAt: this.now(),
               uses: 0,
             };
@@ -517,7 +544,7 @@ export class KmsService {
             this.rememberUnwrapped(
               this.decryptCacheKey(entry.wrapped, canonicalContext, keyRef),
               generated.plaintext,
-              context?.operator_id,
+              operatorId,
             );
             return entry;
           })
@@ -547,8 +574,17 @@ export class KmsService {
   ): Promise<{ ciphertext: string; keyRef: string }> {
     const { keyId, platformOnly } = await this.resolveEncryptKey(context);
     const reusable = platformOnly && keyId === this.defaultKeyId;
+    // The platform key's data key is wrapped under the account and purpose alone, so one key serves
+    // every row of them; the row is still bound by the full context as AAD. Any other case keeps
+    // the full context at the key service, as before.
+    const kctx = reusable && context ? reducedContext(context) : undefined;
     const dataKey = reusable
-      ? await this.reusableDataKey(keyId, context, context ? canonicalize(context) : '')
+      ? await this.reusableDataKey(
+        keyId,
+        kctx ? keyServiceContext(kctx) : context,
+        kctx ? canonicalize(kctx) : context ? canonicalize(context) : '',
+        context?.operator_id,
+      )
       : await this.generateDataKey(keyId, context);
 
     let iv: Buffer;
@@ -572,12 +608,13 @@ export class KmsService {
     // to encode, and decrypt routes them to the default-region client.
     const keyRef = this.provider.routableKeyRef(keyId);
     const envelope: Envelope = {
-      v: context ? 2 : 1,
+      v: context ? (kctx ? 3 : 2) : 1,
       iv: iv.toString('base64'),
       authTag: authTag.toString('base64'),
       data: encrypted.toString('base64'),
       encryptedDataKey: dataKey.wrapped.toString('base64'),
       ...(context ? { ctx: context } : {}),
+      ...(kctx ? { kctx } : {}),
       ...(keyRef ? { keyRef } : {}),
     };
 
@@ -595,8 +632,14 @@ export class KmsService {
    * If KMS returns AccessDeniedException the customer has revoked our IAM
    * grant on their CMK — throw CmekRevokedError so the caller fail-closes
    * with 503 and the operator gets surfaced a remediation path.
+   *
+   * `options.fresh` reads the data key from the key service instead of memory.
    */
-  async decrypt(ciphertext: string, expectedContext?: EncryptionContext): Promise<string> {
+  async decrypt(
+    ciphertext: string,
+    expectedContext?: EncryptionContext,
+    options?: { fresh?: boolean },
+  ): Promise<string> {
     const envelope = JSON.parse(Buffer.from(ciphertext, 'base64').toString('utf8')) as Envelope;
 
     const envelopeCtx = envelope.ctx;
@@ -620,18 +663,31 @@ export class KmsService {
     const purpose = purposeOf(envelopeCtx);
     const canonicalContext = envelopeCtx ? canonicalize(envelopeCtx) : '';
 
+    // Version 3 wraps the data key under the reduced context it records. The record is trusted only
+    // when it is exactly what the full context reduces to, so it cannot be swapped for another.
+    let wrapContext: EncryptionContext | undefined = envelopeCtx;
+    let wrapCanonical = canonicalContext;
+    if (envelope.v === 3) {
+      if (!envelopeCtx || !envelope.kctx || !contextsMatch(envelope.kctx, reducedContext(envelopeCtx))) {
+        throw new Error('KMS decrypt: envelope key context does not match its context');
+      }
+      wrapContext = keyServiceContext(envelope.kctx);
+      wrapCanonical = canonicalize(envelope.kctx);
+    }
+
     // Only the platform default key is remembered: an envelope under any other
     // key ref, or of an operator with a customer key in play, always goes to the provider.
     const cacheable = (!envelope.keyRef
       || envelope.keyRef === this.provider.routableKeyRef(this.defaultKeyId))
       && await this.operatorUsesPlatformKey(envelopeCtx?.operator_id);
     const cacheKey = cacheable
-      ? this.decryptCacheKey(wrapped, canonicalContext, envelope.keyRef)
+      ? this.decryptCacheKey(wrapped, wrapCanonical, envelope.keyRef)
       : '';
 
     let dataKey: Buffer | undefined;
     let ownCopy = false;
-    if (cacheable) {
+    // `fresh` skips the memory and asks the key service, to prove a wrapped key really unwraps.
+    if (cacheable && !options?.fresh) {
       const hit = this.decryptCache.get(cacheKey);
       if (hit) {
         if (this.now() - hit.unwrappedAt < DECRYPT_KEY_MAX_AGE_MS) {
@@ -648,7 +704,7 @@ export class KmsService {
       try {
         dataKey = await this.provider.unwrapDataKey({
           wrapped,
-          ...(envelopeCtx ? { context: envelopeCtx } : {}),
+          ...(wrapContext ? { context: wrapContext } : {}),
           ...(envelope.keyRef ? { keyRef: envelope.keyRef } : {}),
         });
       } catch (err) {

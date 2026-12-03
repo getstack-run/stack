@@ -7,7 +7,7 @@ import type { RepoContext } from './git.js';
 import { readConfig, readSessionIds, readWatcherState, readWatcherStatus, workPaths, writeWatcherStatus, type WatchConfig, type WorkPaths } from './local.js';
 import { folderRepositoryKey } from './repository.js';
 import { backlogLines, cmdWatch } from './watch.js';
-import { PICKUP_REFRESH_MS } from './watcher.js';
+import { PICKUP_REFRESH_MS, PICKUP_SETTLE_MS } from './watcher.js';
 import { clearPickup, findPickup, freshPickupFor, readPickupIndex, readPickups, recordPickup } from './pickup.js';
 import { formatResume, type ResumeResult } from './resume.js';
 import { insideFolders, Watcher } from './watcher.js';
@@ -586,7 +586,7 @@ describe('the local copy of the pick-up', () => {
     clock += 9_000;
     await watcher.tick();
     expect(gets(f)).toHaveLength(1);
-    expect(gets(f)[0]?.query).toEqual({ repository_key: folderRepositoryKey('demo').key, branch: 'feature' });
+    expect(gets(f)[0]?.query).toEqual({ repository_key: folderRepositoryKey('demo').key, branch: 'feature', record: 'false' });
     const found = findPickup(paths, join(followed, 'src', 'deep'));
     expect(found?.folder).toBe(followed);
     expect(found?.text).toBe(formatResume(RESUME, null));
@@ -605,13 +605,14 @@ describe('the local copy of the pick-up', () => {
       clock += 60_000;
       await watcher.tick();
     }
-    expect(gets(f)).toHaveLength(1);
+    // The read at the write, and the one once the folder had settled: nothing on a timer after that.
+    expect(gets(f)).toHaveLength(2);
     appendFileSync(recordPath(INSIDE), user(INSIDE, followed, 'more'));
     clock += 1_000;
     await watcher.tick();
     clock += 9_000;
     await watcher.tick();
-    expect(gets(f)).toHaveLength(2);
+    expect(gets(f)).toHaveLength(3);
   });
 
   it('is never written for a session outside the followed folders, and a failed read leaves the state write and the old copy alone', async () => {
@@ -833,9 +834,13 @@ describe('how often the copy of the pick-up is read', () => {
     clock += PICKUP_REFRESH_MS;
     await watcher.tick();
     expect(gets(f)).toBe(2);
+    // Then the one after the folder has settled (75 seconds past its last write), and no more.
     clock += PICKUP_REFRESH_MS;
     await watcher.tick();
-    expect(gets(f)).toBe(2);
+    expect(gets(f)).toBe(3);
+    clock += PICKUP_REFRESH_MS;
+    await watcher.tick();
+    expect(gets(f)).toBe(3);
   }, 60_000);
 
   it('is not read after a write that changed nothing, even once the minute has passed', async () => {
@@ -884,5 +889,93 @@ describe('how often the copy of the pick-up is read', () => {
     await watcher.tick();
     expect(puts(f).at(-1)?.body).toMatchObject({ ended: true });
     expect(gets(f)).toBe(2);
+  });
+});
+
+describe('a write the server refuses, and the folder\'s copy after a kill', () => {
+  const gets = (f: ReturnType<typeof fakes>): Request[] => f.requests.filter((request) => request.method === 'GET' && request.path === '/v1/work/resume');
+  const workWith = (id: string, asked: string): ResumeResult =>
+    ({ ...RESUME, work: { id, title: { text: 'T', flag: null }, status: 'open', repository_label: 'demo', branch: 'feature', state: { asked: [asked], reported: [], tasks: [], turn_finished: true }, state_at: '2026-12-03T10:00:00Z', notes: null, notes_version: 0, notes_at: null } }) as unknown as ResumeResult;
+
+  it('sends a final message of 7,000 characters cut to the 4,000 the server allows, marked with an ellipsis', async () => {
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'go') + reply(INSIDE, followed, `${words(1400)}the very end`));
+    const f = fakes();
+    clock += 9_000;
+    await watcherWith(f).tick();
+    const reported = (puts(f)[0]?.body as { state: { reported: string[] } }).state.reported;
+    expect(reported.at(-1)!.length).toBeLessThanOrEqual(4000);
+    expect(reported.at(-1)!.endsWith('…')).toBe(true);
+  });
+
+  it('holds a session whose write the server refused with a 400, keeps the server\'s message, and tries again after the backoff, not every pass', async () => {
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'hello'));
+    const f = fakes();
+    let attempts = 0;
+    const refusing: WorkApi = { call: async <T,>(method: Method, path: string, options?: { body?: unknown }): Promise<T> => {
+      if (method === 'PUT') {
+        attempts += 1;
+        throw new WorkApiError(400, 'VALIDATION_ERROR', 'state.reported.2 must be at most 4000 characters long');
+      }
+      return f.api.call<T>(method, path, options);
+    } };
+    const watcher = new Watcher({ paths, api: refusing, uploader: f.uploader, state: readWatcherState(paths), now: () => clock, repo, config });
+    clock += 9_000;
+    for (let i = 0; i < 25; i += 1) {
+      await watcher.tick();
+      clock += 2_000;
+    }
+    expect(attempts).toBe(1);
+    expect(watcher.fatal).toBeNull();
+    const status = readWatcherStatus(paths)!;
+    expect(status.last_error).toMatchObject({ code: 'api_400', detail: 'VALIDATION_ERROR state.reported.2 must be at most 4000 characters long' });
+    let text = '';
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string) => { text += String(chunk); return true; }) as never);
+    try {
+      await cmdWatch(['status'], { paths, processes: { alive: () => false } });
+    } finally {
+      out.mockRestore();
+    }
+    expect(text).toContain('Last error: api_400 (VALIDATION_ERROR state.reported.2 must be at most 4000 characters long)');
+    clock += 61_000;
+    await watcher.tick();
+    expect(attempts).toBe(2);
+  });
+
+  it('sends the watcher\'s own pick-up reads with record=false, so they plant no pick-up', async () => {
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'hello'));
+    const f = fakes();
+    clock += 9_000;
+    await watcherWith(f).tick();
+    expect(gets(f)).toHaveLength(1);
+    expect(gets(f)[0]?.query).toEqual({ repository_key: folderRepositoryKey('demo').key, branch: 'feature', record: 'false' });
+  });
+
+  it('reads the folder\'s copy once more 75 seconds after its last write, and shows the work of the session that was killed', async () => {
+    expect(PICKUP_SETTLE_MS).toBe(75_000);
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'the killed session'));
+    const f = fakes();
+    // While the killed session still counts as live, the server shows an older work.
+    f.behaviour.resume = workWith('wrk_older12345678', 'yesterday\'s work');
+    const watcher = watcherWith(f);
+    clock += 9_000;
+    await watcher.tick();
+    expect(gets(f)).toHaveLength(1);
+    expect(findPickup(paths, followed)?.entry.work_id).toBe('wrk_older12345678');
+    // The kill: the writes stop. Nothing is read in between.
+    f.behaviour.resume = workWith('wrk_killed1234567', 'the killed session');
+    clock += 30_000;
+    await watcher.tick();
+    clock += 40_000;
+    await watcher.tick();
+    expect(gets(f)).toHaveLength(1);
+    clock += 10_000; // 80 seconds after the last write
+    await watcher.tick();
+    expect(gets(f)).toHaveLength(2);
+    expect(findPickup(paths, followed)?.entry.work_id).toBe('wrk_killed1234567');
+    expect(findPickup(paths, followed)?.text).toContain('the killed session');
+    // Once is enough.
+    clock += 10 * 60_000;
+    await watcher.tick();
+    expect(gets(f)).toHaveLength(2);
   });
 });

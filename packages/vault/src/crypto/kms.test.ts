@@ -139,8 +139,9 @@ describe('KmsService — envelope keyRef rotation safety', () => {
     const plaintext = await newKms.decrypt(ciphertext, ctx);
     expect(plaintext).toBe('secret-token');
 
+    // The key service sees the account and the purpose only (envelope version 3); the provider is bound by the full context as AAD.
     const decryptCall = fakeCalls.find((c) => c.command === 'Decrypt');
-    expect(decryptCall?.EncryptionContext).toEqual(ctx);
+    expect(decryptCall?.EncryptionContext).toEqual({ operator_id: 'op_abc' });
   });
 
   it('decryptDirect also omits KeyId so direct-encrypt blobs survive rotation', async () => {
@@ -803,7 +804,7 @@ class CountingProvider implements KeyProvider {
   async smokeTestCustomerKey(): Promise<void> {}
 }
 
-function envelopeOf(ciphertext: string): { encryptedDataKey: string; keyRef?: string; ctx?: CacheContext } {
+function envelopeOf(ciphertext: string): { v?: number; kctx?: CacheContext; encryptedDataKey: string; keyRef?: string; ctx?: CacheContext } {
   return JSON.parse(Buffer.from(ciphertext, 'base64').toString('utf8'));
 }
 
@@ -848,7 +849,7 @@ describe('KmsService data-key cache', () => {
     expect(ivs.size).toBe(1000);
   });
 
-  it('makes a new key after 10 minutes', async () => {
+  it('makes a new key after 24 hours', async () => {
     const kms = build();
     await kms.encrypt('a', ctxA);
     clock += ENCRYPT_KEY_MAX_AGE_MS - 1;
@@ -859,9 +860,14 @@ describe('KmsService data-key cache', () => {
     expect(provider.generated).toBe(2);
   });
 
-  it('makes a new key after 10,000 uses', async () => {
+  it('makes a new key after 2^24 uses', async () => {
     const kms = build();
-    for (let i = 0; i < ENCRYPT_KEY_MAX_USES; i++) await kms.encrypt('x', ctxA);
+    await kms.encrypt('x', ctxA);
+    // Sixteen million real encrypts is too slow for a test: put the key one use short of its limit.
+    const keys = (kms as unknown as { encryptKeys: { entries(): IterableIterator<[string, { uses: number }]> } }).encryptKeys;
+    const [, entry] = keys.entries().next().value!;
+    entry.uses = ENCRYPT_KEY_MAX_USES - 1;
+    await kms.encrypt('x', ctxA);
     expect(provider.generated).toBe(1);
     await kms.encrypt('x', ctxA);
     expect(provider.generated).toBe(2);
@@ -882,13 +888,13 @@ describe('KmsService data-key cache', () => {
   it('never shares a key between contexts, and still refuses another row context', async () => {
     const kms = build();
     const a = await kms.encrypt('one', ctxA);
-    const b = await kms.encrypt('two', ctxB);
+    const b = await kms.encrypt('two', { ...ctxB, purpose: 'other_purpose' });
     expect(provider.generated).toBe(2);
     expect(envelopeOf(a.ciphertext).encryptedDataKey).not.toBe(envelopeOf(b.ciphertext).encryptedDataKey);
     await expect(kms.decrypt(a.ciphertext, ctxB)).rejects.toThrow(/does not match/);
-    const forged = reencode({ ...envelopeOf(a.ciphertext), ctx: ctxB });
+    const forged = reencode({ ...envelopeOf(a.ciphertext), ctx: { ...ctxB, purpose: 'other_purpose' } });
     await expect(kms.decrypt(forged, ctxA)).rejects.toThrow();
-    await expect(kms.decrypt(forged, ctxB)).rejects.toThrow();
+    await expect(kms.decrypt(forged, { ...ctxB, purpose: 'other_purpose' })).rejects.toThrow();
     await expect(kms.decrypt(a.ciphertext)).rejects.toThrow(/no expected context/);
   });
 
@@ -960,15 +966,15 @@ describe('KmsService data-key cache', () => {
 
   it('evicts the least recently used entry at the cap and zeroes its buffer', async () => {
     const kms = build();
-    const firstCtx = { operator_id: 'op_a', n: '0' };
+    const firstCtx = { operator_id: 'op_0', row: 'r' };
     const first = await kms.encrypt('s', firstCtx);
     const cache = (kms as unknown as { decryptCache: CacheView }).decryptCache;
     const oldest = cache.entries().next().value![1].buffer;
     expect(oldest.some((b: number) => b !== 0)).toBe(true);
-    for (let i = 1; i < KEY_CACHE_MAX_ENTRIES; i++) await kms.encrypt('s', { operator_id: 'op_a', n: String(i) });
+    for (let i = 1; i < KEY_CACHE_MAX_ENTRIES; i++) await kms.encrypt('s', { operator_id: `op_${i}`, row: 'r' });
     expect(cache.size).toBe(KEY_CACHE_MAX_ENTRIES);
     expect(oldest.some((b: number) => b !== 0)).toBe(true);
-    await kms.encrypt('s', { operator_id: 'op_a', n: 'overflow' });
+    await kms.encrypt('s', { operator_id: 'op_overflow', row: 'r' });
     expect(cache.size).toBe(KEY_CACHE_MAX_ENTRIES);
     expect(oldest.every((b: number) => b === 0)).toBe(true);
     expect(await kms.decrypt(first.ciphertext, firstCtx)).toBe('s');
@@ -1010,5 +1016,135 @@ describe('KmsService data-key cache', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('KmsService envelope v3 (one data key per account and purpose)', () => {
+  let clock = 5_000_000;
+  let provider: CountingProvider;
+  const rowCtx = (operator: string, purpose: string, row: string): CacheContext => ({
+    operator_id: operator,
+    purpose,
+    file_id: row,
+  });
+
+  function build(extra: Partial<ConstructorParameters<typeof KmsService>[0]> = {}) {
+    return new KmsService({ provider, defaultKeyId: 'PLATFORM', now: () => clock, ...extra });
+  }
+
+  beforeEach(() => {
+    clock = 5_000_000;
+    provider = new CountingProvider();
+  });
+
+  it('makes one key for 10,000 encrypts across 1,000 rows, and one unwrap reads them all in a fresh service', async () => {
+    const writer = build();
+    const sealed: Array<{ ciphertext: string; ctx: CacheContext }> = [];
+    for (let i = 0; i < 10_000; i++) {
+      const ctx = rowCtx('op_a', 'drive_file', `file_${i % 1000}`);
+      sealed.push({ ciphertext: (await writer.encrypt(`v${i}`, ctx)).ciphertext, ctx });
+    }
+    expect(provider.generated).toBe(1);
+    const reader = build();
+    for (let i = 0; i < sealed.length; i++) {
+      expect(await reader.decrypt(sealed[i]!.ciphertext, sealed[i]!.ctx)).toBe(`v${i}`);
+    }
+    expect(provider.unwrapped).toBe(1);
+  }, 60_000);
+
+  it('records the reduced context and keeps the full one', async () => {
+    const ctx = rowCtx('op_a', 'drive_file', 'file_1');
+    const env = envelopeOf((await build().encrypt('s', ctx)).ciphertext) as { v: number; kctx: CacheContext; ctx: CacheContext };
+    expect(env.v).toBe(3);
+    expect(env.kctx).toEqual({ operator_id: 'op_a', purpose: 'drive_file' });
+    expect(env.ctx).toEqual(ctx);
+    const bare = envelopeOf((await build().encrypt('s', { row: 'x' })).ciphertext) as { v: number; kctx: CacheContext };
+    expect(bare.v).toBe(3);
+    expect(bare.kctx).toEqual({});
+  });
+
+  it('gives another operator or another purpose its own key', async () => {
+    const kms = build();
+    const a = await kms.encrypt('s', rowCtx('op_a', 'drive_file', 'f'));
+    const b = await kms.encrypt('s', rowCtx('op_b', 'drive_file', 'f'));
+    const c = await kms.encrypt('s', rowCtx('op_a', 'work_state', 'f'));
+    expect(provider.generated).toBe(3);
+    const keys = new Set([a, b, c].map((x) => envelopeOf(x.ciphertext).encryptedDataKey));
+    expect(keys.size).toBe(3);
+  });
+
+  it('still binds the row by AAD: an envelope moved to another row fails', async () => {
+    const kms = build();
+    const one = rowCtx('op_a', 'drive_file', 'file_1');
+    const two = rowCtx('op_a', 'drive_file', 'file_2');
+    const sealed = (await kms.encrypt('s', one)).ciphertext;
+    await expect(kms.decrypt(sealed, two)).rejects.toThrow(/does not match/);
+    // Moved and relabelled: the context says row two, but the payload was sealed for row one.
+    const moved = reencode({ ...envelopeOf(sealed), ctx: two });
+    await expect(kms.decrypt(moved, two)).rejects.toThrow();
+  });
+
+  it('refuses an envelope whose recorded key context is not the account and purpose of its context', async () => {
+    const kms = build();
+    const ctx = rowCtx('op_a', 'drive_file', 'file_1');
+    const sealed = envelopeOf((await kms.encrypt('s', ctx)).ciphertext);
+    for (const kctx of [
+      { operator_id: 'op_a' },
+      { operator_id: 'op_a', purpose: 'drive_file', file_id: 'file_1' },
+      { operator_id: 'op_b', purpose: 'drive_file' },
+      {},
+    ]) {
+      await expect(kms.decrypt(reencode({ ...sealed, kctx }), ctx)).rejects.toThrow(/key context/);
+    }
+    const withoutKctx: Record<string, unknown> = { ...sealed };
+    delete withoutKctx['kctx'];
+    await expect(kms.decrypt(reencode(withoutKctx), ctx)).rejects.toThrow(/key context/);
+    expect(provider.unwrapped).toBe(0);
+  });
+
+  it('still decrypts a version 2 envelope, with the full context at the key service', async () => {
+    const ctx = rowCtx('op_a', 'drive_file', 'file_1');
+    // A version 2 envelope is what an active customer key still writes: build one through that path.
+    const writer = build({ resolveOperatorKey: async () => ({ status: 'active', keyArn: 'arn:aws:kms:eu-north-1:1:key/CMK' }) });
+    const sealed = (await writer.encrypt('old', ctx)).ciphertext;
+    const env = envelopeOf(sealed) as { v: number; kctx?: unknown };
+    expect(env.v).toBe(2);
+    expect(env.kctx).toBeUndefined();
+    const reader = build({ resolveOperatorKey: async () => ({ status: 'active', keyArn: 'arn:aws:kms:eu-north-1:1:key/CMK' }) });
+    expect(await reader.decrypt(sealed, ctx)).toBe('old');
+  });
+
+  it('keeps every customer-key status at the provider on every call, in version 2', async () => {
+    const ctx = rowCtx('op_a', 'drive_file', 'file_1');
+    for (const status of ['active', 'migrating', 'revoking'] as const) {
+      provider = new CountingProvider();
+      const kms = build({
+        resolveOperatorKey: async () => ({ status, keyArn: status === 'revoking' ? null : 'arn:aws:kms:eu-north-1:1:key/CMK' }),
+      });
+      const sealed: string[] = [];
+      for (let i = 0; i < 3; i++) sealed.push((await kms.encrypt('s', ctx)).ciphertext);
+      expect(provider.generated, status).toBe(3);
+      expect((envelopeOf(sealed[0]!) as { v: number }).v, status).toBe(2);
+      for (const c of sealed) await kms.decrypt(c, ctx);
+      expect(provider.unwrapped, status).toBe(3);
+    }
+  });
+
+  it('rolls the key after 24 hours and after 2^24 values', async () => {
+    const ctx = rowCtx('op_a', 'drive_file', 'file_1');
+    const kms = build();
+    await kms.encrypt('s', ctx);
+    clock += ENCRYPT_KEY_MAX_AGE_MS - 1;
+    await kms.encrypt('s', ctx);
+    expect(provider.generated).toBe(1);
+    clock += 1;
+    await kms.encrypt('s', ctx);
+    expect(provider.generated).toBe(2);
+
+    const keys = (kms as unknown as { encryptKeys: { entries(): IterableIterator<[string, { uses: number }]> } }).encryptKeys;
+    const [, entry] = keys.entries().next().value!;
+    entry.uses = ENCRYPT_KEY_MAX_USES;
+    await kms.encrypt('s', ctx);
+    expect(provider.generated).toBe(3);
   });
 });

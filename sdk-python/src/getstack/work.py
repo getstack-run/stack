@@ -145,15 +145,25 @@ class WorkService:
         *,
         branch: str | None = None,
         work_id: str | None = None,
+        record: bool | None = None,
         passport_token: str | None = None,
     ) -> dict[str, Any]:
         """The pick-up: open to-do items first, then the work, the tail of its last session, its transcripts,
-        live claims and held units."""
+        live claims and held units.
+
+        ``record`` (default true) remembers the read as the person's pick-up in the folder, so the next new
+        session they start there joins the work it showed. Pass ``False`` for a background read that only
+        refreshes a copy: it reads the pick-up and records nothing."""
         return cast(
             "dict[str, Any]",
             self._client.get(
                 "/v1/work/resume",
-                params=query_params(repository_key=repository_key, branch=branch, work_id=work_id),
+                params=query_params(
+                    repository_key=repository_key,
+                    branch=branch,
+                    work_id=work_id,
+                    record=None if record is None else str(record).lower(),
+                ),
                 extra_headers=_passport(passport_token),
             ),
         )

@@ -270,3 +270,10 @@ def test_every_call_is_a_route_the_api_has() -> None:
     session = re.compile(r"/sessions/codex/s(?=/|$)")
     made = {f"{method} {session.sub('/sessions/:p/:p', ids.sub(':p', path))}" for method, path, *_ in sent.calls}
     assert made == declared
+
+
+def test_the_pick_up_sends_record_only_when_given() -> None:
+    calls = both(lambda w: [w.resume(KEY), w.resume(KEY, record=False), w.resume(KEY, record=True)])
+    assert calls[0] == ("GET", "/v1/work/resume", None, {"repository_key": KEY}, None)
+    assert calls[1] == ("GET", "/v1/work/resume", None, {"repository_key": KEY, "record": "false"}, None)
+    assert calls[2] == ("GET", "/v1/work/resume", None, {"repository_key": KEY, "record": "true"}, None)
