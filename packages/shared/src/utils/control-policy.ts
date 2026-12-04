@@ -753,6 +753,11 @@ function connectionsNarrow(next: PolicyDefinition['connections'], current: Polic
   return true;
 }
 
+function sourcesSubset(next: readonly string[] | undefined, current: readonly string[] | undefined): boolean {
+  const held = new Set(current ?? []);
+  return (next ?? []).every((source) => held.has(source));
+}
+
 function limitsNarrow(next: readonly PolicyLimit[], current: readonly PolicyLimit[]): boolean {
   return current.every((c) => {
     const n = next.find((l) => l.kind === c.kind && l.unit === c.unit);
@@ -795,6 +800,10 @@ export function policyNarrows(next: PolicyDefinition | null, current: PolicyDefi
     if (!capNarrows(s.n.wallet.max_amount_cents, s.c.wallet.max_amount_cents)) return false;
     if (!capNarrows(s.n.workspace.max_timeout_seconds, s.c.workspace.max_timeout_seconds)) return false;
     if (!listNarrows(s.n.tools.allowed, s.c.tools.allowed, nameCovers)) return false;
+    // A source list GRANTS a movement, so it narrows the other way from the lists above: a missing list is empty (no
+    // source beyond the account's own), and the next list may only hold sources the current one already holds.
+    if (!sourcesSubset(s.n.messages?.allow_data_from, s.c.messages?.allow_data_from)) return false;
+    if (!sourcesSubset(s.n.website?.allow_data_from, s.c.website?.allow_data_from)) return false;
     return true;
   } catch {
     // An intent that no longer expands, or a rule too large to compare: a person decides.

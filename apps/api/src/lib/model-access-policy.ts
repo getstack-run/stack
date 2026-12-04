@@ -28,6 +28,12 @@ interface ModelCallHoldInput {
 }
 
 export interface ModelAccessPolicy {
+  /**
+   * The sources of the account's own pieces (its mail, workspace, drive and so on) as the data trail names them. A call
+   * that runs on the account's own models is a call to a model that is part of the account, so these may reach it
+   * without a declared flow. Absent: none, as on an install with no agent accounts.
+   */
+  readonly ownPieces?: readonly string[];
   /** The payer of one call. Fails closed where the deployment says an agent may not run on any key. */
   resolve(operatorId: string, agentId: string, provider: LlmProvider): Promise<ModelAccess>;
   /** The key of a call that runs on the deployment's own account. Called only after every gate has passed. */

@@ -84,7 +84,7 @@ export async function authorizeBillingHold(
   if (fleetAdmission && authorization.bounded && authorization.pricing && maxOutputTokens(body) !== null) {
     const price = authorization.pricing;
     const upper = calculateLlmCost({ ...price,
-      input_cents_per_1m: Math.max(price.input_cents_per_1m, price.cached_input_cents_per_1m ?? 0, price.cache_write_cents_per_1m ?? 0),
+      input_cents_per_1m: Math.max(price.input_cents_per_1m, price.cached_input_cents_per_1m ?? 0, price.cache_write_cents_per_1m ?? 0, price.cache_write_1h_cents_per_1m ?? 0),
       output_cents_per_1m: Math.max(price.output_cents_per_1m, price.internal_reasoning_cents_per_1m ?? 0),
     }, Buffer.byteLength(requestBodyStr) + BILLING_ENVELOPE_BYTES, maxOutputTokens(body)! * (typeof body.n === 'number' ? body.n : 1),
     { request_count: 1, image_count: countImageInputs(body) });

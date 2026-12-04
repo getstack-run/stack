@@ -97,11 +97,13 @@ describe('an account\'s post', () => {
     const to = { name: 'Pat', line1: '1 Main St', city: 'Reno', state: 'NV', postal_code: '89501' };
     await p.send('acct_1', { to, sender_name: 'Acme Dental', content: { text: 'Hello' }, use_type: 'operational' });
     await p.send('acct_1', { kind: 'postcard', to, sender_name: 'Acme Dental', front: { text: 'Hi' }, back: { text: 'There' }, use_type: 'marketing', size: '6x9' });
+    await p.send('acct_1', { kind: 'postcard', to, sender_name: 'Acme Dental', front: { file_id: 'file_front' }, back: { text: 'There' }, use_type: 'operational' });
     await p.checkAddress('acct_1', to);
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-      'POST /v1/accounts/acct_1/post/letters', 'POST /v1/accounts/acct_1/post/letters', 'POST /v1/accounts/acct_1/post/address-check',
+      'POST /v1/accounts/acct_1/post/letters', 'POST /v1/accounts/acct_1/post/letters', 'POST /v1/accounts/acct_1/post/letters', 'POST /v1/accounts/acct_1/post/address-check',
     ]);
-    expect(calls[2]!.body).toEqual({ address: to });
+    expect(calls[2]!.body).toMatchObject({ kind: 'postcard', front: { file_id: 'file_front' }, back: { text: 'There' } });
+    expect(calls[3]!.body).toEqual({ address: to });
   });
 
   it('sends the optional return address as given', async () => {

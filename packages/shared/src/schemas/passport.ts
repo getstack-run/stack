@@ -199,6 +199,12 @@ export const ServiceScope = z.object({
     }))
     .max(32)
     .optional(),
+  /**
+   * True when `allow_data_from` was not asked for at issue but inherited from the grant. A refresh of such a Passport
+   * follows the grant as it is now (never beyond it), so a flow the grant gained after issue reaches the refreshed
+   * Passport; a Passport issued with its own, narrower list keeps that list. Absent means an explicit list.
+   */
+  allow_data_from_inherited: z.literal(true).optional(),
 });
 export type ServiceScope = z.infer<typeof ServiceScope>;
 

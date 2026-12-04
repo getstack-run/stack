@@ -942,9 +942,55 @@ describe('STACK MCP HTTP availability limits', () => {
     );
     assert.equal(rejected.status, 429);
     assert.equal(rejected.headers.get('retry-after'), '5');
+    const refusal = JSON.parse(await rejected.text()) as { error: string };
+    assert.match(refusal.error, /this MCP session allows 1 at once/);
+    assert.match(refusal.error, /Retry after 5 seconds/);
     assert.equal((await fetch(`${baseUrl}/health`)).status, 200);
     release();
     assert.equal((await first).status, 200);
+  });
+
+  it('serves eight parallel tool calls on one session that also holds its notification stream', async () => {
+    const { baseUrl } = await startServer({
+      requestTimeoutMs: 5_000,
+      fetchImpl: async () => authContextResponse(),
+    });
+    const sessionId = await initializeSession(baseUrl, 'synthetic-parallel-bearer');
+    let arrived = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mock.method(
+      StreamableHTTPServerTransport.prototype,
+      'handleRequest',
+      async (req: IncomingMessage, res: ServerResponse) => {
+        if (req.method === 'GET') {
+          // The notification stream: open until the test ends.
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          res.write(': open' + String.fromCharCode(10, 10));
+          await gate;
+          res.end();
+          return;
+        }
+        arrived += 1;
+        // Every call waits until all eight are in flight together.
+        if (arrived === 8) release();
+        await gate;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{}');
+      },
+    );
+    const stream = await fetch(`${baseUrl}/mcp`, {
+      headers: { Authorization: 'Bearer synthetic-parallel-bearer', Accept: 'text/event-stream', 'Mcp-Session-Id': sessionId },
+    });
+    assert.equal(stream.status, 200);
+    const calls = await Promise.all(Array.from({ length: 8 }, (_, i) => requestExistingSession(
+      baseUrl,
+      'synthetic-parallel-bearer',
+      sessionId,
+      { jsonrpc: '2.0', id: 200 + i, method: 'tools/call', params: { name: 'stack_catalogue', arguments: {} } },
+    )));
+    assert.deepEqual(calls.map((call) => call.status), Array(8).fill(200));
+    await stream.body?.cancel();
   });
 
   it('returns 413 for an oversized response and keeps the session', async () => {

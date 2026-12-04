@@ -9,6 +9,29 @@ function tapOf(contentType: string, chunks: Array<string | Uint8Array>, options:
   return tap.result();
 }
 
+describe('reading an Anthropic usage object with prompt caching', () => {
+  const cached = { input_tokens: 2, cache_creation_input_tokens: 1200, cache_read_input_tokens: 48000, output_tokens: 310 };
+
+  it('counts the cache tokens in the prompt and keeps reads and writes apart', () => {
+    expect(readUsage(cached)).toEqual({
+      prompt_tokens: 49202, completion_tokens: 310, total_tokens: 49512, cached_prompt_tokens: 48000, cache_write_prompt_tokens: 1200,
+    });
+  });
+
+  it('reads the cache-write tokens of an OpenAI-shaped answer too', () => {
+    expect(readUsage({ prompt_tokens: 100, completion_tokens: 4, prompt_tokens_details: { cached_tokens: 60, cache_write_tokens: 30 } }))
+      .toMatchObject({ prompt_tokens: 100, cached_prompt_tokens: 60, cache_write_prompt_tokens: 30 });
+  });
+
+  it('keeps the input and cache tokens of message_start through the output-only message_delta of a stream', () => {
+    const start = `event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { usage: { ...cached, output_tokens: 1 } } })}\n\n`;
+    const delta = `event: message_delta\ndata: ${JSON.stringify({ type: 'message_delta', usage: { output_tokens: 310 } })}\n\n`;
+    expect(tapOf('text/event-stream', [start, delta]).usage).toEqual({
+      prompt_tokens: 49202, completion_tokens: 310, total_tokens: 49512, cached_prompt_tokens: 48000, cache_write_prompt_tokens: 1200,
+    });
+  });
+});
+
 describe('reading a usage object', () => {
   it('takes the cost as OpenRouter reports it, in a number or a numeric string', () => {
     expect(readUsage({ prompt_tokens: 3, completion_tokens: 4, total_tokens: 7, cost: 0.01 })).toEqual({

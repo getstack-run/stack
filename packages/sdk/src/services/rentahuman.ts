@@ -129,6 +129,8 @@ export interface RentAHumanPay {
 export interface RentAHumanCancelInput {
   /** Without it the call previews and returns one; with it the job is cancelled. */
   confirmation_token?: string;
+  /** Why the job is cancelled, as lowercase words with underscores; read when previewing. Default `task_no_longer_needed`. */
+  reason?: string;
 }
 
 export interface RentAHumanCancel {

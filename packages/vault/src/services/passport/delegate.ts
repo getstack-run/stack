@@ -298,8 +298,11 @@ export async function delegatePassport(
           childAllowDataFrom = reqScope.allow_data_from;
         }
 
+        // The child's list is explicit: whatever the parent inherited, the child holds exactly these flows, so a
+        // refresh of the child never follows the grant past what the parent handed down.
+        const { allow_data_from_inherited: _inherited, ...parentScope } = ps;
         return {
-          ...ps,
+          ...parentScope,
           scopes: reqScope.scopes.filter((s) => ps.scopes.includes(s)),
           ...(mergedConstraints.length > 0 ? { constraints: mergedConstraints } : {}),
           // Explicit child declaration overrides the inherited `...ps` value

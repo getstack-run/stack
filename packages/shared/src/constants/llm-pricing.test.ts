@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   ANTHROPIC_PRICING,
+  lookupModelPricing,
+  readAnthropicUsage,
   OPENAI_PRICING,
   LLM_GATEWAY_MARKUP_BPS,
   MICROCENTS_PER_CENT,
@@ -182,5 +184,95 @@ describe('costFromCatalogueUsdMicros', () => {
       total_cost_microcents: 1_150_000,
       basis: 'catalog',
     });
+  });
+});
+
+describe('Anthropic price list for the current models', () => {
+  const expected: Array<[string, number, number, number | undefined]> = [
+    ['claude-opus-5-5', 400, 2000, 20],
+    ['claude-opus-5', 500, 2500, undefined],
+    ['claude-opus-4-8', 500, 2500, undefined],
+    ['claude-opus-4-6', 500, 2500, undefined],
+    ['claude-sonnet-5-5', 200, 1000, 10],
+    ['claude-sonnet-5', 200, 1000, undefined],
+    ['claude-haiku-5-5', 10, 50, undefined],
+    ['claude-haiku-4-5', 100, 500, undefined],
+    ['claude-fable-5-2', 800, 4000, 20],
+    ['claude-fable-5-1', 1000, 5000, undefined],
+    ['claude-fable-5', 1000, 5000, undefined],
+  ];
+
+  it.each(expected)('%s resolves at its published price', (model, input, output, cached) => {
+    const p = lookupModelPricing(ANTHROPIC_PRICING, model);
+    expect(p?.input_cents_per_1m).toBe(input);
+    expect(p?.output_cents_per_1m).toBe(output);
+    expect(p?.cached_input_cents_per_1m).toBeCloseTo(cached ?? input * 0.1, 6);
+    expect(p?.cache_write_cents_per_1m).toBeCloseTo(input * 1.25, 6);
+    expect(p?.cache_write_1h_cents_per_1m).toBeCloseTo(input * 2, 6);
+  });
+
+  it('a dated id resolves to its undated price, and an undated id to its dated one', () => {
+    expect(lookupModelPricing(ANTHROPIC_PRICING, 'claude-haiku-4-5-20251001')).toBeTruthy();
+    expect(lookupModelPricing(ANTHROPIC_PRICING, 'claude-haiku-4-5')).toBeTruthy();
+    expect(lookupModelPricing(ANTHROPIC_PRICING, 'claude-opus-5-20261101')).toEqual(
+      ANTHROPIC_PRICING['claude-opus-5'],
+    );
+    expect(lookupModelPricing(ANTHROPIC_PRICING, 'claude-3-5-sonnet')).toEqual(
+      ANTHROPIC_PRICING['claude-3-5-sonnet-20241022'],
+    );
+  });
+
+  it('an unknown id still misses', () => {
+    expect(lookupModelPricing(ANTHROPIC_PRICING, 'claude-nothing-9')).toBeNull();
+    expect(lookupModelPricing(ANTHROPIC_PRICING, 'claude-opus')).toBeNull();
+  });
+});
+
+describe('cache tokens', () => {
+  const opus = ANTHROPIC_PRICING['claude-opus-5-5']!;
+
+  it('prices fresh input, cache reads and 5-minute and 1-hour cache writes each at its own rate', () => {
+    // 1M fresh at 400c, 1M read at 20c, 1M 5-minute write at 500c, 1M 1-hour write at 800c.
+    const c = calculateLlmCost(opus, 4_000_000, 0, { cached_prompt_tokens: 1_000_000, cache_write_tokens: 1_000_000, cache_write_1h_tokens: 1_000_000, markup_bps: 0 });
+    expect(c.provider_cost_microcents).toBe((400 + 20 + 500 + 800) * MICROCENTS_PER_CENT);
+  });
+
+  it('never bills more cache tokens than there are prompt tokens', () => {
+    const c = calculateLlmCost(opus, 1_000_000, 0, { cached_prompt_tokens: 900_000, cache_write_tokens: 900_000, markup_bps: 0 });
+    expect(c.provider_cost_microcents).toBe(900_000 * 20 + 100_000 * 500);
+  });
+});
+
+describe('readAnthropicUsage', () => {
+  it('adds the cache tokens back to the input Anthropic reports without them', () => {
+    // A real-shaped answer of an agent that caches its context: 2 fresh tokens, a large cached prefix.
+    const usage = readAnthropicUsage({
+      input_tokens: 2,
+      cache_creation_input_tokens: 1200,
+      cache_read_input_tokens: 48000,
+      cache_creation: { ephemeral_5m_input_tokens: 1000, ephemeral_1h_input_tokens: 200 },
+      output_tokens: 310,
+      service_tier: 'standard',
+    });
+    expect(usage).toEqual({
+      prompt_tokens: 49202,
+      completion_tokens: 310,
+      cached_prompt_tokens: 48000,
+      cache_write_prompt_tokens: 1000,
+      cache_write_1h_prompt_tokens: 200,
+    });
+  });
+
+  it('counts the whole write as 5-minute when the answer does not split it, and omits absent cache fields', () => {
+    expect(readAnthropicUsage({ input_tokens: 5, output_tokens: 1, cache_creation_input_tokens: 700 })).toEqual({
+      prompt_tokens: 705, completion_tokens: 1, cache_write_prompt_tokens: 700,
+    });
+    expect(readAnthropicUsage({ input_tokens: 5, output_tokens: 1 })).toEqual({ prompt_tokens: 5, completion_tokens: 1 });
+  });
+
+  it('is null without an input and an output count', () => {
+    expect(readAnthropicUsage({ output_tokens: 4 })).toBeNull();
+    expect(readAnthropicUsage(null)).toBeNull();
+    expect(readAnthropicUsage('x')).toBeNull();
   });
 });

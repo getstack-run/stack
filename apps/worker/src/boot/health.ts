@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { providersAway } from '@stack/shared';
 import type { WorkerState } from '../runtime.js';
 
 /**
@@ -21,6 +22,8 @@ export function startHealthServer(state: WorkerState): void {
           JSON.stringify({
             ok: true,
             ts: new Date().toISOString(),
+            // The providers the worker could not reach on its last try, by name only. The worker keeps answering and goes on by itself when they return.
+            providers_away: providersAway(),
             // null until the first CMEK tick (or always null when CMEK is
             // disabled in this worker process). The dashboard reads this
             // to render "last migration tick: 3s ago" on /security/encryption.

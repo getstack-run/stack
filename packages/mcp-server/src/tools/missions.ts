@@ -18,7 +18,7 @@ export const MISSIONS_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>>
   stack_view_mission_activity: hint.read('View Mission activity'),
   stack_list_mission_operator_reviews: hint.read('List Mission operator reviews'),
   stack_download_mission_operator_review: hint.read('Download Mission operator review'),
-  stack_review_paused_mission: hint.write('Review paused Mission'),
+  stack_review_paused_mission: hint.destructive('Review paused Mission'),
   stack_set_mission_making_allowance: hint.write('Set Mission making allowance'),
   stack_add_mission_recipients: hint.write('Add Mission recipients'),
 };

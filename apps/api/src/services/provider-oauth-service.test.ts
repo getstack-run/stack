@@ -295,7 +295,7 @@ describe('ProviderOAuthService connection principal', () => {
 
 /**
  * Which app a provider connects through: the customer's own app for the service
- * or its family, then the system operator's own for Slack and Google only.
+ * or its family, then the system operator's own for Slack only.
  */
 describe('ProviderOAuthService app resolution', () => {
   const gmailService = {
@@ -352,10 +352,17 @@ describe('ProviderOAuthService app resolution', () => {
     expect(h.signed()).toMatchObject({ oauth_app_owner_id: 'op_fixture', oauth_app_provider: 'gmail' });
   });
 
-  it('uses the system operator\'s Google app when the customer has none, and never a retired system app', async () => {
+  it('uses the system operator\'s Slack app when the customer has none, and never a retired system app', async () => {
+    const slack = { ...catalogService, id: 'svc_slack', provider: 'slack', scopes_available: ['chat:write'] };
+    const system = appsHarness({ 'op_stack_system:slack': {} }, slack);
+    await system.service.authorize(principal, { provider: 'slack', returnTo: 'services' });
+    expect(system.signed()).toMatchObject({ oauth_app_owner_id: 'op_stack_system', oauth_app_provider: 'slack' });
+
+    // STACK no longer runs a Google app: a Google service connects only through the customer's own.
     const google = appsHarness({ 'op_stack_system:google': {} }, gmailService);
-    await google.service.authorize(principal, { provider: 'gmail', returnTo: 'services' });
-    expect(google.signed()).toMatchObject({ oauth_app_owner_id: 'op_stack_system', oauth_app_provider: 'google' });
+    await expect(google.service.authorize(principal, { provider: 'gmail', returnTo: 'services' }))
+      .rejects.toMatchObject({ code: 'provider_not_configured' });
+    expect(await google.service.hasResolvableApp('op_fixture', 'gmail')).toBe(false);
 
     const github = appsHarness({ 'op_stack_system:github': {} }, catalogService);
     await expect(github.service.authorize(principal, { provider: 'github', returnTo: 'services' }))
@@ -365,44 +372,42 @@ describe('ProviderOAuthService app resolution', () => {
 
   /** An invented scope of an invented provider: the tests of the mechanism name no real deployment's list. */
   const scope = (name: string) => `https://scopes.example/${name}`;
-  /** A deployment's list for the system operator's Google app: two services named, any other allowed nothing, another app not limited. */
+  /** A deployment's list for the system operator's Slack app: one scope allowed, another app not limited. */
   const listedApp: SystemAppScopes = (appProvider, serviceProvider) => {
+    if (appProvider !== 'slack') return null;
+    return serviceProvider === 'slack' ? [scope('basic')] : [];
+  };
+  /** The same shape of list over the Google family, for the checks that read a stored binding and never resolve an app. */
+  const googleListedApp: SystemAppScopes = (appProvider, serviceProvider) => {
     if (appProvider !== 'google') return null;
     return serviceProvider === 'gmail' || serviceProvider === 'google_drive' ? [scope('basic')] : [];
   };
+  const slackService = {
+    ...catalogService, id: 'svc_slack', provider: 'slack', scopes_available: [scope('read'), scope('basic'), scope('wide')],
+  };
 
   it('holds the system operator\'s app to the deployment\'s list, in the claims and in the consent URL, and a customer\'s own app to nothing', async () => {
-    const mail = { ...gmailService, scopes_available: [scope('read'), scope('basic'), scope('wide')] };
-    const files = { ...catalogService, id: 'svc_drive', provider: 'google_drive', scopes_available: [scope('all'), scope('basic')] };
-    for (const service of [mail, files]) {
-      const system = appsHarness({ 'op_stack_system:google': {} }, service, listedApp);
-      await system.service.authorize(principal, { provider: service.provider, returnTo: 'services' });
-      expect(system.signed(), service.provider).toMatchObject({ scopes: [scope('basic')] });
-      expect(system.seen[0], service.provider).toEqual([scope('basic')]);
+    const system = appsHarness({ 'op_stack_system:slack': {} }, slackService, listedApp);
+    await system.service.authorize(principal, { provider: 'slack', returnTo: 'services' });
+    expect(system.signed()).toMatchObject({ scopes: [scope('basic')] });
+    expect(system.seen[0]).toEqual([scope('basic')]);
 
-      const own = appsHarness({ 'op_fixture:google': {} }, service, listedApp);
-      await own.service.authorize(principal, { provider: service.provider, returnTo: 'services' });
-      expect(own.signed(), service.provider).toMatchObject({ scopes: service.scopes_available });
-      expect(own.seen[0], service.provider).toEqual(service.scopes_available);
-    }
+    const own = appsHarness({ 'op_fixture:slack': {} }, slackService, listedApp);
+    await own.service.authorize(principal, { provider: 'slack', returnTo: 'services' });
+    expect(own.signed()).toMatchObject({ scopes: slackService.scopes_available });
+    expect(own.seen[0]).toEqual(slackService.scopes_available);
   });
 
-  it('refuses a request that leaves no allowed scope, and a service the list does not name, before any consent', async () => {
-    const files = { ...catalogService, id: 'svc_drive', provider: 'google_drive', scopes_available: [scope('all'), scope('basic')] };
-    const onlyOutside = appsHarness({ 'op_stack_system:google': {} }, files, listedApp);
+  it('refuses a request that leaves no allowed scope before any consent', async () => {
+    const onlyOutside = appsHarness({ 'op_stack_system:slack': {} }, slackService, listedApp);
     await expect(onlyOutside.service.authorize(principal, {
-      provider: 'google_drive', scopes: [scope('all')], returnTo: 'services',
+      provider: 'slack', scopes: [scope('wide')], returnTo: 'services',
     })).rejects.toMatchObject({ code: 'invalid_scopes' });
     expect(onlyOutside.seen).toHaveLength(0);
-
-    const unnamed = { ...catalogService, id: 'svc_docs', provider: 'google_docs', scopes_available: [scope('docs')] };
-    const notListed = appsHarness({ 'op_stack_system:google': {} }, unnamed, listedApp);
-    await expect(notListed.service.authorize(principal, { provider: 'google_docs', returnTo: 'services' }))
-      .rejects.toMatchObject({ code: 'invalid_scopes' });
   });
 
   it('says a connection exceeds its app only for the system operator\'s app, under a list, with a scope outside it', () => {
-    const withList = harness({ systemAppScopes: listedApp }).service;
+    const withList = harness({ systemAppScopes: googleListedApp }).service;
     const system = { owner_id: 'op_stack_system', provider: 'google' };
     expect(withList.exceedsAppScopes(system, 'gmail', [scope('basic')])).toBe(false);
     expect(withList.exceedsAppScopes(system, 'gmail', [scope('basic'), scope('wide')])).toBe(true);
@@ -419,7 +424,7 @@ describe('ProviderOAuthService app resolution', () => {
   });
 
   it('says which of a Google service\'s scopes STACK\'s own app will request, and nothing for any other service', () => {
-    const withList = harness({ systemAppScopes: listedApp }).service;
+    const withList = harness({ systemAppScopes: googleListedApp }).service;
     // The row's scopes held to the list, in the row's order.
     expect(withList.stackAppScopes('gmail', [scope('wide'), scope('basic')])).toEqual([scope('basic')]);
     // A Google service the list does not name: STACK's app asks for none of it.
@@ -431,7 +436,7 @@ describe('ProviderOAuthService app resolution', () => {
   });
 
   it('refuses a consent that grants nothing of a listed app\'s scopes, and leaves another app\'s alone', async () => {
-    const mail = { ...gmailService, scopes_available: [scope('basic')] };
+    const mail = { ...slackService, scopes_available: [scope('basic')] };
     const revokeGrant = vi.fn(async (_appProvider: string, _token: string) => {});
     const grantNothing = (rows: Record<string, { tenant?: string }>, withList: boolean) => {
       const h = appsHarness(rows, mail, withList ? listedApp : undefined, { revokeGrant });
@@ -443,60 +448,59 @@ describe('ProviderOAuthService app resolution', () => {
       }) as never);
       return h;
     };
-    const listed = grantNothing({ 'op_stack_system:google': {} }, true);
-    await listed.service.authorize(principal, { provider: 'gmail', returnTo: 'services' });
+    const listed = grantNothing({ 'op_stack_system:slack': {} }, true);
+    await listed.service.authorize(principal, { provider: 'slack', returnTo: 'services' });
     await expect(listed.service.callback(principal, { code: 'code', state: 'state' })).rejects.toMatchObject({ code: 'invalid_scopes' });
     expect(listed.connect).not.toHaveBeenCalled();
-    // The tokens Google issued are not left on the person's account.
-    expect(revokeGrant).toHaveBeenCalledWith('google', 'r');
+    // The tokens the provider issued are not left on the person's account.
+    expect(revokeGrant).toHaveBeenCalledWith('slack', 'r');
     revokeGrant.mockClear();
     // A revoke that fails changes nothing about the refusal.
-    revokeGrant.mockRejectedValueOnce(new Error('google down'));
-    await listed.service.authorize(principal, { provider: 'gmail', returnTo: 'services' });
+    revokeGrant.mockRejectedValueOnce(new Error('provider down'));
+    await listed.service.authorize(principal, { provider: 'slack', returnTo: 'services' });
     await expect(listed.service.callback(principal, { code: 'code', state: 'state' })).rejects.toMatchObject({ code: 'invalid_scopes' });
     revokeGrant.mockClear();
 
-    // A live connection of the operator through the same app may stand on the same grant: Google would end it too, so it is left.
-    const shared = grantNothing({ 'op_stack_system:google': {} }, true);
+    // A live connection of the operator through the same app may stand on the same grant: the provider may end it too, so it is left.
+    const shared = grantNothing({ 'op_stack_system:slack': {} }, true);
     shared.deps.connections.sharesAppGrant.mockResolvedValueOnce(true);
-    await shared.service.authorize(principal, { provider: 'gmail', returnTo: 'services' });
+    await shared.service.authorize(principal, { provider: 'slack', returnTo: 'services' });
     await expect(shared.service.callback(principal, { code: 'code', state: 'state' })).rejects.toMatchObject({ code: 'invalid_scopes' });
     expect(shared.deps.connections.sharesAppGrant).toHaveBeenCalledWith(
       'op_fixture',
-      { owner_id: 'op_stack_system', provider: 'google', client_id_hash: expect.any(String) },
+      { owner_id: 'op_stack_system', provider: 'slack', client_id_hash: expect.any(String) },
     );
     expect(revokeGrant).not.toHaveBeenCalled();
     // A check that cannot be made counts as shared: nothing is revoked.
-    const unreadable = grantNothing({ 'op_stack_system:google': {} }, true);
+    const unreadable = grantNothing({ 'op_stack_system:slack': {} }, true);
     unreadable.deps.connections.sharesAppGrant.mockRejectedValueOnce(new Error('kms down'));
-    await unreadable.service.authorize(principal, { provider: 'gmail', returnTo: 'services' });
+    await unreadable.service.authorize(principal, { provider: 'slack', returnTo: 'services' });
     await expect(unreadable.service.callback(principal, { code: 'code', state: 'state' })).rejects.toMatchObject({ code: 'invalid_scopes' });
     expect(revokeGrant).not.toHaveBeenCalled();
 
-    const own = grantNothing({ 'op_fixture:google': {} }, true);
-    await own.service.authorize(principal, { provider: 'gmail', returnTo: 'services' });
+    const own = grantNothing({ 'op_fixture:slack': {} }, true);
+    await own.service.authorize(principal, { provider: 'slack', returnTo: 'services' });
     await own.service.callback(principal, { code: 'code', state: 'state' });
     expect(own.connect).toHaveBeenCalledOnce();
     expect(revokeGrant).not.toHaveBeenCalled();
   });
 
   it('narrows nothing when the deployment names no list, or names none for the app', async () => {
-    const files = { ...catalogService, id: 'svc_drive', provider: 'google_drive', scopes_available: [scope('all'), scope('basic')] };
-    const install = appsHarness({ 'op_stack_system:google': {} }, files);
-    await install.service.authorize(principal, { provider: 'google_drive', returnTo: 'services' });
-    expect(install.seen[0]).toEqual(files.scopes_available);
-    expect(install.signed()).toMatchObject({ scopes: files.scopes_available });
+    const install = appsHarness({ 'op_stack_system:slack': {} }, slackService);
+    await install.service.authorize(principal, { provider: 'slack', returnTo: 'services' });
+    expect(install.seen[0]).toEqual(slackService.scopes_available);
+    expect(install.signed()).toMatchObject({ scopes: slackService.scopes_available });
 
-    const slack = { ...catalogService, id: 'svc_slack', provider: 'slack', scopes_available: ['chat:write', 'channels:read'] };
-    const other = appsHarness({ 'op_stack_system:slack': {} }, slack, listedApp);
+    const other = appsHarness({ 'op_stack_system:slack': {} }, slackService, googleListedApp);
     await other.service.authorize(principal, { provider: 'slack', returnTo: 'services' });
-    expect(other.seen[0]).toEqual(slack.scopes_available);
+    expect(other.seen[0]).toEqual(slackService.scopes_available);
   });
 
   it('reports which services resolve, and which through an app of the customer\'s own', async () => {
     const h = appsHarness({ 'op_fixture:microsoft': {}, 'op_stack_system:google': {}, 'op_stack_system:github': {} }, gmailService);
     const result = await h.service.appAvailability('op_fixture', ['outlook', 'microsoft_teams', 'gmail', 'github', 'jira']);
-    expect([...result.available].sort()).toEqual(['gmail', 'microsoft_teams', 'outlook']);
+    // STACK's retired Google and GitHub apps make nothing available.
+    expect([...result.available].sort()).toEqual(['microsoft_teams', 'outlook']);
     expect([...result.own].sort()).toEqual(['microsoft_teams', 'outlook']);
   });
 
@@ -544,7 +548,7 @@ describe('ProviderOAuthService app resolution', () => {
       },
     };
     expect(h.service.isRetiredBinding(fields.oauth_app_binding)).toBe(true);
-    expect(h.service.isRetiredBinding({ ...fields.oauth_app_binding, provider: 'google' })).toBe(false);
+    expect(h.service.isRetiredBinding({ ...fields.oauth_app_binding, provider: 'google' })).toBe(true);
     expect(h.service.isRetiredBinding({ ...fields.oauth_app_binding, provider: 'slack' })).toBe(false);
     expect(h.service.isRetiredBinding({ ...fields.oauth_app_binding, owner_id: 'op_fixture' })).toBe(false);
     await expect(h.service.resolveRenewalClient('op_fixture', fields, {

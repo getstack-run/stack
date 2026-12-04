@@ -1,5 +1,5 @@
 import { createCoreRepositories } from './wiring/repositories.js';
-import { ONE_SHOT_REDIS_ATTEMPTS, createInfrastructure } from './wiring/infra.js';
+import { ONE_SHOT_DB_ATTEMPTS, ONE_SHOT_REDIS_ATTEMPTS, createInfrastructure } from './wiring/infra.js';
 import { createPassportSigner, createClaimSigning, createCmek } from './wiring/crypto-and-signing.js';
 import {
   createAuditTrail,
@@ -114,7 +114,7 @@ const INSTALL_MONEY: MoneyParts = {
  */
 export async function createServices<H extends object = object>(
   ext: ApiExtension<H> | null,
-  options: { redisAttempts?: number } = {},
+  options: { redisAttempts?: number; dbAttempts?: number } = {},
 ): Promise<Services & H> {
   // The licence is read first, so it is the first thing a self-managed boot says.
   const selfManaged = deployment().selfManaged;
@@ -128,7 +128,7 @@ export async function createServices<H extends object = object>(
   const networkClient = createNetworkClientServices(selfManaged ? readNetworkClientConfig(process.env) : null);
   // An install can grade intent deviation with a model of its own (an OpenAI-compatible endpoint and key it configures).
   const intentModel = selfManaged ? readIntentModelConfig(process.env) : null;
-  const { db, redis, kms } = await createInfrastructure(ext?.dbSchema, { redisAttempts: options.redisAttempts ?? ONE_SHOT_REDIS_ATTEMPTS });
+  const { db, redis, kms } = await createInfrastructure(ext?.dbSchema, { redisAttempts: options.redisAttempts ?? ONE_SHOT_REDIS_ATTEMPTS, dbAttempts: options.dbAttempts ?? ONE_SHOT_DB_ATTEMPTS });
   const signing = await createPassportSigner(kms);
   const { signer } = signing;
   // What the deployment adds to the engine is registered before any service that reads it exists. The registries

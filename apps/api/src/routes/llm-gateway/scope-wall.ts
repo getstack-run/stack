@@ -89,6 +89,9 @@ export async function enforceProviderScope(
     destinationService: config.provider,
     destinationConnectionId: call.connectionId ?? null,
     serviceScope,
+    // A call on the account's own models piece goes to a model that is part of the account, so the account's own
+    // pieces may reach it. A customer's own connection is a foreign destination and declares its flows as before.
+    ...(call.modelAccess.kind === 'account' ? { ownAccountSources: services.modelAccessPolicy.ownPieces ?? [] } : {}),
     normalized: normalizedRequest,
     rawUrl: upstream.toString(),
     namedIntent: config.namedIntent,

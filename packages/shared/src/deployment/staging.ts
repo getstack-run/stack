@@ -15,6 +15,7 @@
  * Read lazily from the process environment like `deployment()`: the API, the
  * worker and the MCP server all read the same variables.
  */
+import { StartupReasonError } from '../utils/startup-reason.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -37,7 +38,7 @@ const ADDRESS = /^[a-z0-9._%+'-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 export function readStaging(env: Env = process.env): StagingConfig {
   const raw = env['STACK_STAGING']?.trim() ?? '';
   if (raw !== '' && raw !== 'true' && raw !== 'false') {
-    throw new Error('[BOOT] STACK_STAGING must be "true" or "false"');
+    throw new StartupReasonError({ configInvalid: 'STACK_STAGING' }, '[BOOT] STACK_STAGING must be "true" or "false"');
   }
   if (raw !== 'true') return { enabled: false, signinAllowlist: new Set() };
 
@@ -46,11 +47,11 @@ export function readStaging(env: Env = process.env): StagingConfig {
     .map((entry) => entry.trim().toLowerCase())
     .filter((entry) => entry !== '');
   if (entries.length === 0) {
-    throw new Error('[BOOT] STAGING_SIGNIN_ALLOWLIST must name at least one address when STACK_STAGING=true');
+    throw new StartupReasonError({ configInvalid: 'STAGING_SIGNIN_ALLOWLIST' }, '[BOOT] STAGING_SIGNIN_ALLOWLIST must name at least one address when STACK_STAGING=true');
   }
   // An entry that is not one plain address would match nobody or, worse, read as a pattern: refused, never skipped.
   if (entries.some((entry) => !ADDRESS.test(entry))) {
-    throw new Error('[BOOT] STAGING_SIGNIN_ALLOWLIST must be comma-separated email addresses');
+    throw new StartupReasonError({ configInvalid: 'STAGING_SIGNIN_ALLOWLIST' }, '[BOOT] STAGING_SIGNIN_ALLOWLIST must be comma-separated email addresses');
   }
   return { enabled: true, signinAllowlist: new Set(entries) };
 }

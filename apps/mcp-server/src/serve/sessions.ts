@@ -144,6 +144,13 @@ export function createSessionRegistry(
     };
   }
 
+  /** Which ceiling refused a request, for the words of the 429. */
+  function limitHitBy(bearerFingerprint: string, sessionId: string | undefined): 'session' | 'bearer' | 'process' {
+    if (sessionId !== undefined && (inFlightBySession.get(sessionId) ?? 0) >= maxInFlightPerSession) return 'session';
+    if ((inFlightByBearer.get(bearerFingerprint) ?? 0) >= maxInFlightPerBearer) return 'bearer';
+    return 'process';
+  }
+
   function reserveRequest(
     bearerFingerprint: string,
     sessionId: string | undefined,
@@ -181,6 +188,8 @@ export function createSessionRegistry(
     pruneIdleSessions,
     reserveInitialization,
     reserveRequest,
+    limitHitBy,
+    limits: { session: maxInFlightPerSession, bearer: maxInFlightPerBearer, process: maxInFlightRequests },
   };
 }
 

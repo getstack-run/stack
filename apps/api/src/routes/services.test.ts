@@ -99,7 +99,7 @@ async function makeApp(options?: {
   const services = {
     serviceConnection,
     providerOAuth: {
-      // STACK's own Google app asks for the first scope of a Google service only; every other service has no list.
+      // A deployment that holds its Google app to a list asks for the first scope of a Google service only; every other service has no list.
       stackAppScopes: vi.fn((provider: string, scopes: string[]) => (provider.startsWith('google_') ? scopes.slice(0, 1) : null)),
     },
     connectionVerifier: {

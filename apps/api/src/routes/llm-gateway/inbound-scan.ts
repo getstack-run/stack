@@ -1,5 +1,5 @@
 // Stage 6: load the calling agent and scan the untrusted text of the request
-// (user and tool messages) for prompt injection. Denies on an enforced-mode
+// (the new user turn and new tool results) for prompt injection. Denies on an enforced-mode
 // critical verdict; in other modes the events fire and the request continues.
 
 import type { FastifyRequest } from 'fastify';
@@ -55,7 +55,7 @@ export async function scanInboundMessages(
         request_service: config.provider,
         request_method: 'POST',
         model: body.model,
-        scanned_roles: 'user,tool',
+        scanned_roles: untrusted.scannedRoles,
       },
       // outside enforced mode the L3 verdict is recorded but cannot
       // block, so the request does not wait for it. Enforced still waits.

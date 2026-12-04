@@ -19,7 +19,8 @@ if (sentryDsn) {
   });
 }
 
-import { createDb } from '@stack/shared';
+import { sql } from 'drizzle-orm';
+import { StartupReasonError, createDb, startProcessWatchdog, startProviderProbe, waitForDatabase } from '@stack/shared';
 import { DropoffRepository, DropoffService } from '@stack/dropoff';
 import {
   AgentRepository,
@@ -45,6 +46,7 @@ import { createRuntimeAuthorityUseClaimIssuer } from './boot/authority-claims.js
 import { startCmekMigration } from './boot/cmek.js';
 import { buildWorkerEmail } from './boot/email.js';
 import { startHealthServer } from './boot/health.js';
+import { reportStartFailure } from './start-failure.js';
 import { buildMissionServices } from './boot/missions.js';
 import { buildClaimSigning } from './boot/signing.js';
 import { createDevKms } from './dev-kms.js';
@@ -65,6 +67,9 @@ export { startGuardedInterval } from './loop.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'] ?? '';
 
+// What /health reads; one object for every boot attempt, so the health server started on the first one keeps reading the live one.
+const bootState: WorkerState = { cmekTickLastRanAt: null };
+
 // The Redis client of the boot attempt in flight, so a retried boot can drop it.
 let bootRedis: WorkerRedis | null = null;
 
@@ -81,7 +86,7 @@ const NO_ANALYTICS: ProxyAnalytics = {
  */
 async function startWorker<Parts extends object = object>(ext: WorkerExtension<Parts> | null): Promise<void> {
   console.log('STACK Worker starting...');
-  if (!DATABASE_URL) throw new Error('[BOOT] DATABASE_URL is required');
+  if (!DATABASE_URL) throw new StartupReasonError({ configInvalid: 'DATABASE_URL' }, '[BOOT] DATABASE_URL is required');
   // A staging deployment with no allow-list, or an unreadable STACK_STAGING, refuses to start. Its email to anyone
   // off the allow-list is skipped in the senders themselves (packages/vault/src/services/staging-email-guard.ts).
   if (staging().enabled) console.log('Worker: staging deployment; email only to STAGING_SIGNIN_ALLOWLIST.');
@@ -89,14 +94,15 @@ async function startWorker<Parts extends object = object>(ext: WorkerExtension<P
   // A deployment's tables are merged into the one handle, so its relational queries can read them; the
   // engine alone never reads a table outside its own, whatever the handle's type says.
   const db = (ext ? createDb(DATABASE_URL, ext.dbSchema) : createDb(DATABASE_URL)) as unknown as WorkerDb;
+  // Up before anything can wait on the database or Redis, so a provider that is away keeps the worker alive (and visible to the
+  // platform, with the provider named in /health) while it waits, instead of exiting it and using up its restarts.
+  startHealthServer(bootState);
+  await waitForDatabase(db);
   const redisUrl = process.env['REDIS_URL'] ?? 'redis://localhost:6380';
   bootRedis?.disconnect();
   const redis = await createRedis(redisUrl);
   bootRedis = redis;
-  const state: WorkerState = { cmekTickLastRanAt: null };
-  // Up before anything can wait on Redis, so a Redis that is down keeps the
-  // worker alive (and visible to the platform) while it retries instead of exiting it.
-  startHealthServer(state);
+  const state = bootState;
   await waitForRedis(redis);
   const stackSystemOperatorId = process.env['STACK_SYSTEM_OPERATOR_ID'] ?? '';
   // An erased account's rows go in one transaction; a deployment's own statements join it at their named points.
@@ -257,10 +263,25 @@ async function startWorker<Parts extends object = object>(ext: WorkerExtension<P
     // The heartbeat is written by the work, not by a timer of its own: a worker whose tick is stuck or failing stops looking online.
     onTick: createTickObserver(redis, ext),
   });
+  // Which provider is away is a word in /health. A job catches its own errors, so a tick's outcome cannot say it; a probe every 15 seconds does.
+  startProviderProbe({ database: async () => db.execute(sql`select 1`), redis: async () => redis.ping() });
+
+  // A tick that never ends stops every job, and the guarded interval never overlaps it, so nothing else would notice. Fed after every poll
+  // that returns, a skipped one (a provider away, backing off) included, so waiting for a provider never fires it; only a tick that hangs
+  // does. Ten minutes, not ninety seconds: a tick may legitimately run long (an archive day).
+  const tickWatchdog = startProcessWatchdog({ label: 'worker', mode: 'manual', defaultStaleMs: 600_000 });
+  const watchedPoll = async (): Promise<void> => {
+    try {
+      await poll();
+    } finally {
+      tickWatchdog.feed();
+    }
+  };
+  tickWatchdog.feed();
 
   // Run immediately, then on interval
-  await poll();
-  startGuardedInterval(poll, POLL_INTERVAL_MS);
+  await watchedPoll();
+  startGuardedInterval(watchedPoll, POLL_INTERVAL_MS);
 
   // Graceful shutdown
   const shutdown = () => {
@@ -274,8 +295,10 @@ async function startWorker<Parts extends object = object>(ext: WorkerExtension<P
 
 /** Runs the worker. A Redis outage during startup waits and retries; any other failure stops the worker. */
 export function runWorker<Parts extends object = object>(ext: WorkerExtension<Parts> | null): void {
-  runBootWithRedisRetry(() => startWorker(ext)).catch(() => {
-    console.error('[worker] failed to start: diagnostic details suppressed.');
+  // A process that stops answering ends itself after 90 seconds and the platform starts a fresh one.
+  startProcessWatchdog({ label: 'worker' });
+  runBootWithRedisRetry(() => startWorker(ext)).catch((error) => {
+    reportStartFailure(error);
     if (sentryDsn) {
       Sentry.captureException(new Error('Worker startup failed'), {
         tags: { source: 'worker.boot' },

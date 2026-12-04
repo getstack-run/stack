@@ -1,4 +1,4 @@
-import { deployment } from '@stack/shared';
+import { StartupReasonError, deployment } from '@stack/shared';
 import {
   ClaimRegistryService,
   ClaimSigner,
@@ -43,7 +43,8 @@ export async function buildClaimSigning(deps: {
     allowFile: deployment().selfManaged,
   });
   if (deploymentSigningPem === undefined && process.env['NODE_ENV'] === 'production') {
-    throw new Error(
+    throw new StartupReasonError(
+      'signing_key_missing',
       '[WORKER BOOT] Neither SESSION_SIGNING_KEY_WRAPPED nor SESSION_SIGNING_KEY set in prod. ' +
         'Mission auto-expiry claim emission cannot wire.',
     );

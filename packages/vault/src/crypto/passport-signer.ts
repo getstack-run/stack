@@ -191,6 +191,8 @@ export interface PassportPayload {
     policy?: import('@stack/shared').ScopePolicy;
     // Services whose content may flow into this one. See ServiceScope.
     allow_data_from?: string[];
+    // True when the list was inherited from the grant at issue, so a refresh follows the grant. See ServiceScope.
+    allow_data_from_inherited?: true;
   }>;
   /** Claim references — Layer 1 & 3 inline data, Layer 2 PII resolved server-side */
   identity_claims: PassportClaimRef[];

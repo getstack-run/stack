@@ -329,6 +329,35 @@ describe('revisions: only a provable tightening applies at once', () => {
     expect(classifyPolicyRevision(revise({ connections: { mode: 'any', rules: [{ id: 'renamed', effect: 'deny', access: { connection_id: 'scon_slack' } }] } }), base)).toBe('tighten');
   });
 
+  it('declaring a source for mail or the website loosens, removing one tightens, and a missing list means none', () => {
+    const keep = { models: { allowed: ['openai/*'] }, browser: { hosts: ['*.example.com'] } };
+    const none = base;
+    const withMail = revise({ surfaces: { ...keep, messages: { allow_data_from: ['rentahuman'] } } });
+    const withSite = revise({ surfaces: { ...keep, website: { allow_data_from: ['rentahuman'] } } });
+    expect(classifyPolicyRevision(withMail, none)).toBe('loosen');
+    expect(classifyPolicyRevision(withSite, none)).toBe('loosen');
+    expect(classifyPolicyRevision(none, withMail)).toBe('tighten');
+    expect(classifyPolicyRevision(revise({ surfaces: { ...keep, messages: { allow_data_from: [] } } }), none)).toBe('tighten');
+    const two = revise({ surfaces: { ...keep, messages: { allow_data_from: ['rentahuman', 'github'] } } });
+    expect(classifyPolicyRevision(two, withMail)).toBe('loosen');
+    expect(classifyPolicyRevision(withMail, two)).toBe('tighten');
+    // a source declared for one surface is not a source declared for the other
+    expect(classifyPolicyRevision(withSite, withMail)).toBe('loosen');
+  });
+
+  it('a policy written before the source lists existed parses without them, so its digest does not move', () => {
+    const stored = policy({ surfaces: { models: { allowed: ['openai/*'] } } });
+    expect(stored.surfaces).not.toHaveProperty('messages');
+    expect(stored.surfaces).not.toHaveProperty('website');
+    expect(policyDigest(policy({ surfaces: { models: { allowed: ['openai/*'] }, messages: {} } }))).not.toBe(policyDigest(stored));
+    expect(policyDigest(normalizePolicy(JSON.parse(JSON.stringify(stored))))).toBe(policyDigest(stored));
+  });
+
+  it('a source list does not take "*" and is bounded', () => {
+    expect(() => policy({ surfaces: { messages: { allow_data_from: ['*'] } } })).toThrow();
+    expect(() => policy({ surfaces: { website: { allow_data_from: Array.from({ length: 33 }, (_, i) => `s${i}`) } } })).toThrow();
+  });
+
   it('a refusal made stricter covers the one it replaces', () => {
     const held = policy({ connections: { mode: 'any', rules: [{ id: 'ask', effect: 'review', access: { connection_id: 'scon_slack' } }] } });
     const refused = policy({ connections: { mode: 'any', rules: [{ id: 'never', effect: 'deny', access: { connection_id: 'scon_slack' } }] } });

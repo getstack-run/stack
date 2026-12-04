@@ -145,11 +145,13 @@ export class ToolSetController {
    * `groups`: list the core and load the rest by group (`ToolGroupPolicy`). Absent: every tool the rules list is listed,
    * and the loader is not. `initialGroups` are on from the start (the groups in the URL the client connected with);
    * `connectUrl` is that URL without its query, which the loader's answer uses to say how to keep the tools.
+   * `onGroupsLoaded` is told every group that is on, each time switching groups on added one, so the transport can
+   * remember them for the principal's next session.
    */
   constructor(
     private readonly audience: McpToolSession['audience'],
     pieces: Iterable<string>,
-    private readonly options: { agentToolsToOwner?: boolean; groups?: ToolGroupPolicy; initialGroups?: Iterable<string>; connectUrl?: string } = {},
+    private readonly options: { agentToolsToOwner?: boolean; groups?: ToolGroupPolicy; initialGroups?: Iterable<string>; connectUrl?: string; onGroupsLoaded?: (groups: readonly string[]) => void } = {},
   ) {
     this.pieces = new Set(pieces);
     // Groups the client asked for when it connected: on from the first list, and still subject to every rule.
@@ -267,7 +269,24 @@ export class ToolSetController {
     if (changed) this.mcp?.sendToolListChanged();
     const order = this.options.groups?.connectOrder ?? [];
     const on = [...this.loadedGroups].filter((group) => known.has(group) && order.includes(group)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    if (switchedOn.length > 0) this.options.onGroupsLoaded?.(on);
     return { loaded, alreadyLoaded, unknown, groups: [...known].sort(), on, ...(this.options.connectUrl ? { connectUrl: this.options.connectUrl } : {}), changed };
+  }
+
+  /**
+   * A call names a tool whose group is off: switch the group on, so the call can run. Groups only decide what is listed
+   * (every call is authorised by the API), so a client that lost its loaded groups when its session dropped need not
+   * load them again before calling. Only a tool the rules list is switched on this way: a tool that does not exist, or
+   * that the audience or the pieces leave out, is refused as before. Returns whether the tool is listed now.
+   */
+  switchOnForCall(name: string): boolean {
+    const tool = this.tools.get(name);
+    if (!tool || !this.listedByRules(name)) return false;
+    if (tool.registered.enabled) return true;
+    const { loadGroup } = tool.exposure;
+    if (!this.options.groups || loadGroup === LOADER_GROUP) return false;
+    this.loadGroups([loadGroup]);
+    return tool.registered.enabled;
   }
 
   /** Why switching a group on listed nothing for this session, in words: its audience, the core, or the pieces it needs. */

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DetectorService, type InputScanResult } from './detector-service.js';
 
 // Content a third party sent to an agent (mail, SMS, a voicemail transcript) is
@@ -104,5 +104,52 @@ describe('DetectorService third-party content', () => {
     });
     expect(result.securityEventId).toBeNull();
     expect(recorded).toHaveLength(0);
+  });
+
+  it('gives every injection finding a dedup key per agent, layer and pattern, so a repeat is one notification', async () => {
+    const recorded: Array<Record<string, unknown>> = [];
+    const svc = service(CRITICAL, recorded);
+    for (let i = 0; i < 20; i++) {
+      await svc.scanInput({ ctx: { operatorId: 'op_t', agentId: 'agt_t', tier: 'pro', mode: 'enforced' }, body: 'x' });
+    }
+    const keys = new Set(recorded.map((r) => r['dedupKey']));
+    expect(keys.size).toBe(1);
+    expect(String([...keys][0])).toContain('agt_t');
+    await svc.scanInput({ ctx: { operatorId: 'op_t', agentId: 'agt_other', tier: 'pro', mode: 'enforced' }, body: 'x' });
+    expect(new Set(recorded.map((r) => r['dedupKey'])).size).toBe(2);
+  });
+
+  it('20 identical findings of one agent make one row and one notification through the real event service', async () => {
+    const { SecurityEventService } = await import('./security-event-service.js');
+    const kv = new Map<string, string>();
+    const repo = {
+      create: vi.fn(async (row: Record<string, unknown>) => ({ ...row, created_at: new Date() })),
+      addRepeat: vi.fn(async () => undefined),
+    };
+    const store = {
+      set: vi.fn(async (key: string, value: string, _ex: string, _ttl: number, nx?: string) => {
+        if (nx === 'NX' && kv.has(key)) return null;
+        kv.set(key, value);
+        return 'OK';
+      }),
+      get: vi.fn(async (key: string) => kv.get(key) ?? null),
+    };
+    const events = new SecurityEventService(repo as never, { findById: vi.fn(async () => null) } as never);
+    events.setDedupStore(store);
+    const publishEvent = vi.fn(async () => undefined);
+    events.setNotificationService({ publishEvent } as never);
+    const svc = new DetectorService({
+      securityEvent: events,
+      operatorDetectorConfig: { getForDetector: async () => undefined } as never,
+      inputScanner: async () => CRITICAL,
+      outputScanner: () => null,
+      outputRedactor: () => null,
+    });
+    for (let i = 0; i < 20; i++) {
+      await svc.scanInput({ ctx: { operatorId: 'op_t', agentId: 'agt_t', tier: 'pro', mode: 'enforced' }, body: 'x' });
+    }
+    expect(repo.create).toHaveBeenCalledTimes(1);
+    expect(publishEvent).toHaveBeenCalledTimes(1);
+    expect(repo.addRepeat).toHaveBeenCalledTimes(19);
   });
 });

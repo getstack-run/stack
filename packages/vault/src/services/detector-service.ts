@@ -551,6 +551,10 @@ export class DetectorService {
           signalType: 'prompt_injection',
           severity: eventSeverity,
           message: `Body caught injection: ${causeBits.join(' + ')}`,
+          // The same finding again is one event with a count for an hour, not one notification per call. The key is
+          // the agent, the detection layer and the pattern it hit, and the severity, so a critical never hides
+          // behind an earlier warning.
+          dedupKey: `prompt_injection:${args.ctx.agentId}:${match ? `pattern:${match.pattern_id}` : 'l3'}:${eventSeverity}${thirdParty ? ':third_party' : ''}`,
           ...(thirdParty ? { skipAgentAutoBlock: true } : {}),
           ...(quiet ? { quiet: true } : {}),
           metadata: {

@@ -52,10 +52,11 @@ export const TOOL_REQUEST_BACKSTOP_MS = 15_000;
 export const DEFAULT_JSON_KEEPALIVE_MS = 20_000;
 export const DEFAULT_MAX_IN_FLIGHT_REQUESTS = 128;
 export const DEFAULT_MAX_IN_FLIGHT_PER_BEARER = 64;
-// A tool call waiting on an in-chat confirmation stays open while the client
-// posts the person's answer on the same session, and a client may also hold
-// the GET notification stream: three concurrent requests plus one spare.
-export const DEFAULT_MAX_IN_FLIGHT_PER_SESSION = 4;
+// One session carries the client's GET notification stream (one slot for as long as it is open), a tool call that waits on an
+// in-chat confirmation while the person's answer is posted on the same session, and the parallel tool calls an agent harness
+// makes as a matter of course (several at once from Claude Code, Cursor and the like). Sixteen leaves room for all of them;
+// the per-bearer and process ceilings above still bound what one login or one machine can hold.
+export const DEFAULT_MAX_IN_FLIGHT_PER_SESSION = 16;
 /** SSE comment interval. A hosting proxy may close a connection idle for 60 s. */
 export const DEFAULT_SSE_KEEPALIVE_MS = 20_000;
 /** Machine ids are lowercase hex. Anything else never reaches a header. */

@@ -18,6 +18,7 @@ import {
   safeRouteTemplate,
 } from '@stack/shared';
 import { withSentry } from '../lib/sentry.js';
+import { isExpectedApiError } from '../lib/expected-error.js';
 
 /**
  * Dependencies the error handler needs beyond the raw error. Today only
@@ -139,11 +140,7 @@ function handleError(
   // intentionally and pollute Sentry as system errors when they're
   // really client bugs. The 4xx response we return to the client is
   // the actionable signal; the Sentry capture would be duplicate.
-  const isExpected = error instanceof StackError
-    || error instanceof ZodError
-    || isRateLimitError
-    || ('validation' in error && error.validation)
-    || ('code' in error && typeof error.code === 'string' && error.code.startsWith('FST_ERR_'));
+  const isExpected = isExpectedApiError(error);
   // the route TEMPLATE (never request.url) and validated codes are
   // the only request context that reaches logs and Sentry.
   const route = safeRouteTemplate(request.routeOptions?.url);

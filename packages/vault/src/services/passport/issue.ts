@@ -210,6 +210,8 @@ export async function issuePassportInternal(
     } else if (grantAllowDataFrom.length > 0) {
       effectiveAllowDataFrom = grantAllowDataFrom;
     }
+    // Asked for no list of its own: it follows the grant (also when the grant held no flow yet) on refresh.
+    const inheritedAllowDataFrom = requestedAllowDataFrom === undefined;
 
     return {
       service_id: conn.service_id,
@@ -221,6 +223,7 @@ export async function issuePassportInternal(
       ...(effectiveAllowDataFrom && effectiveAllowDataFrom.length > 0
         ? { allow_data_from: effectiveAllowDataFrom }
         : {}),
+      ...(inheritedAllowDataFrom ? { allow_data_from_inherited: true as const } : {}),
     };
   });
 

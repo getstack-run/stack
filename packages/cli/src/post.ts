@@ -186,11 +186,17 @@ export async function cmdPost(argv: string[]): Promise<void> {
     const common = { to, sender_name: senderName, ...(returnAddress ? { return_address: returnAddress } : {}), use_type: useType, ...(description ? { description } : {}), ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}) };
     let body: Record<string, unknown>;
     if (kind === 'postcard') {
-      const front = readText(args, '--front', '--front-file');
-      const back = readText(args, '--back', '--back-file');
-      if (front === undefined || back === undefined) throw new Error('A postcard needs --front and --back (or their -file forms)');
+      // A face is text (--front, --front-file) or a file in the agent's drive (--front-drive-file <file id>).
+      const face = (which: 'front' | 'back') => {
+        const text = readText(args, `--${which}`, `--${which}-file`);
+        const driveFile = flag(args, `--${which}-drive-file`);
+        if ((text === undefined) === (driveFile === undefined)) {
+          throw new Error(`A postcard's ${which} needs exactly one of --${which}, --${which}-file or --${which}-drive-file`);
+        }
+        return text !== undefined ? { text } : { file_id: driveFile! };
+      };
       const size = flag(args, '--size');
-      body = { ...common, kind: 'postcard', front: { text: front }, back: { text: back }, ...(size ? { size } : {}) };
+      body = { ...common, kind: 'postcard', front: face('front'), back: face('back'), ...(size ? { size } : {}) };
     } else if (kind === 'letter') {
       const text = readText(args, '--text', '--text-file');
       const pdf = flag(args, '--pdf-file');

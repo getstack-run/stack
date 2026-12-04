@@ -28,6 +28,8 @@
 // argument, provider URLs are in the LLM_PROVIDERS constant. Caller
 // (route handler) owns credential retrieval + audit + claim emission.
 
+import { readAnthropicUsage } from '@stack/shared';
+
 export type LlmProvider = 'anthropic' | 'openai' | 'openrouter';
 
 export interface LlmProviderConfig {
@@ -67,6 +69,13 @@ export interface LlmUsage {
    * turn, which is the normal shape.
    */
   cached_prompt_tokens?: number;
+  /**
+   * Prompt tokens written to the provider's 5-minute cache (Anthropic: `cache_creation_input_tokens`), counted inside
+   * `prompt_tokens`. A write bills above the input rate (1.25x for Anthropic), so pricing needs them apart.
+   */
+  cache_write_prompt_tokens?: number;
+  /** Prompt tokens written to the 1-hour cache, counted inside `prompt_tokens`. */
+  cache_write_1h_prompt_tokens?: number;
 }
 
 export interface LlmGatewayResult {
@@ -92,23 +101,30 @@ function generationIdFrom(value: unknown): string | null {
   return typeof value === 'string' && GENERATION_ID.test(value) ? value : null;
 }
 
+/**
+ * An Anthropic `usage` object as the gateway records it: every input token counted in `prompt_tokens` (Anthropic's own
+ * `input_tokens` leaves out what it read from or wrote to the cache), with the cache reads and writes kept apart for pricing.
+ */
+function anthropicLlmUsage(usage: unknown): LlmUsage | null {
+  const tokens = readAnthropicUsage(usage);
+  if (!tokens) return null;
+  return {
+    prompt_tokens: tokens.prompt_tokens,
+    completion_tokens: tokens.completion_tokens,
+    total_tokens: tokens.prompt_tokens + tokens.completion_tokens,
+    ...(tokens.cached_prompt_tokens !== undefined ? { cached_prompt_tokens: tokens.cached_prompt_tokens } : {}),
+    ...(tokens.cache_write_prompt_tokens !== undefined ? { cache_write_prompt_tokens: tokens.cache_write_prompt_tokens } : {}),
+    ...(tokens.cache_write_1h_prompt_tokens !== undefined ? { cache_write_1h_prompt_tokens: tokens.cache_write_1h_prompt_tokens } : {}),
+  };
+}
+
 export const LLM_PROVIDERS: Record<LlmProvider, LlmProviderConfig> = {
   anthropic: {
     url: 'https://api.anthropic.com/v1/messages',
     authHeader: 'x-api-key',
     formatAuth: (key) => key,
     extraHeaders: { 'anthropic-version': '2023-06-01' },
-    extractUsage: (body) => {
-      const b = body as { usage?: { input_tokens?: number; output_tokens?: number } };
-      if (!b.usage || typeof b.usage.input_tokens !== 'number' || typeof b.usage.output_tokens !== 'number') {
-        return null;
-      }
-      return {
-        prompt_tokens: b.usage.input_tokens,
-        completion_tokens: b.usage.output_tokens,
-        total_tokens: b.usage.input_tokens + b.usage.output_tokens,
-      };
-    },
+    extractUsage: (body) => anthropicLlmUsage((body as { usage?: unknown }).usage),
   },
   openai: {
     url: 'https://api.openai.com/v1/chat/completions',
@@ -399,34 +415,53 @@ export class LlmGatewayService {
    * model is protecting the agent from EXTERNAL data (retrieved docs,
    * user input, tool output), all of which stay in scanned roles.
    *
+   * Only the NEW turn is read: the messages after the last assistant
+   * message (the new user turn and any new tool results). A chat client
+   * resends its whole history on every call, so reading all of it re-judged
+   * the same old text on every turn and repeated one finding per call. What
+   * came before was either already scanned on the call that carried it, or
+   * is the agent's own earlier output. With no assistant message yet, every
+   * message is new.
+   *
+   * Text inside Anthropic `tool_result` blocks (a string, or nested text
+   * blocks) is read too: that is where an agent's tool output arrives on
+   * that provider, and it is the main way outside text reaches the model.
+   *
    * Returns the concatenated untrusted text (newline-joined) for the
-   * detector, plus the count of untrusted messages seen (0 → the caller
-   * may skip L3 entirely).
+   * detector, the count of untrusted messages seen (0 → the caller may skip
+   * L3 entirely), and which roles were read (`user`, `tool`, `user,tool` or
+   * empty) so a finding says what was scanned.
    */
   extractUntrustedText(args: { provider: LlmProvider; body: unknown }): {
     text: string;
     untrustedCount: number;
+    scannedRoles: string;
   } {
     const body = args.body as Record<string, unknown> | null;
     const messages = body?.messages;
-    if (!Array.isArray(messages)) return { text: '', untrustedCount: 0 };
+    if (!Array.isArray(messages)) return { text: '', untrustedCount: 0, scannedRoles: '' };
+    const all = messages as Array<Record<string, unknown>>;
+    let firstNew = 0;
+    for (let i = all.length - 1; i >= 0; i--) {
+      if (all[i]?.role === 'assistant') {
+        firstNew = i + 1;
+        break;
+      }
+    }
     const parts: string[] = [];
+    const roles = new Set<string>();
     let untrustedCount = 0;
-    for (const msg of messages as Array<Record<string, unknown>>) {
+    for (const msg of all.slice(firstNew)) {
       // Anthropic has no role:tool (system is a top-level field, so all
       // messages[] entries are user/assistant); openai/openrouter add
       // role:tool for tool output. Both: user + tool are untrusted.
-      if (msg.role !== 'user' && msg.role !== 'tool') continue;
+      if (msg?.role !== 'user' && msg?.role !== 'tool') continue;
       untrustedCount++;
-      if (typeof msg.content === 'string') {
-        parts.push(msg.content);
-      } else if (Array.isArray(msg.content)) {
-        for (const block of msg.content as Array<Record<string, unknown>>) {
-          if (block.type === 'text' && typeof block.text === 'string') parts.push(block.text);
-        }
-      }
+      roles.add(msg.role);
+      collectText(msg.content, parts);
     }
-    return { text: parts.join('\n'), untrustedCount };
+    const scannedRoles = ['user', 'tool'].filter((role) => roles.has(role)).join(',');
+    return { text: parts.join('\n'), untrustedCount, scannedRoles };
   }
 
   /**
@@ -571,6 +606,8 @@ export class LlmGatewayService {
  */
 interface StreamState {
   usage: LlmUsage | null;
+  /** Anthropic's usage across the stream: `message_start` carries the input and cache tokens, `message_delta` the output. */
+  anthropicUsage?: Record<string, unknown>;
   generationId: string | null;
 }
 
@@ -605,7 +642,15 @@ async function* streamSseEvents(
       try {
         const parsed = JSON.parse(payload) as Record<string, unknown>;
         if (state.generationId === null) state.generationId = generationIdFrom(parsed.id);
-        if (parsed.usage) {
+        if (provider === 'anthropic') {
+          // The input and cache tokens arrive in `message_start` (under `message`), the output in `message_delta`: the two are
+          // read together, the later figure of a field winning (the counts are cumulative).
+          const seen = [(parsed.message as { usage?: unknown } | undefined)?.usage, parsed.usage];
+          for (const part of seen) {
+            if (part && typeof part === 'object') state.anthropicUsage = { ...state.anthropicUsage, ...(part as Record<string, unknown>) };
+          }
+          if (state.anthropicUsage) state.usage = anthropicLlmUsage(state.anthropicUsage) ?? state.usage;
+        } else if (parsed.usage) {
           const candidate = config.extractUsage(parsed);
           if (candidate) state.usage = candidate;
         }
@@ -651,5 +696,22 @@ async function* streamSseEvents(
     }
   } finally {
     reader.releaseLock();
+  }
+}
+
+/**
+ * The text of one message's content: a string, or the text blocks of a block
+ * list. An Anthropic `tool_result` block carries its output as a string or as
+ * nested blocks; both are followed. Images and other blocks carry no text.
+ */
+function collectText(content: unknown, into: string[], depth = 0): void {
+  if (typeof content === 'string') {
+    into.push(content);
+    return;
+  }
+  if (!Array.isArray(content) || depth > 4) return;
+  for (const block of content as Array<Record<string, unknown>>) {
+    if (block?.type === 'text' && typeof block.text === 'string') into.push(block.text);
+    else if (block?.type === 'tool_result') collectText(block.content, into, depth + 1);
   }
 }

@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { ConfirmerFactory, McpToolModule, ResultHandoff, ToolGroupPolicy } from '@stack/mcp-server';
 import type { AuthContextCache } from './serve/auth-cache.js';
+import type { LoadedGroupsMemory } from './serve/loaded-groups-memory.js';
 import type { ToolPiecesStore } from './serve/tool-pieces-store.js';
 import type { SessionEntry } from './serve/types.js';
 
@@ -37,6 +38,11 @@ interface McpServeContext {
    * hears the API's change notices says so (`setLive`) and names each changed operator (`invalidate`).
    */
   toolPieces: ToolPiecesStore;
+  /**
+   * The tool groups each principal has switched on, kept for the idle life of a session. It starts in this process alone; a
+   * deployment with several machines gives it a shared store (`useBackend`) so a reconnect on another machine finds them too.
+   */
+  groupsMemory: LoadedGroupsMemory;
 }
 
 /**

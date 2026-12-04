@@ -131,14 +131,13 @@ export async function refreshPassport(
         activeProviders,
         connection.provider,
       );
+      const { allow_data_from: _flows, allow_data_from_inherited: _inherited, ...rest } = original;
       services.push({
-        ...original,
+        ...rest,
         scopes,
         credential_ref: connection.credential_ref,
         constraints,
-        allow_data_from: (original.allow_data_from ?? []).filter((flow) =>
-          allowDataFromIsSubset([flow], allowedFlows),
-        ),
+        ...refreshedAllowDataFrom(original, allowedFlows),
       });
     }
 
@@ -218,4 +217,26 @@ export async function refreshPassport(
     }
     return result;
   });
+}
+
+/**
+ * The flows a refreshed scope carries. A scope issued without its own list inherited the grant's, so it follows the
+ * grant as it is now: a flow the grant gained since is carried and one it lost is dropped. A scope issued with an
+ * explicit list keeps that list, narrowed to what the grant still permits. Neither can exceed the grant.
+ */
+function refreshedAllowDataFrom(
+  original: { allow_data_from?: string[]; allow_data_from_inherited?: true },
+  allowedFlows: string[],
+): { allow_data_from?: string[]; allow_data_from_inherited?: true } {
+  if (original.allow_data_from_inherited === true) {
+    return {
+      ...(allowedFlows.length > 0 ? { allow_data_from: allowedFlows } : {}),
+      allow_data_from_inherited: true,
+    };
+  }
+  return {
+    allow_data_from: (original.allow_data_from ?? []).filter((flow) =>
+      allowDataFromIsSubset([flow], allowedFlows),
+    ),
+  };
 }

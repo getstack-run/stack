@@ -331,6 +331,8 @@ export interface ManagedTelegramBotRequest {
   create_url: string;
   /** The username the link suggests; the owner must keep it, it ties their confirmation to this request. */
   suggested_username: string;
+  /** Where a person starts a chat with the bot once it exists. */
+  start_url: string;
   expires_at: string;
 }
 

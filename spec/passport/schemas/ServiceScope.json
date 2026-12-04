@@ -442,6 +442,10 @@
         "maxLength": 128
       },
       "maxItems": 32
+    },
+    "allow_data_from_inherited": {
+      "type": "boolean",
+      "const": true
     }
   },
   "required": [

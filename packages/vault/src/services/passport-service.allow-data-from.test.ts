@@ -453,6 +453,62 @@ describe('PassportService.refresh — the grant baseline survives refresh', () =
     });
   });
 
+  it('R10: a Passport that inherited the grant list picks up a flow the grant gained after issue', async () => {
+    const granted = grantResend(['guestbook']);
+    const svc = makeService([granted, grantSource('github')], signer);
+    const issued = await svc.issue(OPERATOR_ID, { mission_ids: [TEST_MISSION_ID],
+      agent_id: PARENT_AGENT.id,
+      scopes: [{ service_connection_id: 'scon_resend', scopes: ['*'] }],
+    });
+    expect((await resendScope(signer, issued.token))?.allow_data_from).toEqual(['guestbook']);
+    granted.grant.allow_data_from = ['guestbook', 'github'];
+    const refreshed = await svc.refresh(OPERATOR_ID, issued.token);
+    expect((await resendScope(signer, refreshed.token))?.allow_data_from).toEqual(['github', 'guestbook']);
+    // and it keeps following the grant: a flow the grant drops is dropped
+    granted.grant.allow_data_from = ['github'];
+    const again = await svc.refresh(OPERATOR_ID, refreshed.token);
+    expect((await resendScope(signer, again.token))?.allow_data_from).toEqual(['github']);
+  });
+
+  it('R11: a Passport issued with no flow at all (grant had none) gains one the grant adds later', async () => {
+    const granted = grantResend();
+    const svc = makeService([granted, grantSource('github')], signer);
+    const issued = await svc.issue(OPERATOR_ID, { mission_ids: [TEST_MISSION_ID],
+      agent_id: PARENT_AGENT.id,
+      scopes: [{ service_connection_id: 'scon_resend', scopes: ['*'] }],
+    });
+    expect((await resendScope(signer, issued.token))?.allow_data_from).toBeUndefined();
+    granted.grant.allow_data_from = ['github'];
+    const refreshed = await svc.refresh(OPERATOR_ID, issued.token);
+    expect((await resendScope(signer, refreshed.token))?.allow_data_from).toEqual(['github']);
+  });
+
+  it('R12: a Passport issued with an explicit narrow list is not widened by a grant that gained flows', async () => {
+    const granted = grantResend(['guestbook']);
+    const svc = makeService([granted, grantSource('github')], signer);
+    const issued = await svc.issue(OPERATOR_ID, { mission_ids: [TEST_MISSION_ID],
+      agent_id: PARENT_AGENT.id,
+      scopes: [{ service_connection_id: 'scon_resend', scopes: ['*'], allow_data_from: ['guestbook'] }],
+    });
+    granted.grant.allow_data_from = ['guestbook', 'github'];
+    const refreshed = await svc.refresh(OPERATOR_ID, issued.token);
+    expect((await resendScope(signer, refreshed.token))?.allow_data_from).toEqual(['guestbook']);
+  });
+
+  it('R13: a delegated child of an inheriting parent does not follow the grant on refresh', async () => {
+    const granted = grantResend(['guestbook']);
+    const svc = makeService([granted, grantSource('github')], signer, PARENT_AGENT.id);
+    const parent = await svc.issue(OPERATOR_ID, { mission_ids: [TEST_MISSION_ID], agent_id: PARENT_AGENT.id });
+    const child = await svc.delegate(OPERATOR_ID, {
+      parent_passport_token: parent.token, child_agent_id: CHILD_AGENT.id,
+      scopes: [{ service_connection_id: 'scon_resend', scopes: ['*'] }],
+    });
+    expect((await resendScope(signer, child.token))?.allow_data_from).toEqual(['guestbook']);
+    granted.grant.allow_data_from = ['guestbook', 'github'];
+    const renewed = await svc.refresh(OPERATOR_ID, child.token);
+    expect((await resendScope(signer, renewed.token))?.allow_data_from).toEqual(['guestbook']);
+  });
+
   it('R6: a delegated child retains inherited permission without a separate standing grant', async () => {
     const svc = makeService([grantResend()], signer, PARENT_AGENT.id);
     const parent = await svc.issue(OPERATOR_ID, { mission_ids: [TEST_MISSION_ID], agent_id: PARENT_AGENT.id });

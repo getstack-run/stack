@@ -41,6 +41,7 @@ import { NO_REQUEST_LOG, createDirectoryRequestLogger } from './request-log.js';
 import { asksForToolList, createSessionToolSet } from './tool-sets.js';
 import type { AuthContextCache } from './auth-cache.js';
 import type { ServerSettings } from './settings.js';
+import type { LoadedGroupsMemory } from './loaded-groups-memory.js';
 import type { ToolPiecesStore } from './tool-pieces-store.js';
 import type { SessionState, SessionToolSet } from './types.js';
 
@@ -53,9 +54,9 @@ export function createHttpRequestHandler(
   settings: ServerSettings,
   registry: SessionRegistry,
   extension: McpServeExtension | null,
-  shared: { authCache: AuthContextCache; toolPieces: ToolPiecesStore },
+  shared: { authCache: AuthContextCache; toolPieces: ToolPiecesStore; groupsMemory: LoadedGroupsMemory },
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
-  const { authCache, toolPieces } = shared;
+  const { authCache, toolPieces, groupsMemory } = shared;
   const {
     apiUrl, oauthEnabled, fetchImpl, now, sessionIdleTtlMs, authValidationTimeoutMs,
     maxRequestBodyBytes, maxNewSessionBodyBytes, bodyReceiveTimeoutMs, jsonKeepaliveMs, maxResponseBytes, requestTimeoutMs,
@@ -198,7 +199,8 @@ export function createHttpRequestHandler(
     }
     const releaseRequest = reserveRequest(bearerFingerprint, sessionId);
     if (!releaseRequest) {
-      sendTooManyRequests(res);
+      const scope = registry.limitHitBy(bearerFingerprint, sessionId);
+      sendTooManyRequests(res, { scope, limit: registry.limits[scope] });
       req.resume();
       return;
     }
@@ -528,6 +530,13 @@ export function createHttpRequestHandler(
         || authContext.principalFingerprint.startsWith('member:')
         ? authContext.principalFingerprint
         : undefined;
+      // The groups this principal had on in a session that has since dropped start this one on, with the ones the URL names.
+      // Only groups the policy knows are taken: what the memory holds is a hint, never a grant (the rules still apply).
+      const remembered = sessionGroups
+        ? (await groupsMemory.recall(authContext.principalFingerprint)).filter((group) => sessionGroups.connectOrder.includes(group))
+        : [];
+      const startGroups = [...new Set([...(connectGroups as readonly string[]), ...remembered])];
+      if (deadline.signal.aborted) return;
       // Who is connected and which pieces are on decide which tools are listed, on both profiles. Without a deployment
       // that says so, every tool is listed.
       const toolSet = extension?.toolSets
@@ -542,7 +551,7 @@ export function createHttpRequestHandler(
           // call the agent's Passport): they are narrowed by the account's pieces and not by who is connected.
           ...(endpoint.profile === 'directory' ? { agentToolsToOwner: true } : {}),
           // The standard profile lists a small core and the groups the session switches on; the directory's list is fixed.
-          ...(sessionGroups ? { groups: sessionGroups, initialGroups: connectGroups as readonly string[], connectUrl: settings.mcpResource } : {}),
+          ...(sessionGroups ? { groups: sessionGroups, initialGroups: startGroups, onGroupsLoaded: (groups) => void groupsMemory.remember(authContext.principalFingerprint, groups), connectUrl: settings.mcpResource } : {}),
           forwardedClient: () => forwardedClientFor(state.clientAddress),
           logger: settings.logger,
         })

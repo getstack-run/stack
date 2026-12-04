@@ -1,5 +1,5 @@
 import type { Database } from '@stack/shared';
-import { deployment, safeErrorSummary } from '@stack/shared';
+import { StartupReasonError, deployment, safeErrorSummary } from '@stack/shared';
 import {
   PassportSigner,
   ClaimSigner,
@@ -48,7 +48,8 @@ export async function createPassportSigner(kms: KmsService): Promise<PassportSig
     allowFile: deployment().selfManaged,
   });
   if (signingKeyPem === undefined && !env.isDev) {
-    throw new Error(
+    throw new StartupReasonError(
+      'signing_key_missing',
       '[BOOT] Neither SESSION_SIGNING_KEY_WRAPPED nor SESSION_SIGNING_KEY is set. ' +
         'Prod requires the KMS-wrapped key ' +
         '(a self-managed install can use SESSION_SIGNING_KEY_FILE).',

@@ -161,6 +161,21 @@ export const PolicyChatApproval = z
   .strict();
 export type PolicyChatApproval = z.infer<typeof PolicyChatApproval>;
 
+/**
+ * Services whose content may flow into one of the account's own surfaces (its messages or its website), on top of
+ * the account's own pieces, which always may. Same shape as the grant's `allow_data_from`, except that `*` is not
+ * accepted: a surface has no "every granted service" to resolve it against.
+ */
+const PolicyFlowSources = z
+  .object({
+    allow_data_from: z
+      .array(z.string().min(1).max(128))
+      .max(32)
+      .refine((items) => !items.includes('*'), { message: 'allow_data_from on a surface must name exact services' })
+      .optional(),
+  })
+  .strict();
+
 export const PolicyDefinition = z
   .object({
     name: z.string().trim().min(1).max(128),
@@ -249,6 +264,13 @@ export const PolicyDefinition = z
           .strict()
           .prefault({}),
         tools: z.object({ allowed: list(NamePattern).optional() }).strict().prefault({}),
+        /**
+         * Mail, texts and Telegram sent from the account. Absent unless set, so a policy stored before these existed
+         * parses to the same definition and keeps its digest.
+         */
+        messages: PolicyFlowSources.optional(),
+        /** The account's website. Absent unless set, for the same reason. */
+        website: PolicyFlowSources.optional(),
       })
       .strict()
       .prefault({}),

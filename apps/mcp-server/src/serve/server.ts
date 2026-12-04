@@ -6,6 +6,7 @@ import { createAuthContextCache } from './auth-cache.js';
 import { createHttpRequestHandler } from './request-handler.js';
 import { createSessionRegistry } from './sessions.js';
 import { resolveServerSettings } from './settings.js';
+import { LoadedGroupsMemory } from './loaded-groups-memory.js';
 import { ToolPiecesStore } from './tool-pieces-store.js';
 import type { McpServeExtension } from '../extension.js';
 import type { StackMcpHttpServer, StackMcpHttpServerOptions } from './types.js';
@@ -32,7 +33,9 @@ export function createStackMcpHttpServer(
   // pieces of each account. Both start off, and only a deployment that hears the API's notices turns them on.
   const authCache = createAuthContextCache({ now: settings.now });
   const toolPieces = new ToolPiecesStore(settings.now);
-  const handleHttpRequest = createHttpRequestHandler(settings, registry, extension, { authCache, toolPieces });
+  // The groups each principal has switched on, kept for the idle life of a session so a reconnect finds them again.
+  const groupsMemory = new LoadedGroupsMemory(settings.now, settings.sessionIdleTtlMs);
+  const handleHttpRequest = createHttpRequestHandler(settings, registry, extension, { authCache, toolPieces, groupsMemory });
 
   // Request headers up to the size STACK's API reads, so nothing a client sends the API is refused here first.
   const httpServer = createServer({ maxHeaderSize: HTTP_MAX_HEADER_BYTES }, (req, res) => {
@@ -63,7 +66,7 @@ export function createStackMcpHttpServer(
   // What a deployment pushes to an agent's open sessions arrives over Redis when it is configured; the server never needs it.
   const redisUrl = options.redisUrl ?? process.env['REDIS_URL'];
   const extensionWork: Promise<(() => Promise<void>) | null> = extension?.onStart
-    ? extension.onStart({ sessions: () => transports.values(), logger, redisUrl, authCache, toolPieces }).catch(() => {
+    ? extension.onStart({ sessions: () => transports.values(), logger, redisUrl, authCache, toolPieces, groupsMemory }).catch(() => {
       logger.error('MCP wake notifications are off: Redis is not reachable');
       return null;
     })

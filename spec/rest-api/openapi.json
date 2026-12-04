@@ -22696,6 +22696,36 @@
                     },
                     "additionalProperties": false,
                     "default": {}
+                  },
+                  "messages": {
+                    "type": "object",
+                    "properties": {
+                      "allow_data_from": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "maxItems": 32
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "website": {
+                    "type": "object",
+                    "properties": {
+                      "allow_data_from": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "maxItems": 32
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false,
@@ -23631,6 +23661,36 @@
                     },
                     "additionalProperties": false,
                     "default": {}
+                  },
+                  "messages": {
+                    "type": "object",
+                    "properties": {
+                      "allow_data_from": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "maxItems": 32
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "website": {
+                    "type": "object",
+                    "properties": {
+                      "allow_data_from": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "maxItems": 32
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false,

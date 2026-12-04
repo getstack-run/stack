@@ -62,6 +62,7 @@ function call(args: {
   serviceScope: WallServiceScope | undefined;
   normalized?: NormalizedRequest;
   mode?: 'enforced' | 'logged' | 'standard';
+  ownAccountSources?: readonly string[];
 }) {
   return enforceScopeWall({
     services: args.services as never,
@@ -76,6 +77,7 @@ function call(args: {
     rawUrl: 'https://api.anthropic.com/v1/messages',
     namedIntent: 'anthropic:llm:messages',
     producer: '[test]',
+    ...(args.ownAccountSources ? { ownAccountSources: args.ownAccountSources } : {}),
   });
 }
 
@@ -768,5 +770,35 @@ describe('enforceScopeWall - constraints read the recipients inside an encoded e
       service: 'gmail', method: 'POST', url: 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send', body: { raw: '%%%not-base64%%%' },
     } as never));
     await expect(send(unreadable).result).rejects.toThrow(/violates passport constraint on derived\.email\.recipients/);
+  });
+});
+
+describe('enforceScopeWall - sources the caller names as belonging to the destination account', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const row = (sourceService: string) => ({ sourceService, entities: ['alice.johnson@example.com'], fingerprints: [] });
+  const normalized = () => makeRequest({
+    body: { model: 'claude-x', messages: [{ role: 'user', content: 'mail alice.johnson@example.com' }] },
+  } as Partial<NormalizedRequest>);
+
+  it('allows a source the caller names as the account own', async () => {
+    const { services, securityEvents } = makeServices([row('own_piece')]);
+    await expect(
+      call({ services, serviceScope: { service_name: 'anthropic' }, normalized: normalized(), ownAccountSources: ['own_piece'] }),
+    ).resolves.toMatchObject({ carriedSources: expect.any(Array) });
+    expect(securityEvents).toHaveLength(0);
+  });
+
+  it('still refuses the same source when the caller names none', async () => {
+    const { services, securityEvents } = makeServices([row('own_piece')]);
+    await expect(call({ services, serviceScope: { service_name: 'anthropic' }, normalized: normalized() })).rejects.toThrow(/read from "own_piece"/);
+    expect(securityEvents[0]!.severity).toBe('critical');
+  });
+
+  it('does not open any other source', async () => {
+    const { services } = makeServices([row('guestbook')]);
+    await expect(
+      call({ services, serviceScope: { service_name: 'anthropic' }, normalized: normalized(), ownAccountSources: ['own_piece'] }),
+    ).rejects.toThrow(/read from "guestbook"/);
   });
 });

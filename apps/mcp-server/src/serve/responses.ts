@@ -128,13 +128,23 @@ export function sendPayloadTooLarge(res: ServerResponse, kind: 'request' | 'resp
   res.end(JSON.stringify({ error: message }));
 }
 
-export function sendTooManyRequests(res: ServerResponse) {
+/** The ceiling that refused a request, and how many requests it allows at once. */
+export interface RequestLimitHit {
+  scope: 'session' | 'bearer' | 'process';
+  limit: number;
+}
+
+export function sendTooManyRequests(res: ServerResponse, hit?: RequestLimitHit) {
   if (res.writableEnded) return;
+  const where = hit?.scope === 'session' ? 'this MCP session' : hit?.scope === 'bearer' ? 'this sign-in' : 'this server';
+  const error = hit
+    ? `Too many concurrent MCP requests: ${where} allows ${hit.limit} at once and all of them are in use. Retry after ${CAPACITY_RETRY_AFTER_SECONDS} seconds (the Retry-After header).`
+    : 'Too many concurrent MCP requests';
   res.writeHead(429, {
     'Content-Type': 'application/json',
     'Retry-After': String(CAPACITY_RETRY_AFTER_SECONDS),
   });
-  res.end(JSON.stringify({ error: 'Too many concurrent MCP requests' }));
+  res.end(JSON.stringify({ error }));
 }
 
 export function sendRequestTimeout(res: ServerResponse) {

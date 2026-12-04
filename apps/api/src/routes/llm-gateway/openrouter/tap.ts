@@ -7,6 +7,7 @@
 // is what prices it later.
 
 import type { LlmUsage } from '@stack/vault';
+import { readAnthropicUsage } from '@stack/shared';
 
 const HEAD_BYTES = 64 * 1024;
 const TAIL_BYTES = 128 * 1024;
@@ -41,12 +42,45 @@ export function readUsage(usage: unknown): LlmUsage | null {
   const details = record['prompt_tokens_details'];
   const cached = details && typeof details === 'object' ? number((details as Record<string, unknown>)['cached_tokens']) : undefined;
   if (cost === undefined && prompt === 0 && completion === 0 && total === 0) return null;
+  // Anthropic's own shape (the /messages skin): its input_tokens leaves out what it read from or wrote to the cache.
+  const anthropic = 'cache_read_input_tokens' in record || 'cache_creation_input_tokens' in record || 'cache_creation' in record
+    ? readAnthropicUsage(record)
+    : null;
+  if (anthropic) {
+    return {
+      prompt_tokens: anthropic.prompt_tokens,
+      completion_tokens: anthropic.completion_tokens,
+      total_tokens: anthropic.prompt_tokens + anthropic.completion_tokens,
+      ...(cost !== undefined ? { provider_cost_usd: cost } : {}),
+      ...(anthropic.cached_prompt_tokens !== undefined ? { cached_prompt_tokens: anthropic.cached_prompt_tokens } : {}),
+      ...(anthropic.cache_write_prompt_tokens !== undefined ? { cache_write_prompt_tokens: anthropic.cache_write_prompt_tokens } : {}),
+      ...(anthropic.cache_write_1h_prompt_tokens !== undefined ? { cache_write_1h_prompt_tokens: anthropic.cache_write_1h_prompt_tokens } : {}),
+    };
+  }
+  const written = details && typeof details === 'object' ? number((details as Record<string, unknown>)['cache_write_tokens']) : undefined;
   return {
     prompt_tokens: prompt,
     completion_tokens: completion,
     total_tokens: total,
     ...(cost !== undefined ? { provider_cost_usd: cost } : {}),
     ...(cached !== undefined ? { cached_prompt_tokens: Math.floor(cached) } : {}),
+    ...(written !== undefined && written > 0 ? { cache_write_prompt_tokens: Math.floor(written) } : {}),
+  };
+}
+
+/**
+ * Two reads of one stream's usage, as one: Anthropic's stream states the input and cache tokens in `message_start` and only the
+ * output in `message_delta`, so the later read keeps the earlier one's prompt side when it has none of its own.
+ */
+function mergeUsage(earlier: LlmUsage | null, later: LlmUsage | null): LlmUsage | null {
+  if (!earlier || !later) return later ?? earlier;
+  if (later.prompt_tokens > 0) return later;
+  const completion = later.completion_tokens || earlier.completion_tokens;
+  return {
+    ...earlier,
+    completion_tokens: completion,
+    total_tokens: earlier.prompt_tokens + completion,
+    ...(later.provider_cost_usd !== undefined ? { provider_cost_usd: later.provider_cost_usd } : {}),
   };
 }
 
@@ -175,7 +209,7 @@ export class ResponseTap {
     const mayCarryUsage = payload.includes('"usage"');
     if (!mayCarryUsage && !(this.options.wantText && this.streamText.length < TEXT_SAMPLE_CHARS)) return;
     if (payload.length > PARSE_LINE_BYTES) {
-      if (mayCarryUsage) this.streamUsage = usageFromText(payload.slice(-TAIL_BYTES)) ?? this.streamUsage;
+      if (mayCarryUsage) this.streamUsage = mergeUsage(this.streamUsage, usageFromText(payload.slice(-TAIL_BYTES)));
       return;
     }
     let parsed: unknown;
@@ -184,7 +218,7 @@ export class ResponseTap {
     } catch {
       return;
     }
-    if (mayCarryUsage) this.streamUsage = usageIn(parsed) ?? this.streamUsage;
+    if (mayCarryUsage) this.streamUsage = mergeUsage(this.streamUsage, usageIn(parsed));
     if (this.options.wantText && this.streamText.length < TEXT_SAMPLE_CHARS) {
       this.streamText = (this.streamText + wordsIn(parsed)).slice(0, TEXT_SAMPLE_CHARS);
     }

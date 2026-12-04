@@ -13,7 +13,7 @@ export const AUDIT_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>> = 
   stack_audit_list: hint.read('List audit entries'),
   stack_audit_chain_head: hint.read('Get audit chain head'),
   stack_audit_verify_chain: hint.read('Verify audit chain'),
-  stack_audit_export: hint.read('Export audit log'),
+  stack_audit_export: hint.write('Export audit log'),
 };
 
 

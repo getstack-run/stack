@@ -156,6 +156,7 @@ export const TOOL_APPROVAL: Readonly<Record<string, ToolApprovalRow>> = {
   stack_allow_skill: row('setting', 'none'),
   stack_answer_account_call: row('call', 'connector_call'),
   stack_assign_postal_item: row('other', 'none'),
+  stack_audit_export: row('other', 'none'),
   stack_brain_add: row('knowledge', 'customer_rules_only'),
   stack_brain_remove: row('knowledge', 'none'),
   stack_browser_act: row(
@@ -187,6 +188,7 @@ export const TOOL_APPROVAL: Readonly<Record<string, ToolApprovalRow>> = {
   stack_clear_control_address: row('setting', 'governance_browser', CONTROL_SOCKET_BROWSER),
   stack_clear_member_sso_binding: row('setting', 'governance_browser', 'Forgetting a member\'s single sign-on identity waits for a person\'s approval on the approval page in a signed-in browser, never in the chat.'),
   stack_close_account: row('delete', 'none', 'STACK asks no person; an account admin\'s call closes the account at once.'),
+  stack_download_signed_record: row('other', 'none'),
   stack_release_account_number: row('delete', 'none', 'STACK asks no person; an account admin\'s call releases the number at once.'),
   stack_close_postal_address: row('delete', 'none'),
   stack_collect: row('delete', 'none'),

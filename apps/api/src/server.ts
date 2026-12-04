@@ -4,9 +4,10 @@
 // The guard runs first, before the API's environment is read; start.ts initialises Sentry and the
 // process-level guards on import, so it comes before anything else of the API.
 import './entry-guard.js';
+import { reportStartFailure } from './start-failure.js';
 import { startApi } from './start.js';
 
-startApi(null).catch(() => {
-  console.error('[server] Failed to start: diagnostic details suppressed.');
+startApi(null).catch((error) => {
+  reportStartFailure(error);
   process.exit(1);
 });

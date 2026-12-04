@@ -1,3 +1,4 @@
+import { StartupReasonError } from '@stack/shared';
 import {
   AuditArchiveService,
   AuditService,
@@ -28,7 +29,7 @@ export async function buildAuditArchive(deps: {
 
   const archiveStore = await createObjectStore();
   if (process.env['NODE_ENV'] === 'production' && !archiveStore.durable) {
-    throw new Error('AUDIT_ARCHIVE_BUCKET is required in production for durable account erasure');
+    throw new StartupReasonError('audit_bucket_missing', 'AUDIT_ARCHIVE_BUCKET is required in production for durable account erasure');
   }
   const archive = new AuditArchiveService({
     db,

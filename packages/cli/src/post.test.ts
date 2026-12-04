@@ -72,6 +72,17 @@ describe('an account\'s post', () => {
     });
   });
 
+  it('sends a postcard face from a file in the drive, beside a text face, and refuses a face given twice or not at all', async () => {
+    await cmdPost([ACCOUNT, 'send', '--kind', 'postcard', '--use-type', 'operational', '--sender-name', 'Acme Dental', ...TO, '--front-drive-file', 'file_front', '--back', 'There']);
+    expect(api).toHaveBeenLastCalledWith('POST', `${BASE}/letters`, {
+      body: { to: ADDRESS, sender_name: 'Acme Dental', use_type: 'operational', kind: 'postcard', front: { file_id: 'file_front' }, back: { text: 'There' } },
+    });
+    await expect(cmdPost([ACCOUNT, 'send', '--kind', 'postcard', '--use-type', 'operational', '--sender-name', 'Acme Dental', ...TO, '--front', 'Hi', '--front-drive-file', 'file_front', '--back', 'There']))
+      .rejects.toThrow(/front needs exactly one of/);
+    await expect(cmdPost([ACCOUNT, 'send', '--kind', 'postcard', '--use-type', 'operational', '--sender-name', 'Acme Dental', ...TO, '--front', 'Hi']))
+      .rejects.toThrow(/back needs exactly one of/);
+  });
+
   it('sends the sender address printed on the letter from --return-* flags or a file, in the form of --to-*', async () => {
     const RETURN = ['--return-name', 'Acme Dental', '--return-line1', '77 Sender Way', '--return-city', 'Carson City', '--return-state', 'NV', '--return-postal-code', '89701'];
     await cmdPost([ACCOUNT, 'send', '--use-type', 'operational', '--sender-name', 'Acme Dental', ...TO, ...RETURN, '--text', 'Hello Pat']);

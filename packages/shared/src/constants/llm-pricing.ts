@@ -40,8 +40,10 @@ export interface LlmModelPricing {
    * it is invisible.
    */
   cached_input_cents_per_1m?: number;
-  /** Published cache-write price per 1,000,000 input tokens, in cents. */
+  /** Published cache-write price per 1,000,000 input tokens, in cents (the 5-minute write where the provider has two). */
   cache_write_cents_per_1m?: number;
+  /** Published price of a 1-hour cache write per 1,000,000 input tokens, in cents. */
+  cache_write_1h_cents_per_1m?: number;
   /** Published internal-reasoning price per 1,000,000 tokens, in cents. */
   internal_reasoning_cents_per_1m?: number;
   /** Published fixed price for one request, in cents. */
@@ -62,19 +64,110 @@ export interface LlmModelPricing {
  */
 export const MICROCENTS_PER_CENT = 1_000_000;
 
+/**
+ * An Anthropic price from its input and output rates, in cents per 1M tokens. Anthropic's published rule for the rest: a
+ * cache read costs 0.1x the input rate (`readCents` where a model's own published figure differs), a 5-minute cache write 1.25x
+ * and a 1-hour cache write 2x.
+ */
+function anthropic(inputCents: number, outputCents: number, readCents?: number): LlmModelPricing {
+  return {
+    input_cents_per_1m: inputCents,
+    output_cents_per_1m: outputCents,
+    cached_input_cents_per_1m: readCents ?? inputCents * 0.1,
+    cache_write_cents_per_1m: inputCents * 1.25,
+    cache_write_1h_cents_per_1m: inputCents * 2,
+  };
+}
+
 /** Anthropic — values from https://www.anthropic.com/pricing (Jan 2026). */
 export const ANTHROPIC_PRICING: Readonly<Record<string, LlmModelPricing>> = {
+  // Claude 5.x. The explicit third figure is a cache-read rate Anthropic published for that model.
+  'claude-fable-5-2': anthropic(800, 4000, 20),
+  'claude-fable-5-1': anthropic(1000, 5000),
+  'claude-fable-5': anthropic(1000, 5000),
+  'claude-opus-5-5': anthropic(400, 2000, 20),
+  'claude-opus-5': anthropic(500, 2500),
+  'claude-sonnet-5-5': anthropic(200, 1000, 10),
+  'claude-sonnet-5': anthropic(200, 1000),
+  // Base rate, for prompts up to 100K tokens; beyond that it is $0.50 / $2.50
+  // per million, which this table cannot express.
+  'claude-haiku-5-5': anthropic(10, 50),
   // Claude 4.x
-  'claude-opus-4-7': { input_cents_per_1m: 1500, output_cents_per_1m: 7500 },
-  'claude-opus-4-1': { input_cents_per_1m: 1500, output_cents_per_1m: 7500 },
-  'claude-sonnet-4-6': { input_cents_per_1m: 300, output_cents_per_1m: 1500 },
-  'claude-sonnet-4-5': { input_cents_per_1m: 300, output_cents_per_1m: 1500 },
-  'claude-haiku-4-5-20251001': { input_cents_per_1m: 100, output_cents_per_1m: 500 },
+  'claude-opus-4-8': anthropic(500, 2500),
+  'claude-opus-4-7': anthropic(1500, 7500),
+  'claude-opus-4-6': anthropic(500, 2500),
+  'claude-opus-4-1': anthropic(1500, 7500),
+  'claude-sonnet-4-6': anthropic(300, 1500),
+  'claude-sonnet-4-5': anthropic(300, 1500),
+  'claude-haiku-4-5': anthropic(100, 500),
+  'claude-haiku-4-5-20251001': anthropic(100, 500),
   // Claude 3.x (legacy but still in active use)
-  'claude-3-5-sonnet-20241022': { input_cents_per_1m: 300, output_cents_per_1m: 1500 },
-  'claude-3-5-haiku-20241022': { input_cents_per_1m: 100, output_cents_per_1m: 500 },
-  'claude-3-opus-20240229': { input_cents_per_1m: 1500, output_cents_per_1m: 7500 },
+  'claude-3-5-sonnet-20241022': anthropic(300, 1500),
+  'claude-3-5-haiku-20241022': anthropic(100, 500),
+  'claude-3-opus-20240229': anthropic(1500, 7500),
 };
+
+/**
+ * Resolve a model id against a price table. An exact id wins. On a miss, a
+ * trailing `-YYYYMMDD` is stripped so a dated id finds its undated price, and
+ * an undated id finds a dated entry (`claude-3-5-sonnet` finds
+ * `claude-3-5-sonnet-20241022`). Returns null for an id the table does not know.
+ */
+export function lookupModelPricing(
+  table: Readonly<Record<string, LlmModelPricing>>,
+  model: string,
+): LlmModelPricing | null {
+  if (Object.hasOwn(table, model)) return table[model] ?? null;
+  const undated = model.replace(/-\d{8}$/, '');
+  if (undated !== model && Object.hasOwn(table, undated)) return table[undated] ?? null;
+  const datedKey = Object.keys(table).find((k) => k.startsWith(`${undated}-`) && /-\d{8}$/.test(k));
+  return datedKey ? (table[datedKey] ?? null) : null;
+}
+
+/** The tokens of an Anthropic `usage` object, as the gateway records them. */
+export interface AnthropicUsageTokens {
+  /** Every input token: fresh, read from the cache and written to it. Anthropic's own `input_tokens` is the fresh ones only. */
+  prompt_tokens: number;
+  completion_tokens: number;
+  /** Read from the cache (`cache_read_input_tokens`). */
+  cached_prompt_tokens?: number;
+  /** Written to the 5-minute cache. */
+  cache_write_prompt_tokens?: number;
+  /** Written to the 1-hour cache. */
+  cache_write_1h_prompt_tokens?: number;
+}
+
+const wholeTokens = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
+
+/**
+ * Read an Anthropic `usage` object (a message's, or a stream's `message_start` and `message_delta` merged). Anthropic reports
+ * `input_tokens` WITHOUT the tokens it read from or wrote to the prompt cache, so an agent that caches its context shows an
+ * input of a handful of tokens; the cache tokens are added back here. `cache_creation_input_tokens` is the whole write; where
+ * `cache_creation` splits it into 5-minute and 1-hour writes each is kept, else it is all 5-minute. Null without both an
+ * input and an output count.
+ */
+export function readAnthropicUsage(usage: unknown): AnthropicUsageTokens | null {
+  if (usage === null || typeof usage !== 'object' || Array.isArray(usage)) return null;
+  const u = usage as Record<string, unknown>;
+  const input = wholeTokens(u['input_tokens']);
+  const output = wholeTokens(u['output_tokens']);
+  if (input === undefined || output === undefined) return null;
+  const read = wholeTokens(u['cache_read_input_tokens']) ?? 0;
+  const split = u['cache_creation'] && typeof u['cache_creation'] === 'object' ? (u['cache_creation'] as Record<string, unknown>) : null;
+  const w5 = wholeTokens(split?.['ephemeral_5m_input_tokens']);
+  const w1h = wholeTokens(split?.['ephemeral_1h_input_tokens']) ?? 0;
+  const created = wholeTokens(u['cache_creation_input_tokens']) ?? (w5 ?? 0) + w1h;
+  const written1h = Math.min(w1h, created);
+  const written5 = created - written1h;
+  return {
+    prompt_tokens: input + read + created,
+    completion_tokens: output,
+    ...(read > 0 ? { cached_prompt_tokens: read } : {}),
+    ...(written5 > 0 ? { cache_write_prompt_tokens: written5 } : {}),
+    ...(written1h > 0 ? { cache_write_1h_prompt_tokens: written1h } : {}),
+  };
+}
 
 /** OpenAI — values from https://openai.com/pricing (Jan 2026). */
 export const OPENAI_PRICING: Readonly<Record<string, LlmModelPricing>> = {
@@ -214,6 +307,10 @@ export function calculateLlmCost(
   completion_tokens: number,
   opts?: {
     cached_prompt_tokens?: number;
+    /** Prompt tokens written to the 5-minute cache, billed at the cache-write rate (the input rate when the model has none). */
+    cache_write_tokens?: number;
+    /** Prompt tokens written to the 1-hour cache. */
+    cache_write_1h_tokens?: number;
     request_count?: number;
     image_count?: number;
     web_search_count?: number;
@@ -222,11 +319,17 @@ export function calculateLlmCost(
   },
 ): LlmCostBreakdown {
   const cached = Math.min(Math.max(opts?.cached_prompt_tokens ?? 0, 0), prompt_tokens);
-  const fresh = prompt_tokens - cached;
+  const written = Math.min(Math.max(opts?.cache_write_tokens ?? 0, 0), prompt_tokens - cached);
+  const written1h = Math.min(Math.max(opts?.cache_write_1h_tokens ?? 0, 0), prompt_tokens - cached - written);
+  const fresh = prompt_tokens - cached - written - written1h;
   const cachedRate = pricing.cached_input_cents_per_1m ?? pricing.input_cents_per_1m;
+  const writeRate = pricing.cache_write_cents_per_1m ?? pricing.input_cents_per_1m;
+  const write1hRate = pricing.cache_write_1h_cents_per_1m ?? writeRate;
   const provider =
     fresh * pricing.input_cents_per_1m +
     cached * cachedRate +
+    written * writeRate +
+    written1h * write1hRate +
     completion_tokens * pricing.output_cents_per_1m +
     Math.max(0, opts?.request_count ?? 0) * (pricing.request_cents ?? 0) * MICROCENTS_PER_CENT +
     Math.max(0, opts?.image_count ?? 0) * (pricing.image_cents ?? 0) * MICROCENTS_PER_CENT +

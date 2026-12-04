@@ -10,7 +10,7 @@ export const SIGNED_RECORDS_ANNOTATIONS: Readonly<Record<string, StackToolAnnota
   stack_export_signed_record: hint.write('Export Signed record'),
   stack_list_signed_records: hint.read('List Signed records'),
   stack_get_signed_record: hint.read('Get Signed record'),
-  stack_download_signed_record: hint.read('Download Signed record'),
+  stack_download_signed_record: hint.write('Download Signed record'),
 };
 
 

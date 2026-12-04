@@ -102,6 +102,18 @@ export interface ScopeWallInput {
   /** The connection of that service the call resolved to, when it has one: two connections of one service are two sources. */
   destinationConnectionId?: string | null;
   serviceScope: WallServiceScope | undefined;
+  /**
+   * Sources whose content may flow to this destination without a declared flow, because the destination is part of
+   * the same account: the model gateway passes the account's own pseudo-sources when the call runs on the account's
+   * own models piece. Absent for every other destination, so nothing else changes.
+   */
+  ownAccountSources?: readonly string[];
+  /**
+   * Where the owner declares an allowed flow into this destination, for the refusal's text. Absent: on the destination's
+   * scope (`allow_data_from`), which is where a connection declares it. The account's own mail and website are not
+   * connections, so their callers name the control policy field.
+   */
+  declareFlowAt?: string;
   /** The request as the agent submitted it, normalized for path resolution. */
   normalized: NormalizedRequest;
   /** Absolute request URL, used for entity extraction (may carry a query string). */
@@ -231,10 +243,12 @@ function outboundContent(normalized: NormalizedRequest, rawUrl: string): { entit
 export async function enforceScopeWall(input: ScopeWallInput): Promise<ScopeWallResult> {
   const {
     services, operatorId, agentId, passportJti, mode, missionIds,
-    destinationService, destinationConnectionId = null, serviceScope, normalized, rawUrl, namedIntent, producer, controlAction = null,
+    destinationService, destinationConnectionId = null, serviceScope, ownAccountSources = [], declareFlowAt, normalized, rawUrl, namedIntent, producer, controlAction = null,
   } = input;
 
   const severity = mode === 'logged' ? 'warning' : 'critical';
+  const declareAt = declareFlowAt ?? `on the ${destinationService} scope (allow_data_from)`;
+  const declaredFlows = [...(serviceScope?.allow_data_from ?? []), ...ownAccountSources].map((from) => ({ from, to: destinationService }));
   const action = `${normalized.method} ${redactRequestPath(normalized.url.pathname)}`;
   /** The gate that folds repeats of this denial into one event. `op` is what refused it. */
   const dedupOf = (op: string) => denialDedup({
@@ -341,11 +355,10 @@ export async function enforceScopeWall(input: ScopeWallInput): Promise<ScopeWall
       // flow here, that unknown content is flagged (and refused with
       // controls on) rather than called clean.
       if (observed.length > 0 && isEncodedEmailRequest(normalized) && !derivedEmail(normalized)) {
-        const declared = (serviceScope?.allow_data_from ?? []).map((from) => ({ from, to: destinationService }));
         // Foreign by the rule the evaluation uses: not the destination's own content (another connection of the
         // service is foreign), and not declared by its label or by its service.
         const foreign = [...new Set(observed.map((item) => item.service))]
-          .find((label) => !flowSourceAllowed(label, destinationService, destinationConnectionId, declared));
+          .find((label) => !flowSourceAllowed(label, destinationService, destinationConnectionId, declaredFlows));
         if (foreign) {
           const foreignSource = shownSource(parseFlowSource(foreign), destinationService);
           const refused = (await trail()).refuses;
@@ -373,8 +386,8 @@ export async function enforceScopeWall(input: ScopeWallInput): Promise<ScopeWall
           if (refused) {
             const message =
               `Refusing to send an email STACK could not read to "${destinationService}": this Mission ` +
-              `holds content read from ${readFrom(foreignSource.service, destinationService, true)}. Send a plain message, or declare the flow on the ` +
-              `${destinationService} scope (allow_data_from) if it is intended.`;
+              `holds content read from ${readFrom(foreignSource.service, destinationService, true)}. Send a plain message, or declare the flow ` +
+              `${declareAt} if it is intended.`;
             await recordDenial('constraint_violation', message, {
               data_flow_from: foreignSource.service,
               data_flow_to: destinationService,
@@ -397,7 +410,7 @@ export async function enforceScopeWall(input: ScopeWallInput): Promise<ScopeWall
         const violation = evaluateSourceMatches(
           destinationService,
           matches,
-          (serviceScope?.allow_data_from ?? []).map((from) => ({ from, to: destinationService })),
+          declaredFlows,
           undefined,
           destinationConnectionId,
         );
@@ -437,8 +450,7 @@ export async function enforceScopeWall(input: ScopeWallInput): Promise<ScopeWall
           if (refused) {
             const message =
               `Refusing to send content read from ${readFrom(shown.service, violation.destinationService, true)} to ` +
-              `"${violation.destinationService}". Declare the flow on the ` +
-              `${violation.destinationService} scope (allow_data_from) if it is intended.`;
+              `"${violation.destinationService}". Declare the flow ${declareAt} if it is intended.`;
             // A signed denial, like the other two gates. Services and match
             // method only: the matched content is the caller's data.
             await recordDenial('constraint_violation', message, {

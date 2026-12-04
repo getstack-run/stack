@@ -35,7 +35,11 @@ function wordRefusals(mcp: McpServer, toolSet: ToolSetController | undefined, bi
   mcp.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const name = request.params.name;
     const registered = sdk._registeredTools[name];
-    if (registered && !registered.enabled) {
+    // A tool of a group that is off is switched on for the call (the group only decides what is listed, the API authorises the
+    // call); a tool the rules never list stays refused, in words.
+    if (registered && !registered.enabled && toolSet?.switchOnForCall(name)) {
+      // Listed now: fall through and run it.
+    } else if (registered && !registered.enabled) {
       return refused(toolSet?.unlistedReason(name) ?? `${name} is not available in this session.`);
     }
     // Every shared handler the call reaches runs for this session: its API client, its confirmations, its deadlines.

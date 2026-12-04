@@ -7,7 +7,7 @@ import {
   waitForRedis,
   type Database,
 } from '@stack/shared';
-import { isRedisOutageError } from './transient-db-error.js';
+import { isTransientDependencyError } from './transient-db-error.js';
 
 export type WorkerDb = Database;
 
@@ -41,7 +41,7 @@ const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms
 export { redisBackoffMs, waitForRedis };
 
 /**
- * Run the boot, and run it again after a backoff when it failed because Redis
+ * Run the boot, and run it again after a backoff when it failed because Redis or the database
  * dropped out part-way. Any other failure (a missing secret, a refused
  * configuration) propagates so the worker still stops on a real misconfiguration.
  */
@@ -51,9 +51,9 @@ export async function runBootWithRedisRetry(boot: () => Promise<void>, sleep: Sl
       await boot();
       return;
     } catch (err) {
-      if (!isRedisOutageError(err)) throw err;
+      if (!isTransientDependencyError(err)) throw err;
       const waitMs = redisBackoffMs(attempt);
-      console.warn('[boot] Redis unavailable during startup and retrying:', 'attempt', attempt, 'wait s', Math.round(waitMs / 1000), safeErrorSummary(err));
+      console.warn('[boot] a provider was unavailable during startup and retrying:', 'attempt', attempt, 'wait s', Math.round(waitMs / 1000), safeErrorSummary(err));
       await sleep(waitMs);
     }
   }

@@ -155,10 +155,15 @@ export interface SendLetterInput extends SendCommon {
 export interface SendPostcardInput extends SendCommon {
   kind: 'postcard';
   size?: '4x6' | '6x9';
-  /** Text only: a postcard from a PDF is not offered. */
-  front: { text: string };
-  back: { text: string };
+  /**
+   * Each face is text, or a file in the agent's drive: a PNG, a JPEG or a one-page PDF made for the size (4x6: 1875 by 1275
+   * pixels at 300 DPI, or a 450 by 306 point page; 6x9: 2775 by 1875, or 666 by 450), sent to the print provider as it is.
+   */
+  front: PostcardFace;
+  back: PostcardFace;
 }
+
+export type PostcardFace = { text: string } | { file_id: string };
 
 export interface Letter {
   id: string;
@@ -294,7 +299,7 @@ export class PostService {
   }
 
   /**
-   * Send a letter (text or PDF) or a postcard (text). 201 when the provider
+   * Send a letter (text or PDF) or a postcard (text, or an image or PDF from the drive, per face). 201 when the provider
    * took it, 202 while it has not answered yet (`state: 'submitting'`; STACK
    * retries under the same key), 200 for a repeat of a request already made.
    * Refused, with nothing held: prohibited content, an undeliverable address,

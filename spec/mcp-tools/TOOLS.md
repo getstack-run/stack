@@ -21,7 +21,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_answer_account_call`](#stack_answer_account_call) | Answer incoming agent account call | W | standard, directory | accounts | both | `calls` | - |
 | [`stack_assign_postal_item`](#stack_assign_postal_item) | Assign post item to account | - | standard, directory | post | owner | core | yes |
 | [`stack_audit_chain_head`](#stack_audit_chain_head) | Get audit chain head | R | standard, directory | audit | owner | core | yes |
-| [`stack_audit_export`](#stack_audit_export) | Export audit log | R | standard, directory | audit | owner | core | yes |
+| [`stack_audit_export`](#stack_audit_export) | Export audit log | - | standard, directory | audit | owner | core | yes |
 | [`stack_audit_list`](#stack_audit_list) | List audit entries | R | standard, directory | audit | owner | core | yes |
 | [`stack_audit_verify_chain`](#stack_audit_verify_chain) | Verify audit chain | R | standard, directory | audit | owner | core | yes |
 | [`stack_brain_add`](#stack_brain_add) | Add files to the brain | - | standard, directory | brain | both | `brain` | - |
@@ -70,7 +70,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_create_chat_identity`](#stack_create_chat_identity) | Start binding chat identity | - | standard, directory | chat-channels | owner | core | yes |
 | [`stack_create_connect_link`](#stack_create_connect_link) | Create connect link | - | standard, directory | services | owner | core | - |
 | [`stack_create_dropoff`](#stack_create_dropoff) | Create drop-off | - | standard, directory | dropoffs | both | core | yes |
-| [`stack_create_inbound_webhook`](#stack_create_inbound_webhook) | Create inbound webhook | - | standard, directory | webhooks | owner | core | yes |
+| [`stack_create_inbound_webhook`](#stack_create_inbound_webhook) | Create inbound webhook | W | standard, directory | webhooks | owner | core | yes |
 | [`stack_create_network_subscription`](#stack_create_network_subscription) | Create network subscription | W | standard, directory | network | owner | core | yes |
 | [`stack_create_notification_rule`](#stack_create_notification_rule) | Create notification rule | - | standard, directory | notifications | owner | core | yes |
 | [`stack_create_watch_link`](#stack_create_watch_link) | Create watch link | - | standard, directory | accounts | both | `workspace` | yes |
@@ -95,7 +95,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_discover_account_tools`](#stack_discover_account_tools) | Discover paid tools | RW | standard, directory | accounts | both | core | yes |
 | [`stack_dismiss_agent_warnings`](#stack_dismiss_agent_warnings) | Dismiss agent warnings | D | standard, directory | agents | owner | core | yes |
 | [`stack_download_mission_operator_review`](#stack_download_mission_operator_review) | Download Mission operator review | R | standard, directory | missions | owner | core | yes |
-| [`stack_download_signed_record`](#stack_download_signed_record) | Download Signed record | R | standard, directory | signed-records | owner | core | yes |
+| [`stack_download_signed_record`](#stack_download_signed_record) | Download Signed record | - | standard, directory | signed-records | owner | core | yes |
 | [`stack_drive_copy`](#stack_drive_copy) | Copy drive file | - | standard, directory | drive | both | `drive` | yes |
 | [`stack_drive_delete`](#stack_drive_delete) | Delete drive file | D | standard, directory | drive | both | `drive` | yes |
 | [`stack_drive_get`](#stack_drive_get) | Get drive file | R | standard, directory | drive | both | `drive` | yes |
@@ -269,18 +269,18 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_memory_summarize_saga`](#stack_memory_summarize_saga) | Summarize memory saga | - | standard, directory | memory | both | `memory` | yes |
 | [`stack_memory_undo_write`](#stack_memory_undo_write) | Undo a memory write | D | standard, directory | memory | both | `memory` | yes |
 | [`stack_memory_update_entity_type`](#stack_memory_update_entity_type) | Change a memory entity type | - | standard, directory | memory | both | `memory` | yes |
-| [`stack_memory_update_settings`](#stack_memory_update_settings) | Update memory settings | - | standard, directory | memory | owner | `memory` | yes |
+| [`stack_memory_update_settings`](#stack_memory_update_settings) | Update memory settings | D | standard, directory | memory | owner | `memory` | yes |
 | [`stack_message_rentahuman_worker`](#stack_message_rentahuman_worker) | Message a RentAHuman worker | W | standard, directory | rentahuman | both | `rentahuman` | yes |
 | [`stack_open_account`](#stack_open_account) | Open agent account | - | standard, directory | accounts | owner | core | - |
 | [`stack_open_mission`](#stack_open_mission) | Open Mission | - | standard, directory | missions | both | core | - |
 | [`stack_open_todo_item`](#stack_open_todo_item) | Open a to-do item | - | standard, directory | work | both | core | yes |
 | [`stack_order_making`](#stack_order_making) | Order making | W | standard, directory | making | both | `making` | - |
-| [`stack_partner_cancel_release`](#stack_partner_cancel_release) | Withdraw account release | - | standard, directory | partners | owner | core | yes |
+| [`stack_partner_cancel_release`](#stack_partner_cancel_release) | Withdraw account release | D | standard, directory | partners | owner | core | yes |
 | [`stack_partner_create_account`](#stack_partner_create_account) | Open partner account | - | standard, directory | partners | owner | core | yes |
-| [`stack_partner_create_account_webhook`](#stack_partner_create_account_webhook) | Create account inbound webhook | - | standard, directory | partners | owner | core | yes |
+| [`stack_partner_create_account_webhook`](#stack_partner_create_account_webhook) | Create account inbound webhook | W | standard, directory | partners | owner | core | yes |
 | [`stack_partner_get_account`](#stack_partner_get_account) | Get partner account | R | standard, directory | partners | owner | core | yes |
 | [`stack_partner_get_release`](#stack_partner_get_release) | Get account release | R | standard, directory | partners | owner | core | yes |
-| [`stack_partner_invite_customer`](#stack_partner_invite_customer) | Invite customer to partner account | - | standard, directory | partners | owner | core | yes |
+| [`stack_partner_invite_customer`](#stack_partner_invite_customer) | Invite customer to partner account | W | standard, directory | partners | owner | core | yes |
 | [`stack_partner_issue_account_passport`](#stack_partner_issue_account_passport) | Issue account Passport | - | standard, directory | partners | owner | core | yes |
 | [`stack_partner_list_accounts`](#stack_partner_list_accounts) | List partner accounts | R | standard, directory | partners | owner | core | yes |
 | [`stack_partner_list_releases`](#stack_partner_list_releases) | List account releases | R | standard, directory | partners | owner | core | yes |
@@ -303,7 +303,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_post_skill_request`](#stack_post_skill_request) | Post skill request | W | standard, directory | skills | both | `skills` | yes |
 | [`stack_proxy_request`](#stack_proxy_request) | Send proxied provider request | DW | standard, directory | proxy | both | core | - |
 | [`stack_proxy_usage`](#stack_proxy_usage) | Get proxy usage | R | standard, directory | billing | both | core | yes |
-| [`stack_publish_network_revocation`](#stack_publish_network_revocation) | Publish network revocation | D | standard, directory | network | owner | core | yes |
+| [`stack_publish_network_revocation`](#stack_publish_network_revocation) | Publish network revocation | DW | standard, directory | network | owner | core | yes |
 | [`stack_publish_skill`](#stack_publish_skill) | Publish skill | W | standard, directory | skills | owner | core | yes |
 | [`stack_quote_making`](#stack_quote_making) | Request making quotes | W | standard, directory | making | both | `making` | - |
 | [`stack_quote_rentahuman_job`](#stack_quote_rentahuman_job) | Quote a RentAHuman job | RW | standard, directory | rentahuman | both | `rentahuman` | yes |
@@ -338,7 +338,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_resume_work`](#stack_resume_work) | Resume work | R | standard, directory | work | both | core | - |
 | [`stack_retire_agent`](#stack_retire_agent) | Retire agent | D | standard, directory | agents | owner | core | yes |
 | [`stack_return_rentahuman_unused_funds`](#stack_return_rentahuman_unused_funds) | Return unused RentAHuman job funds | W | standard, directory | rentahuman | both | `rentahuman` | yes |
-| [`stack_review_paused_mission`](#stack_review_paused_mission) | Review paused Mission | - | standard, directory | missions | owner | core | yes |
+| [`stack_review_paused_mission`](#stack_review_paused_mission) | Review paused Mission | D | standard, directory | missions | owner | core | yes |
 | [`stack_review_rentahuman_submission`](#stack_review_rentahuman_submission) | Review a RentAHuman submission | W | standard, directory | rentahuman | both | `rentahuman` | yes |
 | [`stack_revise_fleet`](#stack_revise_fleet) | Replace fleet policy | D | standard, directory | fleets | owner | core | yes |
 | [`stack_revoke_agent_access`](#stack_revoke_agent_access) | Revoke agent service access | D | standard, directory | services | owner | core | - |
@@ -352,11 +352,11 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_revoke_mcp_session`](#stack_revoke_mcp_session) | Sign out chat session | D | standard, directory | identity | owner | core | yes |
 | [`stack_revoke_member`](#stack_revoke_member) | Revoke team member | D | standard, directory | team | owner | core | yes |
 | [`stack_revoke_mission`](#stack_revoke_mission) | Revoke Mission | D | standard, directory | missions | both | core | - |
-| [`stack_revoke_network_install`](#stack_revoke_network_install) | Revoke network install | D | standard, directory | network | owner | core | yes |
-| [`stack_revoke_network_install_key`](#stack_revoke_network_install_key) | Revoke network install key | D | standard, directory | network | owner | core | yes |
+| [`stack_revoke_network_install`](#stack_revoke_network_install) | Revoke network install | DW | standard, directory | network | owner | core | yes |
+| [`stack_revoke_network_install_key`](#stack_revoke_network_install_key) | Revoke network install key | DW | standard, directory | network | owner | core | yes |
 | [`stack_revoke_passport`](#stack_revoke_passport) | Revoke Passport | D | standard, directory | passports | both | core | - |
 | [`stack_revoke_session`](#stack_revoke_session) | Revoke Passport session | D | standard, directory | passports | owner | core | yes |
-| [`stack_rotate_account_signing_key`](#stack_rotate_account_signing_key) | Rotate account signing key | - | standard, directory | accounts | owner | core | yes |
+| [`stack_rotate_account_signing_key`](#stack_rotate_account_signing_key) | Rotate account signing key | W | standard, directory | accounts | owner | core | yes |
 | [`stack_rotate_calendar_feed`](#stack_rotate_calendar_feed) | Make or rotate the calendar feed | D | standard, directory | calendar | both | `inbox` | yes |
 | [`stack_rotate_control_secret`](#stack_rotate_control_secret) | Rotate control signing secret | D | standard, directory | control-socket | owner | core | yes |
 | [`stack_rotate_wake_webhook_secret`](#stack_rotate_wake_webhook_secret) | Rotate wake webhook secret | D | standard, directory | wake | owner | core | yes |
@@ -375,7 +375,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_service_call_tool`](#stack_service_call_tool) | Call a connected service's tool | DW | standard, directory | proxy | both | core | yes |
 | [`stack_service_tools`](#stack_service_tools) | List a connected service's tools | W | standard, directory | proxy | both | core | yes |
 | [`stack_set_account_budget`](#stack_set_account_budget) | Set agent account monthly budget | - | standard, directory | accounts | owner | core | yes |
-| [`stack_set_account_identity`](#stack_set_account_identity) | Change account public identity settings | - | standard, directory | accounts | owner | core | yes |
+| [`stack_set_account_identity`](#stack_set_account_identity) | Change account public identity settings | W | standard, directory | accounts | owner | core | yes |
 | [`stack_set_call_voice`](#stack_set_call_voice) | Set the account call voice | - | standard, directory | accounts | both | `calls` | yes |
 | [`stack_set_connection_proxy`](#stack_set_connection_proxy) | Turn credential proxy on or off for a connection | D | standard, directory | services | owner | core | yes |
 | [`stack_set_control_checked_types`](#stack_set_control_checked_types) | Set checked action kinds | D | standard, directory | control-socket | owner | core | yes |
@@ -639,6 +639,8 @@ No parameters.
 **Export audit log**
 
 Export the account's audit log as json, ndjson or csv, newest first, with each entry's hash. Never metered. With no limit it returns the newest 2,000 entries, which fits one answer; the json format then carries next_offset when more remain, and the next page is the same call with offset set to it (ndjson and csv: add the limit you got to the previous offset). A larger limit, up to 50,000, that does not fit one call is saved to the account's drive and the call answers with the file; narrow it with from and to to read it here. Reading the record is a controls feature: without controls the API answers 402 CONTROLS_REQUIRED.
+
+**Directory profile description:** Export the account's audit log as json, ndjson or csv, newest first, with each entry's hash. Never metered. With no limit it returns the newest 2,000 entries, which fits one answer; the json format then carries next_offset when more remain, and the next page is the same call with offset set to it (ndjson and csv: add the limit you got to the previous offset). A larger limit, up to 50,000, that does not fit one call is saved to the account's drive and the call answers with the file; narrow it with from and to to read it here. Reading the record is a controls feature: without controls the API answers 402 CONTROLS_REQUIRED. STACK asks no person before it runs; the call changes only this account's own records or settings.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -988,6 +990,7 @@ Cancel a job in two steps. Without confirmation_token it only previews: nothing 
 | `confirmation_token` | string | no | The token the preview returned: send it to cancel. Omit it to preview. |
 | `job_id` | string | yes | Job id, as posting the job and stack_list_rentahuman_jobs return it |
 | `passport_token` | string | no | The agent's Passport JWT (X-Passport-Token), when the session bearer is not that Passport |
+| `reason` | string | no | Why the job is cancelled, as a lowercase word with underscores. Used when previewing; default task_no_longer_needed. |
 
 ## stack_catalogue
 
@@ -1718,6 +1721,8 @@ Download one signed Operator review of a Mission as its COSE_Sign1 bytes, base64
 **Download Signed record**
 
 Download the exact stored bytes of one Signed record (pack_*) as JSON, with their sha256 and size so the copy can be checked against the signed claim. A record larger than 100 KB is saved to the account's drive and the call answers with the file. Reading the record is a controls feature: without controls the API answers 402 CONTROLS_REQUIRED.
+
+**Directory profile description:** Download the exact stored bytes of one Signed record (pack_*) as JSON, with their sha256 and size so the copy can be checked against the signed claim. A record larger than 100 KB is saved to the account's drive and the call answers with the file. Reading the record is a controls feature: without controls the API answers 402 CONTROLS_REQUIRED. STACK asks no person before it runs; the call changes only this account's own records or settings.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -5377,17 +5382,17 @@ Send a letter by post from the agent account, from text or from a PDF given as b
 
 **Send postcard by post**
 
-Send a postcard by post from the agent account, with text on the front and back (a postcard from a PDF is not offered). sender_name is required: it is the name printed as the sender. return_address is optional and a US address: without it the account's street address is used, and with no active street address a postcard to a US address is sent with no sender address at all (a postcard to another country needs a return_address or a street address). Returned post goes to the return address when one is given, otherwise to the account's street address. What a postcard may say is the print provider's to judge: its refusal comes back as it gave it and sends and charges nothing. use_type declares what the mail is: operational or marketing (promotion). The price is held on the account's credit and captured at cost when the provider accepts the postcard. Counts one action under the account's controls and is in the account's record with a hash of the content. With passport_token the send runs under the account's Mission; an agent session must pass it. Returns the postcard with its state and tracking events. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved.
+Send a postcard by post from the agent account. Each of front and back is text ({ text }) or a file in the agent's drive ({ file_id }): a PNG, a JPEG or a one-page PDF made for the postcard size, sent to the print provider as it is, so a photo postcard is a front image with text or an image on the back. The size sets the artwork: 4x6 is 1875 by 1275 pixels at 300 DPI (a PDF page of 450 by 306 points), 6x9 is 2775 by 1875 pixels (666 by 450 points), landscape, with the print bleed; a file of another size, a PDF of more than one page or any other type is refused with the reason and nothing is held or sent. On the back keep the address and postage area (about 3.3 inches wide by 2.4 high at the lower right) free of ink. A face from a file needs the print provider Lob; with PostGrid it is refused and text faces are used instead. sender_name is required: it is the name printed as the sender. return_address is optional and a US address: without it the account's street address is used, and with no active street address a postcard to a US address is sent with no sender address at all (a postcard to another country needs a return_address or a street address). Returned post goes to the return address when one is given, otherwise to the account's street address. What a postcard may say is the print provider's to judge: its refusal comes back as it gave it and sends and charges nothing. use_type declares what the mail is: operational or marketing (promotion). The price is held on the account's credit and captured at cost when the provider accepts the postcard. Counts one action under the account's controls and is in the account's record with a hash of the content. With passport_token the send runs under the account's Mission; an agent session must pass it. Returns the postcard with its state and tracking events. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved.
 
-**Directory profile description:** Send a postcard by post from the agent account, with text on the front and back (a postcard from a PDF is not offered). sender_name is required: it is the name printed as the sender. return_address is optional and a US address: without it the account's street address is used, and with no active street address a postcard to a US address is sent with no sender address at all (a postcard to another country needs a return_address or a street address). Returned post goes to the return address when one is given, otherwise to the account's street address. What a postcard may say is the print provider's to judge: its refusal comes back as it gave it and sends and charges nothing. use_type declares what the mail is: operational or marketing (promotion). The price is held on the account's credit and captured at cost when the provider accepts the postcard. Counts one action under the account's controls and is in the account's record with a hash of the content. With passport_token the send runs under the account's Mission; an agent session must pass it. Returns the postcard with its state and tracking events. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved. STACK asks no person; the call runs when made unless the customer's own control rules hold it for a person.
+**Directory profile description:** Send a postcard by post from the agent account. Each of front and back is text ({ text }) or a file in the agent's drive ({ file_id }): a PNG, a JPEG or a one-page PDF made for the postcard size, sent to the print provider as it is, so a photo postcard is a front image with text or an image on the back. The size sets the artwork: 4x6 is 1875 by 1275 pixels at 300 DPI (a PDF page of 450 by 306 points), 6x9 is 2775 by 1875 pixels (666 by 450 points), landscape, with the print bleed; a file of another size, a PDF of more than one page or any other type is refused with the reason and nothing is held or sent. On the back keep the address and postage area (about 3.3 inches wide by 2.4 high at the lower right) free of ink. A face from a file needs the print provider Lob; with PostGrid it is refused and text faces are used instead. sender_name is required: it is the name printed as the sender. return_address is optional and a US address: without it the account's street address is used, and with no active street address a postcard to a US address is sent with no sender address at all (a postcard to another country needs a return_address or a street address). Returned post goes to the return address when one is given, otherwise to the account's street address. What a postcard may say is the print provider's to judge: its refusal comes back as it gave it and sends and charges nothing. use_type declares what the mail is: operational or marketing (promotion). The price is held on the account's credit and captured at cost when the provider accepts the postcard. Counts one action under the account's controls and is in the account's record with a hash of the content. With passport_token the send runs under the account's Mission; an agent session must pass it. Returns the postcard with its state and tracking events. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved. STACK asks no person; the call runs when made unless the customer's own control rules hold it for a person.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `account_id` | string | yes | Agent account id (acct_*) |
-| `back` | object | yes |  |
+| `back` | object or object | yes |  |
 | `control_ref` | string | no | The ref of a refusal that held this action for the owner, sent as X-Control-Ref once the owner approved it; omit on the first request |
 | `description` | string | no |  |
-| `front` | object | yes |  |
+| `front` | object or object | yes |  |
 | `idempotency_key` | string | no |  |
 | `passport_token` | string | no | Passport JWT of the account's agent, sent as X-Passport-Token. It must carry the account's Mission. An agent session must pass it. |
 | `return_address` | object | no | The sender address printed on the letter or postcard, a US address. Without it the account's street address is used. A letter needs one when the account has no active street address; so does a postcard to an address outside the US, while a postcard to a US address may go with no sender address. Returned post goes to the return address when one is given, otherwise to the account's street address. |
@@ -5910,9 +5915,9 @@ Replace the held unit with two to four children (format as in stack_write_unit_s
 
 **Start agent account Telegram bot creation**
 
-Start giving the agent account its own Telegram bot without BotFather or a pasted token. Returns create_url, a link the account's OWNER opens in Telegram: they see a window to create the bot (its name and @username are pre-filled and can be changed in the name, but the @username must stay as suggested) and confirm it there. Only that confirmation creates the bot: STACK's own Telegram bot receives the new bot and its token, stores the token sealed like any pasted one and sets its webhook, and nothing passes through this conversation. The link is single-use and lasts 10 minutes (expires_at); asking again replaces it. Tell the owner to open the link; then read the bot with stack_get_account_telegram (not found until they have confirmed). suggested_name is only a suggestion for the bot's display name. A conflict error when the agent already has a bot; NOT_CONFIGURED when this deployment has no Telegram manager bot, in which case the owner connects a bot with the token connect link (stack_create_connect_link, connect kind telegram_bot). Operator only (owner or admin); an agent session is refused.
+Start giving the agent account its own Telegram bot without BotFather or a pasted token. Returns create_url, a link the account's OWNER opens in Telegram: they see a window to create the bot (its name and @username are pre-filled and can be changed in the name, but the @username must stay as suggested) and confirm it there. Only that confirmation creates the bot: STACK's own Telegram bot receives the new bot and its token, stores the token sealed like any pasted one and sets its webhook, and nothing passes through this conversation. The link is single-use and lasts 10 minutes (expires_at); asking again replaces it. Also returns start_url, the address (https://t.me/<username>) where a person writes to the bot once it exists; STACK sends the owner that address as a notice when the bot is ready. Tell the owner to open the link; then read the bot with stack_get_account_telegram (not found until they have confirmed). suggested_name is only a suggestion for the bot's display name. A conflict error when the agent already has a bot; NOT_CONFIGURED when this deployment has no Telegram manager bot, in which case the owner connects a bot with the token connect link (stack_create_connect_link, connect kind telegram_bot). Operator only (owner or admin); an agent session is refused.
 
-**Directory profile description:** Start giving the agent account its own Telegram bot without BotFather or a pasted token. Returns create_url, a link the account's OWNER opens in Telegram: they see a window to create the bot (its name and @username are pre-filled and can be changed in the name, but the @username must stay as suggested) and confirm it there. Only that confirmation creates the bot: STACK's own Telegram bot receives the new bot and its token, stores the token sealed like any pasted one and sets its webhook, and nothing passes through this conversation. The link is single-use and lasts 10 minutes (expires_at); asking again replaces it. Tell the owner to open the link; then read the bot with stack_get_account_telegram (not found until they have confirmed). suggested_name is only a suggestion for the bot's display name. A conflict error when the agent already has a bot; NOT_CONFIGURED when this deployment has no Telegram manager bot, in which case the owner connects a bot with the token connect link (stack_create_connect_link, connect kind telegram_bot). Operator only (owner or admin); an agent session is refused. STACK asks no person; it returns a link the account's owner opens in Telegram to create the bot.
+**Directory profile description:** Start giving the agent account its own Telegram bot without BotFather or a pasted token. Returns create_url, a link the account's OWNER opens in Telegram: they see a window to create the bot (its name and @username are pre-filled and can be changed in the name, but the @username must stay as suggested) and confirm it there. Only that confirmation creates the bot: STACK's own Telegram bot receives the new bot and its token, stores the token sealed like any pasted one and sets its webhook, and nothing passes through this conversation. The link is single-use and lasts 10 minutes (expires_at); asking again replaces it. Also returns start_url, the address (https://t.me/<username>) where a person writes to the bot once it exists; STACK sends the owner that address as a notice when the bot is ready. Tell the owner to open the link; then read the bot with stack_get_account_telegram (not found until they have confirmed). suggested_name is only a suggestion for the bot's display name. A conflict error when the agent already has a bot; NOT_CONFIGURED when this deployment has no Telegram manager bot, in which case the owner connects a bot with the token connect link (stack_create_connect_link, connect kind telegram_bot). Operator only (owner or admin); an agent session is refused. STACK asks no person; it returns a link the account's owner opens in Telegram to create the bot.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|

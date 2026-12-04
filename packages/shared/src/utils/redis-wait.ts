@@ -1,3 +1,4 @@
+import { backoffCapMs, markProvider } from './provider-wait.js';
 import { safeErrorSummary } from './safe-telemetry.js';
 
 type Sleep = (ms: number) => Promise<void>;
@@ -5,7 +6,7 @@ const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms
 
 /** Wait before retry number `attempt` (1-based): one second, doubling, at most thirty. */
 export function redisBackoffMs(attempt: number): number {
-  return Math.min(1000 * 2 ** (attempt - 1), 30_000);
+  return Math.min(1000 * 2 ** (attempt - 1), backoffCapMs());
 }
 
 /**
@@ -28,8 +29,10 @@ export async function waitForRedis(
   for (let attempt = 1; ; attempt += 1) {
     try {
       await redis.ping();
+      markProvider('redis', true);
       return;
     } catch (err) {
+      markProvider('redis', false);
       if (attempt >= maxAttempts) {
         // The driver's error is deliberately not attached: it can carry the address, and a caller may log the whole error.
         // eslint-disable-next-line preserve-caught-error

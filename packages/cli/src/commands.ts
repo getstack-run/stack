@@ -880,7 +880,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           '--sender-name is the name printed as the sender (up to 40 characters)',
           "[--return-line1 \"...\" --return-city \"...\" --return-state NV --return-postal-code 89701 [--return-line2 \"...\"] [--return-company \"...\"] | --return-address-file <path>]: the sender address printed on the letter, a US address in the same form as --to-*; without it the account's street address is used; returned post goes to this address",
           '[--color] [--single-sided] [--mail-class first_class|standard] [--extra-service certified|certified_return_receipt] [--description "..."] [--idempotency-key <key>]',
-          'a postcard: --kind postcard --front "..." --back "..." [--size 4x6|6x9] (text only)',
+          'a postcard: --kind postcard --front "..." --back "..." [--size 4x6|6x9]; a face may be --front-drive-file <file id> or --back-drive-file <file id> instead (a PNG, JPEG or one-page PDF in the agent\'s drive, made for the size)',
           "the account's agent adds --passport-stdin and pipes its Passport; the print provider's refusal is reported with nothing held",
         ],
       },

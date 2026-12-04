@@ -3,6 +3,8 @@ import {
   observeRedisClient,
   REDIS_COMMAND_TIMEOUT_MS,
   REDIS_CONNECT_TIMEOUT_MS,
+  StartupReasonError,
+  waitForDatabase,
   waitForRedis,
   type Database,
 } from '@stack/shared';
@@ -12,6 +14,9 @@ import { env } from '../env.js';
 
 /** How many PINGs a one-shot command (a script, the install's command line) tries before it gives up: about fifteen seconds of waiting. */
 export const ONE_SHOT_REDIS_ATTEMPTS = 5;
+
+/** A one-shot command asks the database once: an unreachable database ends it at once, as its first query would have. */
+export const ONE_SHOT_DB_ATTEMPTS = 1;
 
 /** `overrides` is for tests (a fast retry strategy, a short connect timeout); the server passes none. */
 export async function createRedis(url: string, overrides: Partial<RedisOptions> = {}) {
@@ -81,10 +86,13 @@ export interface Infrastructure {
  */
 export async function createInfrastructure(
   schema?: Record<string, unknown>,
-  options: { redisAttempts?: number } = {},
+  options: { redisAttempts?: number; dbAttempts?: number } = {},
 ): Promise<Infrastructure> {
-  if (!env.DATABASE_URL) throw new Error('[BOOT] DATABASE_URL is required');
+  if (!env.DATABASE_URL) throw new StartupReasonError({ configInvalid: 'DATABASE_URL' }, '[BOOT] DATABASE_URL is required');
   const db = (schema ? createDb(env.DATABASE_URL, schema) : createDb(env.DATABASE_URL)) as unknown as Database;
+  // The database is waited for like Redis: a server waits for as long as it takes (a machine that exits is restarted only a few
+  // times), a one-shot command asks once. The pool opens connections as queries need them, so once the database is back it works again.
+  await waitForDatabase(db, { maxAttempts: options.dbAttempts ?? ONE_SHOT_DB_ATTEMPTS });
   const redis = await connectRedis(env.REDIS_URL, options.redisAttempts === undefined ? {} : { maxAttempts: options.redisAttempts });
 
   const kms = createConfiguredKms({
@@ -136,12 +144,14 @@ export function createConfiguredKms(input: ConfiguredKmsInput): KmsService {
     return kms;
   }
   if (input.nodeEnv === 'production') {
-    throw new Error(
+    throw new StartupReasonError(
+      'kms_unavailable',
       '[BOOT] AWS_KMS_KEY_ID is required in production, or a key-encryption key (STACK_KEY_FILE or STACK_KEY_ENCRYPTION_KEY)',
     );
   }
   if (!input.allowInsecureDevKms) {
-    throw new Error(
+    throw new StartupReasonError(
+      'kms_unavailable',
       '[BOOT] Local dev KMS is insecure. Set STACK_ALLOW_INSECURE_DEV_KMS=true to opt in explicitly.',
     );
   }

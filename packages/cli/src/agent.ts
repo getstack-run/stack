@@ -175,15 +175,19 @@ async function runEnroll(agentId: string, token: string, force: boolean): Promis
     body: JSON.stringify({ public_key: publicJwk, challenge_id, signed_challenge }),
   });
   if (!eRes.ok) {
-    const errBody = (await eRes.json().catch(() => ({}))) as { error?: { message?: string } };
+    const errBody = (await eRes.json().catch(() => ({}))) as { error?: { code?: string; message?: string } };
     const msg = errBody.error?.message ?? eRes.statusText;
-    if (eRes.status === 409) {
+    // Only CONFLICT means "already enrolled"; the API sends other 409s too
+    // (ENROLL_NOT_APPLICABLE for an agent whose keys STACK holds), and their
+    // own message is the useful one.
+    if (eRes.status === 409 && errBody.error?.code === 'CONFLICT') {
       throw new Error(
         `agent already enrolled. Use \`${invokeHint(`agent rotate ${agentId}`)}\` (or pass --force) to rotate the keypair. ` +
           `Rotation requires operator-admin authority.`,
       );
     }
-    throw new Error(`enroll failed (${eRes.status}): ${msg}`);
+    const code = errBody.error?.code ? ` ${errBody.error.code}` : '';
+    throw new Error(`enroll failed (${eRes.status}${code}): ${msg}`);
   }
   const enrolled = (await eRes.json()) as { enrolled_at?: string };
 

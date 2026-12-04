@@ -264,11 +264,12 @@ class PostService:
         )
 
     def send(self, account_id: str, letter: dict[str, Any], *, passport_token: str | None = None) -> dict[str, Any]:
-        """Send a letter (text or PDF) or a postcard (``kind: "postcard"``, text on front and back).
+        """Send a letter (text or PDF) or a postcard (``kind: "postcard"``, each face text or a drive file).
 
         ``letter`` takes ``to``, ``sender_name`` (required: the name printed as the sender, up to 40 characters),
         ``use_type`` (required: ``operational`` or ``marketing``) and the content: ``content`` as
-        ``{"text": ...}`` or ``{"pdf_base64": ...}`` for a letter, ``front`` and ``back`` as ``{"text": ...}`` for a
+        ``{"text": ...}`` or ``{"pdf_base64": ...}`` for a letter, ``front`` and ``back`` as ``{"text": ...}`` or
+        ``{"file_id": ...}`` (a PNG, a JPEG or a one-page PDF in the agent's drive, made for the postcard's size) for a
         postcard. ``return_address`` is optional, a US address in the same form as ``to``: the sender address
         printed on the letter. Without it, the account's street address is used. Returned post goes to this address.
         Refused, with nothing held: an undeliverable address (the recipient's or the return address), a return

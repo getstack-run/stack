@@ -11,12 +11,12 @@ export const PARTNERS_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>>
   stack_partner_list_accounts: hint.read('List partner accounts'),
   stack_partner_get_account: hint.read('Get partner account'),
   stack_partner_revoke_account: hint.destructive('Close partner account'),
-  stack_partner_invite_customer: hint.write('Invite customer to partner account'),
+  stack_partner_invite_customer: hint.write('Invite customer to partner account', true),
   stack_partner_release_account: hint.write('Release partner account to customer'),
-  stack_partner_cancel_release: hint.write('Withdraw account release'),
+  stack_partner_cancel_release: hint.destructive('Withdraw account release'),
   stack_partner_get_release: hint.read('Get account release'),
   stack_partner_list_releases: hint.read('List account releases'),
-  stack_partner_create_account_webhook: hint.write('Create account inbound webhook'),
+  stack_partner_create_account_webhook: hint.write('Create account inbound webhook', true),
   stack_partner_issue_account_passport: hint.write('Issue account Passport'),
 };
 

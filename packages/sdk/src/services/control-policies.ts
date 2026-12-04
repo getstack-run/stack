@@ -210,6 +210,10 @@ export interface PolicyDefinition {
     wallet?: { payees?: string[]; max_amount_cents?: number };
     workspace?: { max_timeout_seconds?: number };
     tools?: { allowed?: string[] };
+    /** Services whose content may go out in mail, texts and Telegram sent from the account, besides its own pieces. */
+    messages?: { allow_data_from?: string[] };
+    /** Services whose content may be published on the account's website, besides its own pieces. */
+    website?: { allow_data_from?: string[] };
   };
 }
 

@@ -1,3 +1,4 @@
+import { StartupReasonError } from '@stack/shared';
 import type { KmsConfig } from '@stack/vault';
 
 export type CmekKmsSelection =
@@ -63,7 +64,8 @@ export function chooseCmekKmsForWorker(env: WorkerCmekEnv): CmekKmsSelection {
   }
 
   if (env.NODE_ENV === 'production') {
-    throw new Error(
+    throw new StartupReasonError(
+      'kms_unavailable',
       'STACK Worker boot: CMEK migration tick requires AWS_REGION + AWS_KMS_KEY_ID ' +
         'in production. Without them the tick would re-encrypt customer ciphertext ' +
         'under a base64 mock — a confidentiality regression. Set both env vars, or ' +

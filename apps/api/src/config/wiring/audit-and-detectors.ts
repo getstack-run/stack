@@ -1,4 +1,4 @@
-import type { Database } from '@stack/shared';
+import { StartupReasonError, type Database } from '@stack/shared';
 import {
   AuditService,
   AuditArchiveService,
@@ -57,7 +57,7 @@ export async function createAuditTrail(db: Database, extraErasePrefixes: readonl
   const audit = new AuditService(db);
   const auditObjectStore = await createApiObjectStore();
   if (process.env['NODE_ENV'] === 'production' && !auditObjectStore.durable) {
-    throw new Error('AUDIT_ARCHIVE_BUCKET is required in production for durable account erasure');
+    throw new StartupReasonError('audit_bucket_missing', 'AUDIT_ARCHIVE_BUCKET is required in production for durable account erasure');
   }
   const auditArchive = new AuditArchiveService({
     db,

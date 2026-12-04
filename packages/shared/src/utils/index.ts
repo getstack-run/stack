@@ -26,6 +26,20 @@ export type { SignedWebhookHeaders, WebhookVerification } from './standard-webho
 export { deriveRequestEmail, isEncodedEmailRequest, type DerivedEmail } from './derived-email.js';
 export { redisBackoffMs, waitForRedis } from './redis-wait.js';
 export {
+  PROVIDER_WAIT_LOG_EVERY_MS,
+  markProvider,
+  providerBackoffMs,
+  backoffCapMs,
+  providersAway,
+  startProviderProbe,
+  PROVIDER_PROBE_EVERY_MS,
+  waitForDatabase,
+  waitForProvider,
+  type ProviderName,
+} from './provider-wait.js';
+export { STARTUP_CONFIG_SETTINGS, STARTUP_REASON_CODES, StartupReasonError, startupReason, type StartupConfigSetting, type StartupReason, type StartupReasonCode } from './startup-reason.js';
+export { WATCHDOG_FEED_EVERY_MS, WATCHDOG_STALE_MS, startProcessWatchdog, watchdogLine, type ProcessWatchdog, type ProcessWatchdogOptions } from './process-watchdog.js';
+export {
   JOB_FAILED_CODE,
   JOB_NOT_CONFIGURED_CODE,
   jobFailureCode,

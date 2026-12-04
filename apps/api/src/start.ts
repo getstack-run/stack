@@ -4,6 +4,7 @@ import * as Sentry from '@sentry/node';
 import { flushSentry, provideSentry } from './lib/sentry.js';
 import './secret-files.js';
 import { ZodError } from 'zod';
+import { isExpectedApiError } from './lib/expected-error.js';
 import { API_HTTP_OPTIONS } from './lib/http-options.js';
 import { clientAddressServerFactory } from './lib/client-address.js';
 import {
@@ -13,6 +14,7 @@ import {
   deployment,
   safeSentryRelease,
   sentryEnvironment,
+  startProcessWatchdog,
   sanitizeSentryEvent,
   type JobReport,
   reportJob,
@@ -68,6 +70,9 @@ if (sentryDsn) {
       const statusCode = (err as { statusCode?: number })?.statusCode;
       if (typeof statusCode === 'number' && statusCode < 500) return null;
       if (err instanceof ZodError) return null;
+      // Whatever the error handler treats as expected (STACK's own refusals, a 503 for its own capacity included) is
+      // answered to the caller and not reported: one predicate, `isExpectedApiError`.
+      if (isExpectedApiError(err)) return null;
       // Transient postgres-js null-socket write.
       if (isPostgresNullSocketWrite(err)) return null;
       return sanitizeSentryEvent(event, hint);
@@ -182,6 +187,9 @@ import { assertHostedSeams, type ApiExtension } from './extension.js';
  * services, plugins, routes and background work.
  */
 export async function startApi<H extends object = object>(ext: ApiExtension<H> | null): Promise<void> {
+  // A process that stops answering ends itself after 90 seconds and the platform starts a fresh one. Started first, so a boot that hangs is covered
+  // too; a provider being away does not stop the event loop (the waits below are timers), so it never fires for that.
+  startProcessWatchdog({ label: 'api' });
   const app = Fastify({
     logger: apiLoggerOptions(env.isDev ? 'info' : 'warn'),
     // The platform edge terminates TLS and proxies to us, so request.ip must be the client's address, not the proxy's, or
@@ -310,7 +318,7 @@ export async function startApi<H extends object = object>(ext: ApiExtension<H> |
 
   // Initialize services
   // The server waits for Redis for as long as it takes (a machine that exits is restarted only a few times); every other caller of createServices is a one-shot command and gives up.
-  const services = await createServices(ext, { redisAttempts: Infinity });
+  const services = await createServices(ext, { redisAttempts: Infinity, dbAttempts: Infinity });
   // STACK's deployment never serves with an engine seam on its null implementation (that would run unmetered).
   if (ext) assertHostedSeams(services, ext);
   // STACK's own deployment serves its business surfaces (accounts and their

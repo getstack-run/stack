@@ -6,7 +6,7 @@ import { hint, type StackToolAnnotation } from '../tool-annotations.js';
 /** The title and hints of each tool in this group (the classification rule is in tool-annotations.ts). */
 export const WEBHOOKS_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>> = {
   // Inbound webhooks
-  stack_create_inbound_webhook: hint.write('Create inbound webhook'),
+  stack_create_inbound_webhook: hint.write('Create inbound webhook', true),
   stack_list_inbound_webhooks: hint.read('List inbound webhooks'),
   stack_get_inbound_webhook: hint.read('Get inbound webhook'),
   stack_revoke_inbound_webhook: hint.destructive('Revoke inbound webhook'),

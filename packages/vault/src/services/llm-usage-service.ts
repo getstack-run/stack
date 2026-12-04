@@ -1,6 +1,7 @@
 import {
   ids,
   ANTHROPIC_PRICING,
+  lookupModelPricing,
   OPENAI_PRICING,
   calculateLlmCost,
   costFromProviderReported,
@@ -103,6 +104,12 @@ export class LlmUsageService {
             ...(input.usage.cached_prompt_tokens !== undefined
               ? { cached_prompt_tokens: input.usage.cached_prompt_tokens }
               : {}),
+            ...(input.usage.cache_write_prompt_tokens !== undefined
+              ? { cache_write_tokens: input.usage.cache_write_prompt_tokens }
+              : {}),
+            ...(input.usage.cache_write_1h_prompt_tokens !== undefined
+              ? { cache_write_1h_tokens: input.usage.cache_write_1h_prompt_tokens }
+              : {}),
           })
         : null;
 
@@ -181,8 +188,8 @@ export class LlmUsageService {
   }
 
   protected async lookup(provider: LlmProvider, model: string): Promise<LlmModelPricing | null> {
-    if (provider === 'anthropic') return ANTHROPIC_PRICING[model] ?? null;
-    if (provider === 'openai') return OPENAI_PRICING[model] ?? null;
+    if (provider === 'anthropic') return lookupModelPricing(ANTHROPIC_PRICING, model);
+    if (provider === 'openai') return lookupModelPricing(OPENAI_PRICING, model);
     if (provider === 'openrouter') return this.deps.openRouterPricing.get(model);
     return null;
   }

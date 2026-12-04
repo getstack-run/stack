@@ -14,6 +14,7 @@
  * Read lazily from the process environment: the API, the worker and the MCP
  * server all import this and read the same variables.
  */
+import { StartupReasonError } from '../utils/startup-reason.js';
 
 export type DeploymentMode = 'hosted' | 'self_managed';
 
@@ -68,11 +69,11 @@ function requireOrigin(name: string, value: string): string {
   try {
     url = new URL(value);
   } catch {
-    throw new Error(`[BOOT] ${name} must be a URL`);
+    throw new StartupReasonError({ configInvalid: name }, `[BOOT] ${name} must be a URL`);
   }
   const trusted = url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback(url.hostname));
   if (!trusted || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
-    throw new Error(`[BOOT] ${name} must be an https origin with no path (http only for localhost)`);
+    throw new StartupReasonError({ configInvalid: name }, `[BOOT] ${name} must be an https origin with no path (http only for localhost)`);
   }
   return trimOrigin(url.origin);
 }
@@ -83,10 +84,10 @@ function requireHttpsOrigin(name: string, value: string): string {
   try {
     url = new URL(value);
   } catch {
-    throw new Error(`[BOOT] ${name} must be a URL`);
+    throw new StartupReasonError({ configInvalid: name }, `[BOOT] ${name} must be a URL`);
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
-    throw new Error(`[BOOT] ${name} must be an https origin with no path`);
+    throw new StartupReasonError({ configInvalid: name }, `[BOOT] ${name} must be an https origin with no path`);
   }
   return trimOrigin(url.origin);
 }
@@ -94,7 +95,7 @@ function requireHttpsOrigin(name: string, value: string): string {
 export function readDeployment(env: Env = process.env): DeploymentConfig {
   const rawMode = nonEmpty(env['STACK_DEPLOYMENT']) ?? 'hosted';
   if (rawMode !== 'hosted' && rawMode !== 'self_managed') {
-    throw new Error('[BOOT] STACK_DEPLOYMENT must be "hosted" or "self_managed"');
+    throw new StartupReasonError({ configInvalid: 'STACK_DEPLOYMENT' }, '[BOOT] STACK_DEPLOYMENT must be "hosted" or "self_managed"');
   }
   const mode: DeploymentMode = rawMode;
   const selfManaged = mode === 'self_managed';
@@ -107,10 +108,10 @@ export function readDeployment(env: Env = process.env): DeploymentConfig {
 
   if (selfManaged) {
     // An install's site is its Console (DASHBOARD_URL); a second name for it would only be a way for the two to disagree.
-    if (site) throw new Error('[BOOT] STACK_SITE_URL is for a hosted deployment; a self-managed install names its site with DASHBOARD_URL');
+    if (site) throw new StartupReasonError({ configInvalid: 'STACK_SITE_URL' }, '[BOOT] STACK_SITE_URL is for a hosted deployment; a self-managed install names its site with DASHBOARD_URL');
     // A self-managed install has no address of its own to fall back on, and
     // signing tokens under STACK's would make them look like STACK's.
-    if (!apiBase) throw new Error('[BOOT] STACK_API_BASE_URL is required when STACK_DEPLOYMENT=self_managed');
+    if (!apiBase) throw new StartupReasonError({ configInvalid: 'STACK_API_BASE_URL' }, '[BOOT] STACK_API_BASE_URL is required when STACK_DEPLOYMENT=self_managed');
     const apiBaseUrl = requireOrigin('STACK_API_BASE_URL', apiBase);
     const dashboardUrl = dashboard ? requireOrigin('DASHBOARD_URL', dashboard) : apiBaseUrl;
     const mcpBaseUrl = mcpBase ? requireOrigin('STACK_MCP_BASE_URL', mcpBase) : apiBaseUrl;

@@ -45,13 +45,13 @@ export type ProviderOAuthReturnTo = 'connect' | 'services';
 
 /**
  * The providers STACK runs an OAuth app of its own for: `slack` (chat approvals
- * and Slack connections) and `google` (the shared parent of every Google
- * service). STACK registers no other app at a third party, so a connection to
- * any other service is made with a key or token, or through the customer's own
- * OAuth app. A system app row for any other provider (left over from the apps
- * STACK used to run) is never used to sign anyone in or to renew a token.
+ * and Slack connections). STACK registers no other app at a third party, so a
+ * connection to any other service is made with a key or token, or through the
+ * customer's own OAuth app. A system app row for any other provider (left over
+ * from the apps STACK used to run, Google among them) is never used to sign
+ * anyone in or to renew a token.
  */
-export const SYSTEM_OAUTH_PROVIDERS = ['slack', 'google'] as const;
+export const SYSTEM_OAUTH_PROVIDERS = ['slack'] as const;
 
 function isSystemOAuthProvider(provider: string): boolean {
   return (SYSTEM_OAUTH_PROVIDERS as readonly string[]).includes(provider);
