@@ -297,8 +297,15 @@ export function localCopy(paths: WorkPaths, cwd: string, failure: ServerFailure)
     stderr.write(`${failureSentence(failure)} The watcher has no local copy of the pick-up for this folder. Nothing earlier can be read from here; do not assume the work is finished.\n`);
     return null;
   }
-  // Which work it showed is kept, so the watcher can tell STACK the next session that starts here is the one that picked it up.
-  if (found.entry.work_id) recordPickup(paths, found.folder, found.entry.work_id);
+  // Which work it showed is kept, so the watcher can tell STACK the next session that starts here is the one that picked it up. A client
+  // in a sandbox may not write the folder (Codex's cannot): the copy is printed all the same, and only the join is lost.
+  if (found.entry.work_id) {
+    try {
+      recordPickup(paths, found.folder, found.entry.work_id);
+    } catch {
+      stderr.write('This client could not note which work it was shown, so STACK will not join this session to it by itself.\n');
+    }
+  }
   return {
     head: `This is the watcher's local copy of the pick-up, written ${ageOf(found.entry.written_at)} (${found.entry.written_at}). ${failureSentence(failure)}`,
     text: found.text,

@@ -225,6 +225,19 @@ describe('when STACK cannot be reached from here', () => {
     expect(getAccessToken).toHaveBeenCalledWith({ lockTimeoutMs: 1_500 });
   });
 
+  it('still prints the copy when the folder cannot be written (a sandboxed client), and says only the join is lost', async () => {
+    mkdirSync(join(folder(), 'src'), { recursive: true });
+    writePickup(paths(), folder(), formatResume(serverResult as unknown as ResumeResult, null), { repository_key: context.key.key, branch: 'feature', work_id: 'wrk_shown', work_open: true, empty: false }, new Date(Date.now() - 2 * 3_600_000));
+    // What Codex's sandbox does: the note of the pick-up cannot be written. A folder where the file should be makes the write fail.
+    mkdirSync(join(paths().workDir, 'pickups.json'), { recursive: true });
+    vi.mocked(requestApi).mockRejectedValue(new TypeError('fetch failed'));
+    await cmdResume([], { paths: paths(), context, env: {}, cwd: folder() });
+    expect(output.split('\n')[0]).toMatch(/^This is the watcher's local copy of the pick-up/);
+    expect(output).toContain('the unfinished tail, word for word');
+    expect(errors).toContain('could not note which work it was shown');
+    expect(process.exitCode ?? 0).toBe(0);
+  });
+
   it('finds the copy of a folder above the one it runs in, and falls back as well when the sign-in cannot be read or renewed', async () => {
     keep();
     vi.mocked(getAccessToken).mockResolvedValueOnce(null);
