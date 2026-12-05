@@ -135,11 +135,11 @@ export const NO_ACTION_LIMITS: ActionLimitCounter = {
 export interface AccountDetectorPosture {
   /** The detector mode: `enforced` refuses on a critical verdict, `standard` only records. */
   mode: 'enforced' | 'standard';
-  /** The paid L3 classifier does not run. */
+  /** The paid L3 classifier does not run on what is not a read (a proxy request body, a memory write); it never runs on a read. */
   skipL3: boolean;
   /**
    * Whether a flagged result of each severity is withheld from the agent; otherwise it is delivered with its flag. With
-   * controls on it is the customer's own setting (withhold for both by default); with controls off, false for both.
+   * controls on it is the customer's own setting (deliver for both by default); with controls off, false for both.
    */
   withhold: Readonly<{ warning: boolean; critical: boolean }>;
 }

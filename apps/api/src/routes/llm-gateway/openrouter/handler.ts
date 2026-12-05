@@ -62,6 +62,7 @@ import { writePostCallTelemetry } from '../post-call-telemetry.js';
 import { redactUserPii } from '../pii-redaction.js';
 import type { LlmHandlerConfig } from '../provider-configs.js';
 import { enforceProviderScope } from '../scope-wall.js';
+import { observeSystemPrompt } from '../system-prompt.js';
 import type { AdmittedCall } from '../types.js';
 import { holdSizeFor } from './hold-size.js';
 import { streamDelivery, type FinalizeInput, type FinalizeResult, type HoldMode } from './delivery.js';
@@ -282,6 +283,8 @@ export function makeOpenRouterHandler(services: Services, deps: OpenRouterHandle
           ...(size !== null ? { amount: usdAmount(size.heldCents) } : {}),
         });
       }
+      // The agent's own system prompt (read from the body, which goes on untouched), handed to the deployment's observers.
+      await observeSystemPrompt(services, admitted);
       // A delivery that saves the answer somewhere of the caller's own (the drive) runs that place's gates before anything is held.
       if (delivery.admit) await delivery.admit({ services, request, operatorId, agentId });
       if (account && heldCents !== null) {

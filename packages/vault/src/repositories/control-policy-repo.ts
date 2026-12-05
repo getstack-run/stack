@@ -304,6 +304,46 @@ export class ControlReviewRepository {
     return row ?? null;
   }
 
+  /**
+   * How many reviews under one rule section this agent has waiting for a person and not yet past their time, counted up to
+   * `cap` (the reader only asks whether a limit is reached, so it never reads more than that).
+   */
+  async countPending(operatorId: string, agentId: string, section: string, cap: number, now: Date): Promise<number> {
+    const rows = await this.db
+      .select({ id: controlReviews.id })
+      .from(controlReviews)
+      .where(
+        and(
+          eq(controlReviews.operator_id, operatorId),
+          eq(controlReviews.agent_id, agentId),
+          eq(controlReviews.rule_section, section),
+          eq(controlReviews.status, 'pending'),
+          gt(controlReviews.expires_at, now),
+        ),
+      )
+      .limit(cap);
+    return rows.length;
+  }
+
+  /** The newest review of exactly this call by this agent under one rule, whatever its state. */
+  async findLatest(operatorId: string, agentId: string, callDigest: string, rule: { section: string; id: string }): Promise<ControlReviewRow | null> {
+    const [row] = await this.db
+      .select()
+      .from(controlReviews)
+      .where(
+        and(
+          eq(controlReviews.operator_id, operatorId),
+          eq(controlReviews.agent_id, agentId),
+          eq(controlReviews.call_digest, callDigest),
+          eq(controlReviews.rule_section, rule.section),
+          eq(controlReviews.rule_id, rule.id),
+        ),
+      )
+      .orderBy(desc(controlReviews.created_at), desc(controlReviews.id))
+      .limit(1);
+    return row ?? null;
+  }
+
   /** Insert a review; a second live review for the same call returns the one that is there. */
   async insert(row: ControlReviewInsert): Promise<{ row: ControlReviewRow; created: boolean }> {
     const [created] = await this.db.insert(controlReviews).values(row).onConflictDoNothing().returning();

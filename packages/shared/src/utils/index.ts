@@ -171,6 +171,7 @@ export type { PolicyDenial, DeclaredOperation as DeclaredOperationShape, ScopePo
 export {
   contentFingerprints,
   collectStrings,
+  fingerprintWords,
   evaluateDataFlow,
   evaluateSourceMatches,
   matchObservedSources,
@@ -180,6 +181,8 @@ export {
   flowServiceKey,
   flowSourceAllowed,
   parseFlowSource,
+  isWatchOnlySource,
+  WATCH_ONLY_SOURCE_PREFIX,
   FLOW_SERVICE_KEY_MAX_CHARS,
 } from './data-flow.js';
 export type { ObservedItem, ObservedIndex, SourceMatch, SourceMatchInput, DeclaredFlow, DataFlowInput, DataFlowViolation } from './data-flow.js';

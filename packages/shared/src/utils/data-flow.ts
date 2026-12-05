@@ -54,12 +54,7 @@ export function contentFingerprints(text: string, opts: FingerprintOptions = {})
   const maxChars = opts.maxChars ?? DEFAULT_MAX_CHARS;
   const maxShingles = opts.maxShingles ?? DEFAULT_MAX_SHINGLES;
 
-  const words = text
-    .slice(0, maxChars)
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s@._-]/gu, ' ')
-    .split(/\s+/)
-    .filter(Boolean);
+  const words = fingerprintWords(text, maxChars);
 
   if (words.length < SHINGLE_WORDS) return [];
 
@@ -69,6 +64,20 @@ export function contentFingerprints(text: string, opts: FingerprintOptions = {})
     if (out.size >= maxShingles) break;
   }
   return [...out];
+}
+
+/**
+ * The words a fingerprint is made of: the first `maxChars` characters, lowercased, punctuation stripped, whitespace
+ * collapsed. The one normalisation of the copy detectors (the data-flow rule here, and the rule that keeps an agent's
+ * own instructions private), so the same text always gives the same words.
+ */
+export function fingerprintWords(text: string, maxChars: number = DEFAULT_MAX_CHARS): string[] {
+  return text
+    .slice(0, maxChars)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s@._-]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
 }
 
 /** Short digest — 8 bytes is ample to make an accidental collision
@@ -138,6 +147,19 @@ export function flowServiceKey(service: string): string {
  */
 export function flowSourceLabel(service: string, connectionId?: string | null): string {
   return connectionId ? `${flowServiceKey(service)}@${connectionId}` : service;
+}
+
+/**
+ * The prefix of a watch-only source: content a deployment records on a Mission's trail so that its own checks can tell
+ * when a send carries it (a hold for a person), and that the data-flow rule never refuses on. A row under such a label
+ * is skipped by every reader of the trail but the one that asks for it, so it neither refuses a call nor travels on as
+ * a hand-off's provenance.
+ */
+export const WATCH_ONLY_SOURCE_PREFIX = 'watch:';
+
+/** Whether a source label is watch-only (`WATCH_ONLY_SOURCE_PREFIX`). */
+export function isWatchOnlySource(label: string): boolean {
+  return label.startsWith(WATCH_ONLY_SOURCE_PREFIX);
 }
 
 /**

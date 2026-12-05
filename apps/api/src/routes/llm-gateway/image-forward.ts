@@ -53,6 +53,7 @@ export async function forwardImageResponse(ctx: ImageForwardContext): Promise<vo
           ctx: { operatorId, agentId, passportJti: jti, mode, tier: request.operatorTier },
           body: revised.join('\n'),
           headers: {},
+          origin: 'agent_output',
           metadata: { response_status: answer.status, request_service: provider, request_method: 'POST', model: body['model'] },
         });
         if (scanned.redactedBody !== null) revised = [];

@@ -3,6 +3,7 @@ import { collectStrings, contentFingerprints, extractEntities, ServiceUnavailabl
 import {
   computeDepositProvenance,
   llmResponseText,
+  observedItemsFromRows,
   recordCollectedProvenance,
   recordInheritedResponse,
   recordLlmResponseProvenance,
@@ -315,5 +316,25 @@ describe('the data trail follows the customer\'s per-kind choice, through one po
     const unchecked = llm(['proxy.call']);
     await expect(recordLlmResponseProvenance(unchecked.services, input)).resolves.toBeUndefined();
     expect(unchecked.events[0]).toMatchObject({ severity: 'warning', skipAgentAutoBlock: true });
+  });
+});
+
+describe('a watch-only row is read only by the check that asks for it', () => {
+  const rows = [
+    { sourceService: 'mercury', entities: ['acct-1'], fingerprints: ['f1'] },
+    { sourceService: 'watch:stack:drive', entities: ['pat@example.com'], fingerprints: ['f2'] },
+  ] as never;
+
+  it('the data-flow rule never sees a watch row, so it never refuses on one', () => {
+    const items = observedItemsFromRows(rows);
+    expect(items.map((i) => i.service)).toEqual(['mercury', 'mercury']);
+  });
+
+  it('the watch check sees only the watch rows', () => {
+    const items = observedItemsFromRows(rows, { watchOnly: true });
+    expect(items).toEqual([
+      { value: 'pat@example.com', kind: 'entity', service: 'watch:stack:drive' },
+      { value: 'f2', kind: 'shingle', service: 'watch:stack:drive' },
+    ]);
   });
 });

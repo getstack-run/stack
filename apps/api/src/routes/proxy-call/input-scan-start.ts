@@ -8,13 +8,14 @@ import type {
 } from './types.js';
 
 /**
- * In enforced mode the L3 verdict can block, so the request has
- * to wait for it. Start it now, while the remaining gates run, instead
- * of after them. The body is final (parsed and bound to this Passport
- * and connection above). Nothing is recorded until the scan is finished
- * at step 6a (input-scan.ts); a request refused before then aborts it
- * (onResponse hook in server.ts), which cancels the classifier call and
- * releases its budget hold. Other modes never wait for L3 (see step 6a).
+ * In enforced mode the scan starts here, while the remaining gates run,
+ * so the L3 classifier has the most time before the request ends. The
+ * verdict refuses nothing in any mode (`recordOnly`): it is recorded, and
+ * the L3 verdict when it lands. The body is final (parsed and bound to
+ * this Passport and connection above). Nothing is recorded until the scan
+ * is finished at step 6a (input-scan.ts); a request refused before then
+ * aborts it (onResponse hook in server.ts), which cancels the classifier
+ * call and releases its budget hold.
  */
 export async function startEarlyInputScan(
   services: Services,
@@ -31,6 +32,7 @@ export async function startEarlyInputScan(
         ctx: { operatorId, agentId, passportJti: jti, tier: request.operatorTier, ...detection },
         body: input.body,
         fieldPath: 'body',
+        recordOnly: true,
         metadata: {
           request_method: input.method,
           request_service: input.service,

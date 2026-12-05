@@ -54,6 +54,10 @@ export async function forwardDirectResponse(ctx: ForwardContext): Promise<void> 
     ctx: { operatorId, agentId, passportJti: jti, mode, tier: request.operatorTier },
     body: preRedactBodyStr,
     headers: {},
+    // The model's answer is the agent's own output: a leaked key in it blocks an agent set to on_critical block, unless the
+    // agent read that key in this request (a planted key the answer repeats is recorded and labelled, never blocking).
+    origin: 'agent_output',
+    readContent: services.llmGateway.extractReadText({ provider: config.provider, body }),
     metadata: {
       response_status: result.status,
       request_service: config.provider,

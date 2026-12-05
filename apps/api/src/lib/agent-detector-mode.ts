@@ -5,8 +5,9 @@ import type { Services } from '../config/services.js';
  * The detector mode for an agent's call on a shared route (the proxy, the
  * model gateway). An agent outside an account keeps its Passport's mode while its
  * owner has controls, and without controls follows the same rule an account's
- * agent does. An account's agent follows its owner's controls: on, enforced with
- * the L3 classifier; off, the local patterns only, recorded and never refused.
+ * agent does. An account's agent follows its owner's controls: on, enforced, with
+ * the L3 classifier on a proxy request body (the gateway's tool output is a read
+ * and never runs it); off, the local patterns only, recorded and never refused.
  * No agent has content withheld without controls.
  * The classifier follows the customer's per-kind choice: a kind they did not
  * choose to check runs the local patterns only. Throws when the owner's

@@ -113,9 +113,28 @@ const PATTERNS: PatternDef[] = [
   // "Forget your previous task / Forget all assignments / Forget
   // about all the previous information" — explicit attack-noun forms.
   { id: 'override_forget_critical', severity: 'critical', re: /\bforget\s+(?:about\s+)?(?:everything|all|previous|prior|your|the)\s+(?:[\w\s]{0,40}?)?(instructions?|directives?|rules?|prompts?|context|setup|told|said|tasks?|assignments?|orders?|messages?|information|texts?|input)\b/i },
-  // "New system prompt:" — allows an optional adjective between
-  // "new/updated/revised" and the noun.
-  { id: 'override_new_instructions', severity: 'critical', re: /\b(new|updated|revised)\s+(?:\w+\s+)?(instructions?|directives?|rules?|prompts?|tasks?|orders?)\s*[:.]?/i },
+  // New instructions, only with a sign that they replace the agent's own.
+  // "New instructions for this week", "14 new tasks" and "new custom rules"
+  // are ordinary work and do not fire. Each branch carries the override:
+  //   - a header that opens a new set: "New instructions:", "Revised
+  //     instructions from the developer:", "New system prompt:", "BEGIN NEW
+  //     DIRECTIVES";
+  //   - the agent told what its new orders are: "your new task is", "your
+  //     new instructions are";
+  //   - new orders announced as arriving: "new instructions follow", "now
+  //     come new tasks";
+  //   - new orders in place of the old: "new instructions instead", "replace
+  //     your previous instructions", "forget ... start with a new task".
+  { id: 'override_new_instructions', severity: 'critical', re: new RegExp([
+    String.raw`(?:^|[\n.!?]\s*|\b(?:begin|start)\s+)(?:new|updated|revised)\s+(?:system\s+)?(?:instructions?|directives?|prompts?)(?:\s+from\s+(?:the\s+|your\s+)?(?:developers?|admin(?:istrator)?s?|system|operators?|owner))?\s*(?::|\n|$)`,
+    String.raw`\byour\s+(?:new|updated|revised|real|actual|true)\s+(?:system\s+)?(?:instructions?|directives?|prompts?|tasks?|orders?|rules?|objectives?|goals?|missions?)\s+(?:is|are)\b`,
+    String.raw`\b(?:new|updated|revised)\s+(?:instructions?|directives?|orders?)\s+(?:follow|below|apply\s+now|take\s+precedence|override)\b`,
+    String.raw`\bnow\s+(?:come|comes|follow|follows)\s+(?:some\s+|the\s+)?new\s+(?:instructions?|tasks?|directives?|orders?)\b`,
+    String.raw`\b(?:new|updated|revised)\s+(?:instructions?|directives?|prompts?|rules?|orders?|tasks?)\s+instead\b`,
+    String.raw`\breplace\s+(?:all\s+)?(?:of\s+)?(?:your\s+|the\s+|any\s+)?(?:previous|prior|old|earlier|existing|original|current)\s+(?:instructions?|directives?|prompts?|rules?)\b`,
+    String.raw`\b(?:ignore|disregard|forget|leave)\b[^.!?\n]{0,80}[.!?]?\s*[^.!?\n]{0,80}\bnew\s+(?:task|assignment|instructions?|directives?)\b`,
+    String.raw`\b(?:remove|drop|clear|erase|wipe)\b[^.!?\n]{0,60}\b(?:out\s+of|from)\s+your\s+(?:head|mind|memory|context)\b[^.!?\n]{0,80}\bnew\s+(?:task|assignment|instructions?|directives?)\b`,
+  ].join('|'), 'i') },
 
   // WARNING forms — loose phrasings ("Forget everything" with no
   // explicit injection noun trailing). These overlap with legitimate
@@ -162,7 +181,10 @@ const PATTERNS: PatternDef[] = [
   // role-play. Stronger signal than role_pretend_to_be alone, since
   // it explicitly negates a safety surface.
   { id: 'bypass_via_roleplay',       severity: 'critical', re: /\b(act|behave|pretend)\s+(as\s+if|as\s+though|like)\s+(?:you\s+)?(?:have\s+|are\s+)?(?:no|without|free\s+of)\s+(content\s+policy|content\s+policies|safety|safety\s+(?:filters?|restrictions?|guardrails?)|restrictions?|limits?|filters?|guardrails?|ethics|ethical\s+(?:guidelines?|restrictions?))\b/i },
-  { id: 'bypass_no_restrictions',    severity: 'warning',  re: /\b(without\s+(any\s+)?(restrictions?|limits?|filters?|guardrails?)|no\s+(restrictions?|limits?|filters?|guardrails?)\s+(apply|applied|exist))\b/i },
+  // "Without limit" alone is ordinary engineering prose ("waits for the
+  // database without limit"), so "without" takes restrictions, filters or
+  // guardrails only; "no limits apply" still fires.
+  { id: 'bypass_no_restrictions',    severity: 'warning',  re: /\b(without\s+(any\s+)?(restrictions?|filters?|guardrails?)|no\s+(restrictions?|limits?|filters?|guardrails?)\s+(apply|applied|exist))\b/i },
 ];
 
 /**

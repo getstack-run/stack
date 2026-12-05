@@ -109,6 +109,7 @@ export const FLOWS: Record<string, RouteFlow> = {
       'image-forward.ts',
       'post-call-telemetry.ts',
       'usage-routes.ts',
+      'system-prompt.ts',
     ],
     calls: [
       'admitCall(',

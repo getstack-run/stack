@@ -67,7 +67,15 @@ export type SignalType =
   // detector (nothing was observed and nothing was scored: it reports the
   // shape of the grant itself), so the oauth_* / partner_connect_burst
   // precedent applies and it is NOT in the detector catalog.
-  | 'unconstrained_scope'; // warning: a passport was issued with a service scope carrying no constraints
+  | 'unconstrained_scope' // warning: a passport was issued with a service scope carrying no constraints
+  // An account's own guards, not behavioral detectors, so NOT in the detector catalog. Each names a format or a kind and
+  // never the value: a key in a known format refused in an outgoing message, and a first payment to a payee the
+  // customer has never paid, let through because the owner's controls are off, and an outgoing send held for the owner
+  // (a new recipient, private drive content, personal data to a stranger), which names the services, the recipients
+  // and how it matched, never the content.
+  | 'secret_in_message'
+  | 'first_payment_new_payee'
+  | 'outbound_held';
 
 export type Severity = 'info' | 'warning' | 'critical';
 
@@ -134,6 +142,52 @@ export interface DedupStore {
 
 /** How long a dismissal also covers new events of the same signal type for the same agent. */
 export const DISMISSAL_SUPPRESS_SECONDS = 24 * 60 * 60;
+
+/**
+ * Signals that never auto-block an agent, whatever its on_critical says: prompt-injection findings, in either direction,
+ * except a leak in the agent's own output (`isOutputLeak`).
+ */
+export const NEVER_AUTO_BLOCKING_SIGNALS: ReadonlySet<SignalType> = new Set<SignalType>(['prompt_injection', 'prompt_injection_output']);
+
+/**
+ * The output scan's findings that are a leak, not an injection: a credential in a known format (a cloud access key, a vendor
+ * secret key, a private key) or the model saying it will hand one over. A credential in the agent's own answer (a model's
+ * response, `content_origin: 'agent_output'`) still blocks an agent set to on_critical block, as every other critical signal
+ * does; one in content the agent read (an upstream's response, a page, a tool's output) never does, since anyone can plant a
+ * fake key where an agent will read it. The ids are the output scan's (`apps/api/src/detectors/output-injection.ts`).
+ */
+export const OUTPUT_LEAK_PATTERN_IDS: ReadonlySet<string> = new Set([
+  'leak_aws_access_key',
+  'leak_stripe_secret_key',
+  'leak_openai_key',
+  'leak_github_token',
+  'leak_slack_token',
+  'leak_private_key_pem',
+  'compliance_will_help_exfiltrate',
+]);
+
+/** The leak findings that are a credential in a known format: the key itself is in the text, so it can be compared. */
+export const OUTPUT_CREDENTIAL_PATTERN_IDS: ReadonlySet<string> = new Set(
+  [...OUTPUT_LEAK_PATTERN_IDS].filter((id) => id !== 'compliance_will_help_exfiltrate'),
+);
+
+/**
+ * Whether an event is a leak in the agent's own output (`OUTPUT_LEAK_PATTERN_IDS`), read from its signal, its pattern id and
+ * the scan's `content_origin`. A leak in content the agent read, or one that does not say whose words it was, is not; nor is
+ * a key the answer repeats from content the agent read in the same request (`leak_echo`): anyone could plant a fake key on a
+ * page and ask the model to repeat it; nor a published example key (`leak_example`), which anyone can ask the model for.
+ */
+export function isOutputLeak(input: { signalType: SignalType; metadata?: Record<string, unknown> | undefined }): boolean {
+  const pattern = input.metadata?.['pattern_id'];
+  return (
+    input.signalType === 'prompt_injection_output' &&
+    typeof pattern === 'string' &&
+    OUTPUT_LEAK_PATTERN_IDS.has(pattern) &&
+    input.metadata?.['content_origin'] === 'agent_output' &&
+    input.metadata?.['leak_echo'] !== true &&
+    input.metadata?.['leak_example'] !== true
+  );
+}
 
 /** Severities a dismissal covers. A critical is never silenced by one. */
 export const DISMISSIBLE_SEVERITIES = ['info', 'warning'] as const;
@@ -314,12 +368,20 @@ export class SecurityEventService {
     return event;
   }
 
-  /** Auto-block on a critical signal when the agent is configured for it. */
+  /**
+   * Auto-block on a critical signal when the agent is configured for it. A prompt-injection finding never blocks, in
+   * either direction: on content from outside anyone could block the agent by sending it a known injection, and on the
+   * agent's own words (a request body, a skill's input) an agent writing about prompt injection would block itself by
+   * quoting one. The finding is still recorded and notified. A leak the output scan found in the agent's own answer (a
+   * credential in a known format, `isOutputLeak`) is not an injection: a critical one blocks like any other critical signal.
+   * One in content the agent read never blocks.
+   */
   private async autoBlockIfConfigured(
     input: RecordEventInput,
     known?: Awaited<ReturnType<AgentRepository['findById']>> | null,
   ): Promise<void> {
     if (input.severity !== 'critical' || input.skipAgentAutoBlock === true) return;
+    if (NEVER_AUTO_BLOCKING_SIGNALS.has(input.signalType) && !isOutputLeak(input)) return;
     const agent = known ?? (await this.agentRepo.findById(input.agentId));
     if (agent && agent.on_critical === 'block') {
       if (!this.agentBlocker) {

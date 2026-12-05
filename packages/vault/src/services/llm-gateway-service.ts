@@ -397,40 +397,42 @@ export class LlmGatewayService {
   }
 
   /**
-   * extract ONLY the untrusted-role text for the inbound
-   * injection scan. The same trust boundary the PII redactor uses:
-   * user + tool messages are attacker-influenceable; system + assistant
-   * are the operator's own runtime prompt / prior model output and must
-   * NOT be classified. Scanning the full transcript (the old behavior)
-   * made L3 flag an agent's own OpenClaw system prompt as injection —
-   * 5x critical@92 on FamilyBot's normal traffic — which would deny all
-   * of it under `enforced`.
+   * Extract the tool output of the new turn for the inbound injection scan.
    *
-   * SECURITY: the trust anchor is the ROLE the provider assigns, and a
-   * client cannot forge a `system`/`assistant` role for content it wants
-   * scanned-around: STACK controls the system message (5.2.2 injection
-   * runs after this) and assistant messages are prior model output. A
-   * caller putting an attack in a fake assistant message only poisons
-   * its OWN next turn's context, which is its prerogative — the threat
-   * model is protecting the agent from EXTERNAL data (retrieved docs,
-   * user input, tool output), all of which stay in scanned roles.
+   * Only tool output is read: `role: 'tool'` messages (OpenAI, OpenRouter), the
+   * legacy `role: 'function'` messages a Chat Completions body may still carry,
+   * the `tool_result` blocks inside an Anthropic `user` message (that provider
+   * has no tool role, so tool output arrives there), and the tool output items of
+   * a Responses API `input` list (every `*_call_output` item: `function_call_output`,
+   * `custom_tool_call_output`, `computer_call_output`, `local_shell_call_output`,
+   * `shell_call_output`, `apply_patch_call_output`; and the server-side tools' results
+   * carried on the call item itself: an `mcp_call`'s `output`, a `file_search_call`'s
+   * `results`, a `code_interpreter_call`'s logs). Tool output is how
+   * outside text (a fetched page, a mail, a search result) reaches the model. A
+   * Responses `message` item is a user, assistant, system or developer turn, read
+   * as the same roles of a chat are: not at all.
    *
-   * Only the NEW turn is read: the messages after the last assistant
-   * message (the new user turn and any new tool results). A chat client
-   * resends its whole history on every call, so reading all of it re-judged
-   * the same old text on every turn and repeated one finding per call. What
-   * came before was either already scanned on the call that carried it, or
-   * is the agent's own earlier output. With no assistant message yet, every
-   * message is new.
+   * Plain text in a `user` message is not read, whether a string or a `text`
+   * block: it is the owner's or the harness's own words, and the gateway does
+   * not judge them. System and assistant messages are not read either: the
+   * system prompt is the agent runtime's own and assistant messages are prior
+   * model output. Scanning them made L3 flag an agent's own OpenClaw system
+   * prompt as injection (5x critical@92 on FamilyBot's normal traffic).
    *
-   * Text inside Anthropic `tool_result` blocks (a string, or nested text
-   * blocks) is read too: that is where an agent's tool output arrives on
-   * that provider, and it is the main way outside text reaches the model.
+   * Only the NEW turn is read: the messages after the last assistant message.
+   * A chat client resends its whole history on every call, so reading all of
+   * it re-judged the same old text on every turn and repeated one finding per
+   * call. What came before was either already scanned on the call that
+   * carried it, or is the agent's own earlier output. With no assistant
+   * message yet, every message is new. In a Responses `input` list the new turn
+   * is everything after the last user message: a client that runs several
+   * tools before it calls again sends [call1, out1, call2, out2], and out1 is
+   * as new as out2.
    *
-   * Returns the concatenated untrusted text (newline-joined) for the
-   * detector, the count of untrusted messages seen (0 → the caller may skip
-   * L3 entirely), and which roles were read (`user`, `tool`, `user,tool` or
-   * empty) so a finding says what was scanned.
+   * Returns the tool output (newline-joined) for the detector, the count of
+   * messages that carried tool output (0: the caller skips the scan), and
+   * `scannedRoles`: `tool` when tool output was read, empty otherwise, so a
+   * finding says what was scanned.
    */
   extractUntrustedText(args: { provider: LlmProvider; body: unknown }): {
     text: string;
@@ -439,7 +441,13 @@ export class LlmGatewayService {
   } {
     const body = args.body as Record<string, unknown> | null;
     const messages = body?.messages;
-    if (!Array.isArray(messages)) return { text: '', untrustedCount: 0, scannedRoles: '' };
+    const input = body?.input;
+    const parts: string[] = [];
+    let untrustedCount = 0;
+    if (Array.isArray(input)) untrustedCount += collectResponsesToolOutput(input as Array<Record<string, unknown>>, parts);
+    if (!Array.isArray(messages)) {
+      return { text: parts.join('\n'), untrustedCount, scannedRoles: untrustedCount > 0 ? 'tool' : '' };
+    }
     const all = messages as Array<Record<string, unknown>>;
     let firstNew = 0;
     for (let i = all.length - 1; i >= 0; i--) {
@@ -448,20 +456,51 @@ export class LlmGatewayService {
         break;
       }
     }
-    const parts: string[] = [];
-    const roles = new Set<string>();
-    let untrustedCount = 0;
     for (const msg of all.slice(firstNew)) {
-      // Anthropic has no role:tool (system is a top-level field, so all
-      // messages[] entries are user/assistant); openai/openrouter add
-      // role:tool for tool output. Both: user + tool are untrusted.
-      if (msg?.role !== 'user' && msg?.role !== 'tool') continue;
-      untrustedCount++;
-      roles.add(msg.role);
-      collectText(msg.content, parts);
+      if (msg?.role === 'tool' || msg?.role === 'function') {
+        untrustedCount++;
+        collectText(msg.content, parts);
+      } else if (msg?.role === 'user' && Array.isArray(msg.content)) {
+        // Anthropic: only the tool_result blocks. The user's own text blocks are not read.
+        let carried = false;
+        for (const block of msg.content as Array<Record<string, unknown>>) {
+          if (block?.type !== 'tool_result') continue;
+          carried = true;
+          collectText(block.content, parts);
+        }
+        if (carried) untrustedCount++;
+      }
     }
-    const scannedRoles = ['user', 'tool'].filter((role) => roles.has(role)).join(',');
-    return { text: parts.join('\n'), untrustedCount, scannedRoles };
+    return { text: parts.join('\n'), untrustedCount, scannedRoles: untrustedCount > 0 ? 'tool' : '' };
+  }
+
+  /**
+   * Everything the request puts in front of the model that is not the model's own output, each text on its own: the system
+   * prompt (Anthropic's `system`, the Responses `instructions`), every user, system, developer and tool turn (a user turn
+   * often carries someone else's words: a pasted mail, a forwarded page), and the tool output of every turn, read as
+   * `extractUntrustedText` reads it. Only the assistant's own turns are left out. The output scan compares a key in the
+   * model's answer with it, so a key the answer repeats from anything it was given is told apart from a key it made up or
+   * pieced together (`DetectorService.scanOutput`'s `readContent`).
+   */
+  extractReadText(args: { provider: LlmProvider; body: unknown }): string[] {
+    const body = args.body as Record<string, unknown> | null;
+    const parts: string[] = [];
+    collectText(body?.system, parts);
+    if (typeof body?.instructions === 'string' && body.instructions !== '') parts.push(body.instructions);
+    if (typeof body?.input === 'string' && body.input !== '') parts.push(body.input);
+    if (Array.isArray(body?.input)) {
+      for (const item of body.input as Array<Record<string, unknown>>) {
+        if (!item || typeof item !== 'object') continue;
+        if ((item.type === 'message' || item.type === undefined) && item.role !== 'assistant') collectText(item.content, parts);
+        else collectResponsesItemOutput(item, parts);
+      }
+    }
+    if (Array.isArray(body?.messages)) {
+      for (const msg of body.messages as Array<Record<string, unknown>>) {
+        if (msg && typeof msg === 'object' && msg.role !== 'assistant') collectText(msg.content, parts);
+      }
+    }
+    return parts;
   }
 
   /**
@@ -704,6 +743,69 @@ async function* streamSseEvents(
  * list. An Anthropic `tool_result` block carries its output as a string or as
  * nested blocks; both are followed. Images and other blocks carry no text.
  */
+/** Whether a Responses `input` item is a user's turn: a message (typed or not) whose role is `user`. */
+function isUserMessage(item: Record<string, unknown>): boolean {
+  return (item?.type === 'message' || item?.type === undefined) && item?.role === 'user';
+}
+
+/**
+ * The text a Responses item carries back from a tool, into `into`: any `*_call_output` item's `output` (a string, content
+ * parts, or a shell call's list of `{ stdout, stderr }`), an `mcp_call`'s `output`, a `file_search_call`'s `results[].text`
+ * and a `code_interpreter_call`'s `outputs[].logs`. A computer call's screenshot carries no text.
+ */
+function collectResponsesItemOutput(item: Record<string, unknown>, into: string[]): void {
+  const type = typeof item.type === 'string' ? item.type : '';
+  if (type.endsWith('_call_output')) {
+    collectToolOutput(item.output, into);
+    return;
+  }
+  if (type === 'mcp_call') {
+    if (typeof item.output === 'string' && item.output !== '') into.push(item.output);
+    return;
+  }
+  if (type === 'file_search_call' && Array.isArray(item.results)) {
+    for (const result of item.results as Array<Record<string, unknown>>) if (typeof result?.text === 'string' && result.text !== '') into.push(result.text);
+    return;
+  }
+  if (type === 'code_interpreter_call' && Array.isArray(item.outputs)) {
+    for (const output of item.outputs as Array<Record<string, unknown>>) if (typeof output?.logs === 'string' && output.logs !== '') into.push(output.logs);
+  }
+}
+
+/** A tool's output: what `collectText` reads, and a shell call's `{ stdout, stderr }` entries. */
+function collectToolOutput(output: unknown, into: string[]): void {
+  if (Array.isArray(output)) {
+    for (const entry of output as Array<Record<string, unknown>>) {
+      for (const field of ['stdout', 'stderr'] as const) if (typeof entry?.[field] === 'string' && entry[field] !== '') into.push(entry[field] as string);
+    }
+  }
+  collectText(output, into);
+}
+
+/**
+ * The tool output of the new turn of a Responses `input` list, into `into`: every item after the last user message that
+ * carries a tool's output back (`collectResponsesItemOutput`). With no user message, the whole list. Answers how many items
+ * carried tool output.
+ */
+function collectResponsesToolOutput(items: Array<Record<string, unknown>>, into: string[]): number {
+  let lastUser = -1;
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i] && typeof items[i] === 'object' && isUserMessage(items[i]!)) {
+      lastUser = i;
+      break;
+    }
+  }
+  let count = 0;
+  for (let i = lastUser + 1; i < items.length; i++) {
+    const item = items[i];
+    if (!item || typeof item !== 'object') continue;
+    const before = into.length;
+    collectResponsesItemOutput(item, into);
+    if (into.length > before) count++;
+  }
+  return count;
+}
+
 function collectText(content: unknown, into: string[], depth = 0): void {
   if (typeof content === 'string') {
     into.push(content);
@@ -711,7 +813,7 @@ function collectText(content: unknown, into: string[], depth = 0): void {
   }
   if (!Array.isArray(content) || depth > 4) return;
   for (const block of content as Array<Record<string, unknown>>) {
-    if (block?.type === 'text' && typeof block.text === 'string') into.push(block.text);
+    if ((block?.type === 'text' || block?.type === 'input_text' || block?.type === 'output_text') && typeof block.text === 'string') into.push(block.text);
     else if (block?.type === 'tool_result') collectText(block.content, into, depth + 1);
   }
 }

@@ -87,6 +87,8 @@ export async function finalizeProxyResponse(input: FinalizeProxyResponseInput): 
     ctx: input.detectorContext,
     body: bodyText,
     headers: input.response.headers,
+    // An upstream's response is content the agent read: a key in it never blocks the agent.
+    origin: 'read',
     metadata: {
       response_status: input.response.status,
       request_service: input.service,

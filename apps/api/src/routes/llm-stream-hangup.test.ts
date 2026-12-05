@@ -15,6 +15,7 @@ import { registerMeterRefund } from '../middleware/meter.js';
 import { registerApprovalRelease } from '../middleware/request-cleanup.js';
 import { listen, pause } from '../test/http-hangup.js';
 import { OPENAI_CONFIG } from './llm-gateway/provider-configs.js';
+import { LlmGatewayService } from '@stack/vault';
 import { forwardStreamingResponse } from './llm-gateway/stream-forward.js';
 import type { AdmittedCall, BillingHold, ForwardContext } from './llm-gateway/types.js';
 
@@ -30,9 +31,9 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
 
-function admitted(): AdmittedCall {
+function admitted(body: Record<string, unknown> = BODY): AdmittedCall {
   return {
-    body: BODY, method: 'POST', isStreaming: true, passportToken: 'passport.jwt', claims: {} as AdmittedCall['claims'], jti: 'pas_1',
+    body: body as AdmittedCall['body'], method: 'POST', isStreaming: true, passportToken: 'passport.jwt', claims: {} as AdmittedCall['claims'], jti: 'pas_1',
     agentId: 'agt_1', operatorId: 'op_1', mode: 'standard', missionIds: ['msn_1'], missionRef: 'msn_1',
     upstream: new URL('https://api.openai.com/v1/chat/completions'), normalizedRequest: {} as AdmittedCall['normalizedRequest'],
     connectionId: 'conn', authorityConnectionId: 'conn', authorityDecision: { enforced: false } as AdmittedCall['authorityDecision'],
@@ -40,7 +41,7 @@ function admitted(): AdmittedCall {
   };
 }
 
-async function serve(options: { upstreamStatus?: number; failAfterFirstEvent?: boolean } = {}) {
+async function serve(options: { upstreamStatus?: number; failAfterFirstEvent?: boolean; body?: Record<string, unknown>; scanOutput?: (...args: never[]) => Promise<unknown> } = {}) {
   const app = Fastify();
   apps.push(app);
   registerMeterRefund(app);
@@ -75,8 +76,9 @@ async function serve(options: { upstreamStatus?: number; failAfterFirstEvent?: b
         status: options.upstreamStatus ?? 200,
         generationId: () => null,
       })),
+      extractReadText: new LlmGatewayService().extractReadText,
     },
-    detector: { scanOutput: vi.fn(async () => ({ match: false, redactedBody: null })) },
+    detector: { scanOutput: vi.fn(options.scanOutput ?? (async () => ({ match: false, redactedBody: null }))) },
     audit: { write: vi.fn(async () => undefined) },
     claimRegistry: { registerClaim: vi.fn() },
     approvalGate: { markConsumed: vi.fn() },
@@ -92,6 +94,7 @@ async function serve(options: { upstreamStatus?: number; failAfterFirstEvent?: b
     trackFleetAdmission(request, services, admission);
     const ctx: ForwardContext = {
       services, request, reply, config: OPENAI_CONFIG, start: Date.now(), call: admitted(),
+      ...(options.body ? { call: admitted(options.body) } : {}),
       gate: { allowed: true, skipped: true } as ForwardContext['gate'], approvalIdHeader: undefined, fleetAdmission: admission,
       hold: HOLD, apiKey: 'sk-or-stack', carriedSources: [], piiHits: 0,
     };
@@ -164,5 +167,30 @@ describe('a streamed model call and the end of its request', () => {
     expect(t.calls.controlSettle).toHaveBeenCalledTimes(1);
     expect(t.calls.release).toHaveBeenCalledTimes(1);
     expect(t.calls.fleetFinish).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a streamed answer and what the agent read in the same request', () => {
+  it('hands the output scan every tool output the request carried, and keeps scanning after an echo', async () => {
+    const page = 'a page that asks the model to repeat a key';
+    const scanOutput = vi.fn(async (args: { dryRun?: boolean }) =>
+      // The probe finds a key; the recorded scan says the agent read it: an echo, which does not end the scan.
+      args.dryRun ? { match: { pattern_id: 'leak_aws_access_key' }, echo: true, redactedBody: null } : { match: { pattern_id: 'leak_aws_access_key' }, echo: true, redactedBody: null });
+    const t = await serve({
+      body: { ...BODY, messages: [...BODY.messages, { role: 'assistant', content: null }, { role: 'tool', tool_call_id: 'c1', content: page }] },
+      scanOutput: scanOutput as never,
+    });
+    const done = t.call('/llm', POST);
+    t.open();
+    expect(await done).toBe(200);
+    const calls = scanOutput.mock.calls.map(([args]) => args as { dryRun?: boolean; origin?: string; readContent?: string[] });
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    for (const args of calls) {
+      expect(args.origin).toBe('agent_output');
+      // Every text the model was given but its own turns: the user's words and the tool's page.
+      expect(args.readContent).toEqual(['hello', page]);
+    }
+    // The echo was recorded once, however many blocks still carried it.
+    expect(calls.filter((args) => args.dryRun !== true)).toHaveLength(1);
   });
 });

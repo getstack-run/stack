@@ -157,6 +157,14 @@ export type MessageSenderResolver = (input: {
   messageId: string;
 }) => Promise<{ recipients: string[] } | { unverified: true } | null>;
 
+/**
+ * Told the system prompt of every model call an agent makes through the gateway (the `system` field, the `system` and
+ * `developer` messages, OpenAI's `instructions`), after the call is admitted and before it is sent. A deployment keeps
+ * what it needs to refuse a message that repeats it; the engine has none. A hook that throws is logged and never fails
+ * the call: the next call records again.
+ */
+export type SystemPromptObserver = (event: { operatorId: string; agentId: string; text: string }) => Promise<void>;
+
 /** What a gate sees of a request: the route it matched and the billing account it is billed to. */
 export interface AccessRequest {
   method: string;
@@ -220,6 +228,11 @@ export class EngineRegistries {
    * has none (the header is then refused, never ignored); a deployment with an agent drive registers `drive`.
    */
   readonly outputDeliveries = new SealedMap<OutputDelivery>('output deliveries');
+  /**
+   * Told the system prompt of each model call an agent makes through the gateway. The engine has none; STACK's deployment
+   * keeps digests of it so an account message that repeats it word for word is refused.
+   */
+  readonly systemPromptObservers = new SealedList<SystemPromptObserver>('system prompt observers');
 
   private all(): ReadonlyArray<{ seal(): void; readonly sealed: boolean }> {
     return [
@@ -242,6 +255,7 @@ export class EngineRegistries {
       this.messageSenders,
       this.accessGates,
       this.outputDeliveries,
+      this.systemPromptObservers,
     ];
   }
 

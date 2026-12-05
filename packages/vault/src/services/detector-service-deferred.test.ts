@@ -64,6 +64,17 @@ describe('DetectorService deferred L3 (non-enforced modes)', () => {
     expect(abort).not.toHaveBeenCalled();
   });
 
+  it('a record-only scan in enforced mode does not wait for L3, and its late critical says it blocked nothing', async () => {
+    const pending = deferredL3();
+    const { service, rec } = makeService(() => ({ l1l2: { match: null, llm: null, verdict: 'clean' }, l3: pending.l3, abort: () => {} }));
+    const result = await service.scanInput({ ctx: { ...CTX, mode: 'enforced' }, body: 'x', recordOnly: true, deferL3: true });
+    expect(result).toMatchObject({ verdict: 'clean', denyReason: null, l3Deferred: true });
+    pending.resolve(l3Result('critical', 'critical'));
+    expect(await service.drainBackground(1_000)).toBe(0);
+    expect(rec.events[0]).toMatchObject({ signalType: 'prompt_injection', severity: 'critical' });
+    expect(rec.events[0]!.metadata).toMatchObject({ blocked: false, l3_deferred: true });
+  });
+
   it('records the L1+L2 finding immediately, and no duplicate when L3 agrees', async () => {
     const pending = deferredL3();
     const { service, rec } = makeService(() => ({

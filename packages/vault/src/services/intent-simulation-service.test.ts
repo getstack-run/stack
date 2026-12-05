@@ -522,7 +522,7 @@ describe('IntentSimulationService', () => {
       return { stub, getCalls: () => calls };
     }
 
-    it('detector critical → denialReasons contains detector_block + predicted fire severity critical', async () => {
+    it('detector critical → predicted fire severity critical, NO denial: an injection verdict refuses no call', async () => {
       const { stub } = makeDetectorStub('critical');
       const { service, registryCalls } = makeService();
       // Replace the freshly-constructed service with one that has the detector dep
@@ -536,8 +536,8 @@ describe('IntentSimulationService', () => {
         detector: stub,
       });
       const result = await svc.simulate({ passportToken: 'tok', intent: makeIntent() });
-      expect(result.allowed).toBe(false);
-      expect(result.denialReasons).toContain('detector_block');
+      expect(result.allowed).toBe(true);
+      expect(result.denialReasons).not.toContain('detector_block');
       expect(result.predictedDetectorFires).toContainEqual({
         detector_key: 'prompt_injection',
         severity: 'critical',

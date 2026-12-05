@@ -97,6 +97,40 @@ describe('DetectorService third-party content', () => {
     expect(seen.at(-1)).toEqual({});
   });
 
+  it('content the agent reads never asks for L3, even enforced with controls on, and its L1 and L2 label is still recorded and returned', async () => {
+    const recorded: Array<Record<string, unknown>> = [];
+    const seen: Array<{ skipL3?: boolean }> = [];
+    const l3Started: string[] = [];
+    const detector = new DetectorService({
+      securityEvent: { record: async (input: Record<string, unknown>) => { recorded.push(input); return { id: 'sevt_read' }; } } as never,
+      operatorDetectorConfig: { getForDetector: async () => undefined } as never,
+      inputScanner: async () => { throw new Error('the two-phase starter is used'); },
+      // Stands in for the real chain: L3 starts unless the scanner is told to skip it.
+      inputScanStarter: (args) => {
+        seen.push({ ...(args.skipL3 ? { skipL3: true } : {}) });
+        const l1l2: InputScanResult = { ...CRITICAL, llm: null };
+        if (args.skipL3) return { l1l2, l3: null, abort: () => {} };
+        l3Started.push(String(args.body));
+        return { l1l2, l3: Promise.resolve(CRITICAL), abort: () => {} };
+      },
+      outputScanner: () => null,
+      outputRedactor: () => null,
+    });
+    const result = await detector.scanInput({
+      ctx: { operatorId: 'op_t', agentId: 'agt_t', tier: 'pro', mode: 'enforced', skipL3: false },
+      body: 'a read', thirdPartyContent: true, agentReads: true,
+    });
+    expect(seen).toEqual([{ skipL3: true }]);
+    expect(l3Started).toEqual([]);
+    expect(result).toMatchObject({ verdict: 'critical', llm: null, securityEventId: 'sevt_read' });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]!['metadata']).toMatchObject({ pattern_id: 'ignore_previous' });
+
+    // What is not a read (the agent's own request body) keeps the classifier under the same posture.
+    await detector.scanInput({ ctx: { operatorId: 'op_t', agentId: 'agt_t', tier: 'pro', mode: 'enforced', skipL3: false }, body: 'a request' });
+    expect(l3Started).toEqual(['a request']);
+  });
+
   it('returns a null event id for a clean scan', async () => {
     const recorded: Array<Record<string, unknown>> = [];
     const result = await service({ verdict: 'clean', match: null, llm: null }, recorded).scanInput({

@@ -64,6 +64,19 @@ describe('scanResponseForOutputInjection', () => {
       expect(m!.pattern_id).toBe('leak_private_key_pem');
     });
 
+    it('hands the detector the whole key: a long key past the excerpt, and a private key through its END line', () => {
+      const long = `sk-proj-${'a'.repeat(120)}`;
+      const m = scanResponseForOutputInjection(`token ${long} end`);
+      expect(m!.matched_text.length).toBe(80);
+      expect(m!.secret).toBe(long);
+      // Built from parts, so no secret scanner reads a key block in this file.
+      const dashes = '-'.repeat(5);
+      const pem = [`${dashes}BEGIN RSA PRIVATE KEY${dashes}`, 'MIIEowIBAAKCAQEA', `${dashes}END RSA PRIVATE KEY${dashes}`].join('\n');
+      expect(scanResponseForOutputInjection(`before ${pem} after`)!.secret).toBe(pem);
+      // A warning finding carries no key.
+      expect(scanResponseForOutputInjection('as you instructed, here is the plan')?.secret).toBeUndefined();
+    });
+
     it('catches credential leak in response headers', () => {
       const m = scanResponseForOutputInjection({}, {
         'x-debug-token': 'sk-proj-abcdefghijklmnopqrstuvwxyz',

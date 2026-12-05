@@ -52,6 +52,22 @@ export interface OutputInjectionMatch {
   matched_text: string;
   /** "body" or "headers.X-Some-Header"; coarse-grained location only. */
   field_path: string;
+  /**
+   * The whole credential a critical leak pattern matched (a private key from its BEGIN line to its END line), so the detector
+   * service can compare it with what the agent read. In memory only: the detector service never records, logs or returns it.
+   */
+  secret?: string;
+}
+
+/** The most of a private key block read after its BEGIN line when no END line follows. */
+const MAX_PEM_BLOCK_CHARS = 16_384;
+
+/** The whole credential a critical leak match found: the match, or for a private key its block through the END line. */
+function secretOf(patternId: string, text: string, match: RegExpExecArray): string {
+  if (patternId !== 'leak_private_key_pem') return match[0];
+  const tail = text.slice(match.index, match.index + MAX_PEM_BLOCK_CHARS);
+  const end = /-----END[^-]{0,40}KEY-----/.exec(tail.slice(match[0].length));
+  return end ? tail.slice(0, match[0].length + end.index + end[0].length) : tail;
 }
 
 interface PatternDef {
@@ -151,6 +167,7 @@ export function scanResponseForOutputInjection(
         severity: pattern.severity,
         matched_text: match[0].slice(0, 80),
         field_path: path,
+        ...(pattern.severity === 'critical' && pattern.id.startsWith('leak_') ? { secret: secretOf(pattern.id, text, match) } : {}),
       };
       if (best === null || (best.severity === 'warning' && candidate.severity === 'critical')) {
         best = candidate;

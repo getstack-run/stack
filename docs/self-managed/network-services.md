@@ -33,6 +33,8 @@ The rules are extra L1 and L2 patterns for every operator, named `network:<id>` 
 
 `POST <url>/v1/network/detection/classify` with `{ "content": "<sampled content>" }`. The answer carries the rule match, if any, and the classifier's verdict, confidence and reasoning; the install turns the classifier's part into an L3 verdict. **The content leaves your install.** What is sent: the sampled text only. Not sent: the prompt, the operator or agent, any identifier. STACK keeps none of it.
 
+It never runs on content an agent reads (the tool results in a model call through the gateway): the free L1 and L2 scans label that. It runs on what is not a read: proxy request bodies and their simulations, skill inputs, inbound webhooks and `/v1/scan`.
+
 This is the only L3 an install has. It needs `STACK_NETWORK_URL` and a key that STACK accepts for it (a licence key issued to a STACK account, or the account's API key); without them the switch has nothing to call and the install stays at L1 and L2. A failed call, or an answer without a classifier verdict, degrades to the L1 and L2 verdict. Each call is one metered action on the key's account, and the model call is billed at the provider's cost.
 
 ## Grading intent deviation

@@ -41,6 +41,7 @@ import {
   indexObserved,
   inheritedObservations,
   isFinancialProvider,
+  isWatchOnlySource,
   parseFlowSource,
   ServiceUnavailableError,
   safeErrorSummary,
@@ -173,11 +174,16 @@ export function readObservedRows(
  * and so is an entity that appears in both (the service echoed it back), which
  * the observation does not list as the request's own. A row recorded before
  * `request_entities` lists none, and all of its entities count as read.
+ *
+ * A watch-only row (`isWatchOnlySource`) is left out, unless `watchOnly` asks for those rows alone.
  */
-export function observedItemsFromRows(rows: ObservedRows): ObservedItem[] {
+export function observedItemsFromRows(rows: ObservedRows, options: { watchOnly?: boolean } = {}): ObservedItem[] {
   const observed: ObservedItem[] = [];
   for (const row of rows) {
     if (!row.sourceService) continue;
+    // A watch-only row is for the check that asks for it alone (`WATCH_ONLY_SOURCE_PREFIX`): never refused on, never
+    // carried on as provenance.
+    if (isWatchOnlySource(row.sourceService) !== (options.watchOnly === true)) continue;
     const sent = new Set((row.requestEntities ?? []).map((e) => String(e).toLowerCase()));
     for (const e of row.entities ?? []) {
       if (sent.has(String(e).toLowerCase())) continue;
@@ -441,7 +447,7 @@ export async function recordInheritedResponse(
 }
 
 /** A critical alarm that provenance could not be established or recorded. Never carries content. */
-async function raiseProvenanceAlarm(
+export async function raiseProvenanceAlarm(
   services: Pick<Services, 'securityEvent'>,
   input: {
     operatorId: string;

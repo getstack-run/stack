@@ -43,7 +43,7 @@
  */
 import { safeErrorSummary, type OperatorCustomPattern, type OperatorWhitelistPattern } from '@stack/shared';
 import type { OperatorDetectorConfigService } from './operator-detector-config-service.js';
-import type { SecurityEventService } from './security-event-service.js';
+import { OUTPUT_CREDENTIAL_PATTERN_IDS, OUTPUT_LEAK_PATTERN_IDS, type SecurityEventService } from './security-event-service.js';
 
 // ─── Public types ───────────────────────────────────────────────────
 
@@ -181,6 +181,54 @@ export interface OutputInjectionMatch {
   severity: 'warning' | 'critical';
   matched_text: string;
   field_path: string;
+  /**
+   * The whole credential a leak finding matched (a private key from its BEGIN line to its END line), for comparing it with
+   * what the agent read. In memory only: never recorded, logged or returned by `scanOutput`.
+   */
+  secret?: string;
+}
+
+/** How many keys of one answer are compared with what the agent read before the rest count as leaks. */
+const MAX_ECHOED_KEYS = 20;
+
+/**
+ * A key as it is compared with what the agent read: NFKC, without zero-width characters, soft hyphens, whitespace or a JSON
+ * escape of a line break, so the same key read in a page and repeated in a JSON answer compares equal.
+ */
+export function comparableSecretText(text: string): string {
+  return text
+    .normalize('NFKC')
+    .replace(/\\[nrt]/g, '')
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
+    .replace(/\s+/g, '');
+}
+
+/** The example keys vendors publish in their own documentation, compared after `comparableSecretText`. */
+const PUBLISHED_EXAMPLE_KEYS: ReadonlySet<string> = new Set([
+  // AWS's documented access key id and secret access key.
+  ['AKIA', 'IOSFODNN7EXAMPLE'].join(''),
+  ['wJalrXUtnFEMI/K7MDENG/bPxRfi', 'CYEXAMPLEKEY'].join(''),
+]);
+
+/** The vendor prefixes of the keys the output scan finds (`OUTPUT_CREDENTIAL_PATTERN_IDS`), taken off before a body is read. */
+const KEY_PREFIX = /^(?:AKIA|ASIA|sk_(?:live|test)_|pk_(?:live|test)_|sk-(?:proj-)?|gh[pousr]_|xox[baprs]-)/;
+
+/**
+ * Whether a key the model's answer holds is a published example rather than anyone's key: AWS's documented pair, any key
+ * whose body ends in `EXAMPLE` (or `EXAMPLEKEY`, AWS's form), a Stripe test-mode key (`sk_test_`, `pk_test_`: Stripe's
+ * documentation is full of them and they move no money), and a placeholder body of one repeated character or `x`s and
+ * hyphens (`ghp_xxxx…`, `xoxb-xxxx-xxxx`, `sk-…0000`), the form the other vendors' documentation uses. Such a key in the
+ * agent's answer is recorded and labelled `leak_example`, and never blocks the agent.
+ */
+export function isPublishedExampleKey(key: string): boolean {
+  const comparable = comparableSecretText(key);
+  if (PUBLISHED_EXAMPLE_KEYS.has(comparable)) return true;
+  if (/^[sp]k_test_/.test(comparable)) return true;
+  const body = comparable.replace(KEY_PREFIX, '');
+  if (body.length === 0) return false;
+  if (/EXAMPLE(?:KEY)?$/i.test(body)) return true;
+  const letters = body.replace(/-/g, '');
+  return letters.length > 0 && (/^[xX]+$/.test(letters) || /^(.)\1*$/.test(letters));
 }
 
 /**
@@ -228,13 +276,6 @@ export interface DetectorCtx {
    * a quieter one, so the compiler asks.
    */
   tier: string;
-  /**
-   * set true by callers that hold the agent row and see
-   * eval_traffic=true. Skips the L3 LLM call; L1/L2 + event recording
-   * (quiet-routed at SecurityEventService) proceed normally. Callers
-   * without the agent row omit it — detection stays full-strength.
-   */
-  evalTraffic?: boolean;
   /**
    * Skip the paid L3 classifier: L1 and L2 run and record as usual. Set on an
    * agent account's traffic while its owner's controls are off
@@ -287,6 +328,13 @@ export interface ScanOutputResult {
   /** The match (if any). Null = scan came up clean. */
   match: OutputInjectionMatch | null;
   /**
+   * True when every key the agent's answer holds is either one it was given in the same request (`readContent`) or a published
+   * example (`isPublishedExampleKey`), and at least one was given: never blocking.
+   */
+  echo?: boolean;
+  /** True when a key the agent's answer holds is a published example, and every other key in it was given or an example too: never blocking. */
+  example?: boolean;
+  /**
    * Set to a non-null body ONLY when the caller should swap the
    * response body — enforced-mode AND severity='critical'. The
    * shape is whatever the injected outputRedactor returns
@@ -333,12 +381,25 @@ export interface ScanInputArgs {
    */
   thirdPartyContent?: boolean;
   /**
+   * The agent is about to read this content: a message, a caller's turn, a page, a command's or a tool's output, a file,
+   * a tool result in a model call. It is labelled by the free L1 and L2 pattern scans only, and the paid L3 classifier
+   * never runs on it, whatever the controls say: a label on a read holds nothing back by default, so a paid verdict
+   * would earn nothing.
+   */
+  agentReads?: boolean;
+  /**
    * The verdict is a record, not an alarm, and nothing is refused for it: the event is recorded at warning level at most
    * (never critical), no notification goes out for it (`SecurityEventInput.quiet`), and `denyReason` stays null. The
    * verdict itself is returned unchanged, for the caller to decide what the flag means. Used by memory, which keeps a
    * flagged text with its flag.
    */
   quietNote?: boolean;
+  /**
+   * The verdict is recorded and never refuses: `denyReason` stays null and the event is never stamped `blocked`, in any
+   * mode, and an enforced scan may defer layer three like any other. The event keeps its severity. Used where an
+   * injection verdict labels the content and holds nothing (the model gateway, the proxy).
+   */
+  recordOnly?: boolean;
 }
 
 export class DetectorService {
@@ -402,7 +463,7 @@ export class DetectorService {
         ...(args.ctx.passportJti ? { passportJti: args.ctx.passportJti } : {}),
         ...(args.ctx.tier ? { tier: args.ctx.tier } : {}),
         ...(overrides ? { overrides } : {}),
-        ...(args.ctx.evalTraffic === true || args.ctx.skipL3 === true ? { skipL3: true } : {}),
+        ...(args.ctx.skipL3 === true || args.agentReads === true ? { skipL3: true } : {}),
       };
       if (abandoned) {
         // Refused before the scanner ran: nothing to start, nothing to cancel.
@@ -425,7 +486,7 @@ export class DetectorService {
       finish: async (options = {}) => {
         const handle = await started;
         if (!handle.l3) return this.recordAndDecide(args, handle.l1l2);
-        const defer = options.deferL3 === true && !dryRun && args.ctx.mode !== 'enforced';
+        const defer = options.deferL3 === true && !dryRun && (args.ctx.mode !== 'enforced' || args.recordOnly === true);
         if (!defer) return this.recordAndDecide(args, await handle.l3);
 
         // Non-enforced: the L3 verdict can be recorded but can never block, so
@@ -529,7 +590,7 @@ export class DetectorService {
     // the event so a reader gets what the platform DID as recorded fact —
     // reconstructing it later from the agent's mode breaks the moment the
     // mode changes. Mirrors scanOutput's `redacted`.
-    const blocked = !quiet && mode === 'enforced' && verdict === 'critical';
+    const blocked = !quiet && args.recordOnly !== true && mode === 'enforced' && verdict === 'critical';
 
     const causeBits: string[] = [];
     if (match) {
@@ -624,13 +685,31 @@ export class DetectorService {
      * Default false preserves existing runtime behaviour.
      */
     dryRun?: boolean;
+    /**
+     * Whose words the body is. `agent_output` is the agent's own answer (a model's response through the gateway): a leaked
+     * credential there is the agent's own output, and a critical one blocks an agent set to on_critical block. `read`
+     * (the default) is content the agent read: an upstream's response through the proxy, a page, a tool's output. Anyone
+     * can put a fake key in what an agent reads, so a leak there never blocks the agent.
+     */
+    origin?: 'agent_output' | 'read';
+    /**
+     * Every text the request this answer is for gave the model but its own turns (the system prompt, user, developer and tool
+     * turns, tool outputs: `LlmGatewayService.extractReadText`). A key in the agent's own answer that is also in it is an echo
+     * of what the model was given, not a leak it made: recorded and labelled `leak_echo`, never blocking; a published example
+     * key is labelled `leak_example`, never blocking. A key in nothing the model was given still blocks.
+     */
+    readContent?: readonly string[];
   }): Promise<ScanOutputResult> {
-    const match = this.deps.outputScanner(args.body, args.headers);
-    if (!match) return { match: null, redactedBody: null };
+    const first = this.deps.outputScanner(args.body, args.headers);
+    if (!first) return { match: null, redactedBody: null };
+    const origin = args.origin ?? 'read';
+    const { match, echo, example } = this.leakAgainstRead(first, args.body, args.headers, origin, args.readContent);
 
     const sev = match.severity;
     const mode = args.ctx.mode;
-    const shouldRedact = mode === 'enforced' && sev === 'critical';
+    // An answer whose only keys are published examples carries nothing secret, so it is not redacted; one that repeats a key
+    // the model was given still is, as that key may be real.
+    const shouldRedact = mode === 'enforced' && sev === 'critical' && !(example && !echo);
 
     if (args.dryRun !== true) {
       await this.deps.securityEvent
@@ -640,7 +719,12 @@ export class DetectorService {
           ...(args.ctx.passportJti ? { passportJti: args.ctx.passportJti } : {}),
           signalType: 'prompt_injection_output',
           severity: sev,
-          message: `Output-side detector caught ${match.pattern_id} on ${match.field_path}`,
+          message: `Output-side detector caught ${match.pattern_id} on ${match.field_path}${echo ? ' (a key the agent read in this request, repeated)' : ''}${example ? ' (a published example key)' : ''}`,
+          // An injection in a response never blocks the agent that asked. A leaked credential (`OUTPUT_LEAK_PATTERN_IDS`)
+          // does only in the agent's own answer, where the owner's on_critical setting decides; in content it read (an
+          // upstream's response, a page) anyone could plant a fake key to block it, so it never does, and neither does the
+          // answer repeating a key from what the agent read in the same request, nor a published example key.
+          skipAgentAutoBlock: !(origin === 'agent_output' && OUTPUT_LEAK_PATTERN_IDS.has(match.pattern_id) && !echo && !example),
           metadata: {
             pattern_id: match.pattern_id,
             field_path: match.field_path,
@@ -650,14 +734,60 @@ export class DetectorService {
             matched_length: match.matched_text.length,
             redacted: shouldRedact,
             ...(args.metadata ?? {}),
+            // After the caller's metadata, so no caller can relabel content it read as the agent's own output, or say a key
+            // the agent read was repeated when it was not.
+            content_origin: origin,
+            leak_echo: echo,
+            leak_example: example,
           },
         })
         .catch(() => undefined);
     }
 
+    // The match without the key it found.
+    const shown: OutputInjectionMatch = { pattern_id: match.pattern_id, severity: match.severity, matched_text: match.matched_text, field_path: match.field_path };
     return {
-      match,
-      redactedBody: shouldRedact ? this.deps.outputRedactor(match) : null,
+      match: shown,
+      echo,
+      example,
+      redactedBody: shouldRedact ? this.deps.outputRedactor(shown) : null,
     };
+  }
+
+  /**
+   * The leak of the agent's own answer to record, and whether every key in it is excused: a key the request gave the model
+   * (`readContent`, compared by `comparableSecretText`) or a published example (`isPublishedExampleKey`). Each excused key is
+   * taken out of the answer and the answer scanned again; the first key that is neither is the leak. Only when every key in
+   * the answer is excused is it an echo (some key was given) or an example (some key is one), and then it never blocks. Past
+   * `MAX_ECHOED_KEYS` keys, or a key not found in the body as matched, the one in hand counts as a leak: closed, never open.
+   * A key pieced together from parts the model was given is in none of them whole, so it still blocks: an outsider who hands
+   * the model a key in halves can still trigger the block, a stated residual.
+   */
+  private leakAgainstRead(
+    first: OutputInjectionMatch,
+    body: string,
+    headers: Record<string, string>,
+    origin: 'agent_output' | 'read',
+    readContent: readonly string[] | undefined,
+  ): { match: OutputInjectionMatch; echo: boolean; example: boolean } {
+    const leak = (match: OutputInjectionMatch) => ({ match, echo: false, example: false });
+    if (origin !== 'agent_output' || !OUTPUT_CREDENTIAL_PATTERN_IDS.has(first.pattern_id)) return leak(first);
+    // Each read text on its own, so a key is never made up of the end of one and the start of the next.
+    const read = (readContent ?? []).map(comparableSecretText).join('\u0001');
+    let rest = body;
+    let current: OutputInjectionMatch | null = first;
+    let echo = false;
+    let example = false;
+    for (let round = 0; current && OUTPUT_CREDENTIAL_PATTERN_IDS.has(current.pattern_id); round++) {
+      const secret = current.secret ?? current.matched_text;
+      const key = comparableSecretText(secret);
+      if (round >= MAX_ECHOED_KEYS || key.length === 0 || !rest.includes(secret)) return leak(current);
+      if (isPublishedExampleKey(key)) example = true;
+      else if (read.length > 0 && read.includes(key)) echo = true;
+      else return leak(current);
+      rest = rest.split(secret).join(' ');
+      current = this.deps.outputScanner(rest, headers);
+    }
+    return { match: first, echo, example };
   }
 }

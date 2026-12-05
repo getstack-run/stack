@@ -174,6 +174,8 @@ export function registerScanRoutes(app: FastifyInstance, services: Services) {
           signalType: 'prompt_injection',
           severity,
           message: `Scan caught injection: ${causeBits.join(' + ')}`,
+          // What an agent asks STACK to scan is content it retrieved: a finding never blocks the agent.
+          skipAgentAutoBlock: true,
           metadata: {
             scan_id: scanId,
             ...(match ? {

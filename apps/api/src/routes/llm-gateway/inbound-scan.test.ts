@@ -1,5 +1,5 @@
-// The inbound scan reads only the new turn of a model call, names the roles it read, and still refuses a real
-// injection that arrives in a new tool result or a new user turn.
+// The inbound scan reads only the new tool output of a model call, names what it read, and records a finding
+// without refusing the call. The owner's own words in a user turn are not scanned.
 
 import { describe, expect, it, vi } from 'vitest';
 import type { FastifyRequest } from 'fastify';
@@ -34,35 +34,49 @@ function setup() {
 }
 
 describe('scanInboundMessages', () => {
-  it('refuses a new tool result that carries an injection (enforced)', async () => {
+  it('records a new tool result that carries an injection and lets the call go on', async () => {
     const { run, scanInput } = setup();
     await expect(run([
       { role: 'user', content: OWNER_A },
       { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'fetch', input: {} }] },
       { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: ATTACK }] },
-    ])).rejects.toThrow(/blocked by detector/);
-    expect(scanInput.mock.calls[0]?.[0]).toMatchObject({ metadata: { scanned_roles: 'user' } });
+    ])).resolves.toMatchObject({ id: 'agt_1' });
+    expect(scanInput).toHaveBeenCalledTimes(1);
+    expect(scanInput.mock.calls[0]?.[0]).toMatchObject({ body: ATTACK, metadata: { scanned_roles: 'tool' } });
   });
 
-  it('refuses a new user turn with pasted third-party injection', async () => {
-    const { run } = setup();
-    await expect(run([{ role: 'assistant', content: 'ok' }, { role: 'user', content: `Summarise: ${ATTACK}` }]))
-      .rejects.toThrow(/blocked by detector/);
-  });
-
-  it('does not re-scan an old user turn', async () => {
+  it('records only, as content from outside the agent reads, so the finding never refuses the call or blocks the agent and the classifier never runs', async () => {
     const { run, scanInput } = setup();
     await run([
-      { role: 'user', content: ATTACK },
+      { role: 'assistant', content: 'calling' },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: ATTACK }] },
+    ]);
+    expect(scanInput.mock.calls[0]?.[0]).toMatchObject({
+      ctx: { mode: 'enforced' }, recordOnly: true, thirdPartyContent: true, agentReads: true,
+    });
+  });
+
+  it('does not scan a new user turn, even with pasted injection text', async () => {
+    const { run, scanInput } = setup();
+    await expect(run([{ role: 'assistant', content: 'ok' }, { role: 'user', content: `Summarise: ${ATTACK}` }]))
+      .resolves.toMatchObject({ id: 'agt_1' });
+    expect(scanInput).not.toHaveBeenCalled();
+  });
+
+  it('does not re-scan an old tool result', async () => {
+    const { run, scanInput } = setup();
+    await run([
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'fetch', input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: ATTACK }] },
       { role: 'assistant', content: 'I will not.' },
       { role: 'user', content: OWNER_B },
     ]);
-    expect(scanInput.mock.calls[0]?.[0].body).toBe(OWNER_B);
+    expect(scanInput).not.toHaveBeenCalled();
   });
 
-  it('passes the owner prompts and records the roles read', async () => {
+  it('passes the owner prompts without scanning them', async () => {
     const { run, scanInput } = setup();
     await run([{ role: 'user', content: OWNER_A }]);
-    expect(scanInput.mock.calls[0]?.[0]).toMatchObject({ body: OWNER_A, metadata: { scanned_roles: 'user' } });
+    expect(scanInput).not.toHaveBeenCalled();
   });
 });

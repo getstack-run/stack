@@ -25,7 +25,7 @@ export const SLUG = 's_test1234567890test1234567890ab';
 export interface MockState {
   rows: InboundWebhookRow[];
   receipts: Set<string>;
-  detectorCalls: Array<{ content: string }>;
+  detectorCalls: Array<{ content: string; thirdPartyContent?: boolean }>;
   detectorVerdict: 'clean' | 'critical';
   forwardCalls: Array<{ url: string; headers: Record<string, string>; body: string }>;
   forwardStatus: number;
@@ -176,8 +176,8 @@ export function makeDeps(
   } as unknown as InboundWebhookReceiptsRepository;
 
   const detector = {
-    async scanInput(args: { body: unknown }) {
-      state.detectorCalls.push({ content: String(args.body) });
+    async scanInput(args: { body: unknown; thirdPartyContent?: boolean }) {
+      state.detectorCalls.push({ content: String(args.body), ...(args.thirdPartyContent ? { thirdPartyContent: true } : {}) });
       if (state.detectorVerdict === 'critical') {
         return {
           verdict: 'critical' as const,

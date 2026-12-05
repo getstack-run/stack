@@ -296,6 +296,8 @@ describe('InboundWebhookService hardening', () => {
     expect(state.rows[0]!.total_blocked).toBe(1);
     expect(state.rows[0]!.total_calls).toBe(1);
     expect(state.detectorCalls).toHaveLength(1);
+    // A third party wrote the payload: the finding never blocks the agent it was sent to.
+    expect(state.detectorCalls[0]).toMatchObject({ thirdPartyContent: true });
   });
 
   it('I4 clean → forwards with the Standard Webhooks signature + headers', async () => {

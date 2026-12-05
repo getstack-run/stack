@@ -1,4 +1,3 @@
-import { ForbiddenError } from '@stack/shared';
 import type { Services } from '../../config/services.js';
 import { agentDetectorMode } from '../../lib/agent-detector-mode.js';
 import { scoreScopeDrift } from '../../detectors/scope-drift.js';
@@ -25,19 +24,14 @@ import type {
  * / CR5) so the same chain serves Shroud-LITE without
  * drift. The service fetches L7 operator overrides, runs the
  * injected scanner functions (from apps/api/src/detectors/), and
- * records the appropriate security events. Behaviour matches
- * pre-extract policy:
- *   - logged   → record event (warning or critical), allow
- *   - enforced → record critical event AND return denyReason
- *   - standard → record event, allow
- * L3 degraded fallback fires its own info-level event with
- * metadata.l3_degraded = true.
+ * records the appropriate security events. In every mode the verdict
+ * is recorded (warning or critical) and the call goes on: no proxy call
+ * is refused for a prompt-injection verdict (`recordOnly`). L3 degraded
+ * fallback fires its own info-level event with metadata.l3_degraded = true.
  *
- * enforced mode waits for the full verdict, from the scan started
- * after verification. Every other mode records L3 but can never block on
- * it, so it gets the L1+L2 decision now and L3 is recorded when it lands
- * (`deferL3`); the caller no longer waits ~1 s for a verdict that cannot
- * change the outcome.
+ * The call gets the L1+L2 decision now and L3 is recorded when it lands
+ * (`deferL3`); the caller never waits for a verdict that cannot change
+ * the outcome.
  *
  * 6b. Scope Drift scoring (L3 behavioral). Runs only after service-
  * scope has passed — we're measuring how much the permitted call
@@ -59,6 +53,7 @@ export async function scanInputAndScoreDrift(
     ctx: { operatorId, agentId, passportJti: jti, tier: request.operatorTier, ...(await agentDetectorMode(services, operatorId, agentId, mode, 'proxy.call')) },
     body: input.body,
     fieldPath: 'body',
+    recordOnly: true,
     metadata: {
       request_method: input.method,
       request_service: input.service,
@@ -104,20 +99,7 @@ export async function scanInputAndScoreDrift(
     ]);
   };
 
-  if (mode === 'enforced') {
-    // The verdict can refuse the call, and a refused call is not scored
-    // for drift (scoring can revoke an enforced Passport): verdict first.
-    const piResult = await scanDecision;
-    if (piResult.denyReason) {
-      throw new ForbiddenError(`Request ${piResult.denyReason.charAt(0).toLowerCase() + piResult.denyReason.slice(1)}`);
-    }
-    await scoreDrift();
-  } else {
-    // denyReason is always null outside enforced mode, so the scan and the
-    // drift scoring cannot affect each other: run them together.
-    const [piResult] = await Promise.all([scanDecision, scoreDrift()]);
-    if (piResult.denyReason) {
-      throw new ForbiddenError(`Request ${piResult.denyReason.charAt(0).toLowerCase() + piResult.denyReason.slice(1)}`);
-    }
-  }
+  // The verdict refuses nothing, so the scan and the drift scoring cannot
+  // affect each other: run them together.
+  await Promise.all([scanDecision, scoreDrift()]);
 }

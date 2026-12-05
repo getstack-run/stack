@@ -242,6 +242,21 @@ export class ControlReviewService {
     return this.deps.repo.release(reviewId, ownerHash);
   }
 
+  /**
+   * The newest review of exactly this call by this agent under one rule, brought up to the person's decision, or null when
+   * the call was never held under that rule. A first payment uses it so a review the owner declined or has not decided
+   * still binds the call after its payee became known through another payment.
+   */
+  async latestForCall(input: { operatorId: string; agentId: string; callDigest: string; rule: { section: string; id: string } }): Promise<ControlReviewRow | null> {
+    const row = await this.deps.repo.findLatest(input.operatorId, input.agentId, input.callDigest, input.rule);
+    return row ? this.sync(row) : null;
+  }
+
+  /** How many reviews under one rule section the agent has waiting for a person, counted up to `cap`. */
+  async pendingCount(input: { operatorId: string; agentId: string; section: string; cap: number }): Promise<number> {
+    return this.deps.repo.countPending(input.operatorId, input.agentId, input.section, input.cap, this.now());
+  }
+
   async get(operatorId: string, id: string): Promise<ControlReviewRow> {
     const row = await this.deps.repo.get(operatorId, id);
     if (!row) throw new NotFoundError('Control review', id);

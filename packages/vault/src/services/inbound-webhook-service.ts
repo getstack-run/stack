@@ -525,6 +525,8 @@ export class InboundWebhookService {
           scanResult = await this.deps.detector.scanInput({
             ctx: { operatorId: row.operator_id, agentId: row.agent_id ?? 'agt_inbound_unknown', mode: 'enforced', tier: scanOperator.tier },
             body: scan.content, fieldPath: 'inbound_webhook.content',
+            // A third party wrote it: a finding never blocks the agent it was sent to.
+            thirdPartyContent: true,
             metadata: { inbound_webhook_id: row.id, provider: row.provider, provider_message_id: dedupeKey,
               truncated_for_scan: false, source_ip: input.sourceIp },
           });

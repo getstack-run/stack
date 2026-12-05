@@ -363,8 +363,9 @@ export class IntentSimulationService {
       }
     }
 
-    // 2e. detector_block — runs the prompt-injection scanner in dryRun
-    //     mode (no security_event side effects). Only for http_call
+    // 2e. predicted detector fires — runs the prompt-injection scanner in dryRun
+    //     mode (no security_event side effects). A verdict is never a denial:
+    //     no call is refused for prompt injection. Only for http_call
     //     intents that carry a body in parameters. Graceful skip when
     //     the detector dep isn't wired (unit tests / minimal bootstrap).
     const predictedDetectorFires: IntentSimulationClaim['predicted_detector_fires'] = [];
@@ -390,8 +391,8 @@ export class IntentSimulationService {
         body: scanBody,
         dryRun: true,
       });
+      // A prompt-injection verdict refuses no call, so it is a predicted fire and never a denial.
       if (scan.verdict === 'critical') {
-        denialReasons.push('detector_block');
         predictedDetectorFires.push({ detector_key: 'prompt_injection', severity: 'critical' });
       } else if (scan.verdict === 'warning') {
         predictedDetectorFires.push({ detector_key: 'prompt_injection', severity: 'medium' });

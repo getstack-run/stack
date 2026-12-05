@@ -63,6 +63,7 @@
 //   approval-gate.ts         3     approval gate, call-shape pin, reservation
 //   scope-wall.ts            4-5   granted provider, scope wall
 //   inbound-scan.ts          6     prompt-injection scan of untrusted text
+//   system-prompt.ts         7     the agent's system prompt to the deployment's observers
 //   pii-redaction.ts         8     PII redaction
 //   billing-hold.ts          9     provider body, the fleet's reservation
 //   credential-retrieval.ts  9     the only credential decryption
@@ -99,6 +100,7 @@ import { forwardDirectResponse } from './llm-gateway/direct-forward.js';
 import { forwardImageResponse } from './llm-gateway/image-forward.js';
 import { asChatCall, imageProviderBody, promptOf } from './llm-gateway/image-request.js';
 import { listLlmUsage, summarizeLlmUsage } from './llm-gateway/usage-routes.js';
+import { observeSystemPrompt } from './llm-gateway/system-prompt.js';
 import {
   ANTHROPIC_CONFIG,
   OPENAI_CONFIG,
@@ -178,6 +180,8 @@ function makeLlmHandler(services: Services, config: LlmHandlerConfig) {
     const agent = await scanInboundMessages(services, request, config, call);
     // The customer's decider, once per call (a stream included), before any hold or credential.
     await decideModelCall(services, request, config, call, runtime);
+    // The agent's own system prompt, handed to the deployment (STACK keeps digests of it so a message that repeats it is refused).
+    await observeSystemPrompt(services, call);
     const { redactedBody, piiHits } = await redactUserPii(services, request, config, call, agent);
     const hold = await authorizeBillingHold(services, config, call, fleetAdmission, redactedBody);
     const apiKey = await retrieveProviderCredential(services, request, config, call, hold);

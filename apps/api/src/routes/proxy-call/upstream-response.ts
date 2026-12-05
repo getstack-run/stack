@@ -102,6 +102,8 @@ export async function scanUpstreamOutput(
     ctx: { operatorId, agentId, passportJti: jti, mode, tier: request.operatorTier },
     body: typeof result.body === 'string' ? result.body : JSON.stringify(result.body ?? ''),
     headers: result.headers as Record<string, string>,
+    // An upstream's response is content the agent read: a key in it never blocks the agent.
+    origin: 'read',
     metadata: {
       response_status: result.status,
       request_service: input.service,

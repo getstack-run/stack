@@ -120,6 +120,11 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
   let streamLeakWarning: { redacted_body: unknown } | null = null;
   let blocked = false;
   let scanFired = false;
+  // A key the answer repeats from what the request gave the model, or a published example key, is recorded once and does not
+  // end the scan: a key in nothing the model was given may still follow.
+  let echoRecorded = false;
+  const excused = (scan: { echo?: boolean; example?: boolean }) => scan.echo === true || scan.example === true;
+  const readContent = services.llmGateway.extractReadText({ provider: config.provider, body });
 
   try {
     for await (const event of events) {
@@ -132,15 +137,19 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
             body: scanWindow,
             headers: {},
             dryRun: true,
+            origin: 'agent_output',
+            readContent,
           });
-          if (probe.match) {
-            scanFired = true;
+          if (probe.match && !(excused(probe) && echoRecorded)) {
             // Re-run without dryRun so the security event is recorded once,
             // with the full text as evidence rather than the window.
             const recorded = await services.detector.scanOutput({
               ctx: { operatorId, agentId, passportJti: jti, mode, tier: request.operatorTier },
               body: fullText,
               headers: {},
+              // The model's answer is the agent's own output; a key it repeats from what the agent read is an echo.
+              origin: 'agent_output',
+              readContent,
               metadata: {
                 response_status: status,
                 request_service: config.provider,
@@ -163,6 +172,8 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
               );
               break;
             }
+            if (excused(recorded)) echoRecorded = true;
+            else scanFired = true;
             streamLeakWarning = { redacted_body: null };
           }
         }
@@ -177,7 +188,7 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
   // A match that did not warrant blocking still gets its end-of-stream
   // notice, unchanged from before.
   try {
-    if (scanFired && !blocked) {
+    if ((scanFired || echoRecorded) && !blocked) {
       emitStreamChunk(
         `event: stack_leak_warning\ndata: ${JSON.stringify({
           type: 'leak_detected',
