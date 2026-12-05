@@ -284,7 +284,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_partner_issue_account_passport`](#stack_partner_issue_account_passport) | Issue account Passport | - | standard, directory | partners | owner | core | yes |
 | [`stack_partner_list_accounts`](#stack_partner_list_accounts) | List partner accounts | R | standard, directory | partners | owner | core | yes |
 | [`stack_partner_list_releases`](#stack_partner_list_releases) | List account releases | R | standard, directory | partners | owner | core | yes |
-| [`stack_partner_release_account`](#stack_partner_release_account) | Release partner account to customer | W | standard, directory | partners | owner | core | yes |
+| [`stack_partner_release_account`](#stack_partner_release_account) | Release partner account to customer | DW | standard, directory | partners | owner | core | yes |
 | [`stack_partner_revoke_account`](#stack_partner_revoke_account) | Close partner account | D | standard, directory | partners | owner | core | yes |
 | [`stack_pause_postal_address`](#stack_pause_postal_address) | Pause street address | - | standard, directory | post | owner | core | yes |
 | [`stack_pay_rentahuman_worker`](#stack_pay_rentahuman_worker) | Pay a RentAHuman worker | DW | standard, directory | rentahuman | both | `rentahuman` | yes |
@@ -439,7 +439,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_website_get`](#stack_website_get) | Get agent account website | - | standard, directory | website | both | `website` | - |
 | [`stack_website_get_prices`](#stack_website_get_prices) | Get website prices | R | standard, directory | website | both | `website` | yes |
 | [`stack_website_list_deploys`](#stack_website_list_deploys) | List website deploys | R | standard, directory | website | both | `website` | yes |
-| [`stack_website_publish`](#stack_website_publish) | Publish agent account website | W | standard, directory | website | both | `website` | - |
+| [`stack_website_publish`](#stack_website_publish) | Publish agent account website | DW | standard, directory | website | both | `website` | - |
 | [`stack_website_remove_hostname`](#stack_website_remove_hostname) | Remove website domain | DW | standard, directory | website | both | `website` | yes |
 | [`stack_website_resume`](#stack_website_resume) | Resume agent account website | - | standard, directory | website | owner | core | yes |
 | [`stack_website_set_prices`](#stack_website_set_prices) | Set website prices | D | standard, directory | website | both | `website` | yes |
