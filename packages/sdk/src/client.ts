@@ -563,7 +563,7 @@ async function refreshAccessTokenFromFile(
       ...creds,
       refresh_token: data.refresh_token,
       issued_at: Math.floor(Date.now() / 1000),
-      refresh_expires_at: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
+      refresh_expires_at: Math.floor(Date.now() / 1000) + 90 * 24 * 60 * 60,
     };
     try {
       await writeCredentialsFile(next);

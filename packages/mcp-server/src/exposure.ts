@@ -214,6 +214,12 @@ export class ToolSetController {
 
   bind(mcp: McpServer): void {
     this.mcp = mcp;
+    // The SDK sends the list-changed notice without awaiting it (`McpServer.sendToolListChanged`, and inside enable, disable and
+    // register), so a reset stream rejected a promise nobody held and ended the process. The notice is best effort: a client that is
+    // gone lists the tools again when it next connects.
+    const server = mcp.server;
+    const send = server.sendToolListChanged.bind(server);
+    server.sendToolListChanged = () => send().catch(() => undefined);
   }
 
   get currentPieces(): ReadonlySet<string> {

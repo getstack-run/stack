@@ -314,7 +314,7 @@ export async function cmdLogin(): Promise<void> {
     client_id: clientId,
     refresh_token: tokens.refresh_token,
     issued_at: Math.floor(Date.now() / 1000),
-    refresh_expires_at: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
+    refresh_expires_at: Math.floor(Date.now() / 1000) + 90 * 24 * 60 * 60,
     operator_email: operatorEmail,
     scope: tokens.scope,
   });
@@ -443,7 +443,7 @@ async function getOperatorAccessToken(options: AccessTokenOptions = {}): Promise
       ...creds,
       refresh_token: data.refresh_token,
       issued_at: Math.floor(Date.now() / 1000),
-      refresh_expires_at: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
+      refresh_expires_at: Math.floor(Date.now() / 1000) + 90 * 24 * 60 * 60,
     });
     return data.access_token;
   }, { dir: CREDS_DIR, refreshTokenSeen: probe.refresh_token, ...(options.lockTimeoutMs !== undefined ? { timeoutMs: options.lockTimeoutMs } : {}) });

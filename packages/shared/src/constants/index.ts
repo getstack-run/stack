@@ -69,7 +69,9 @@ export const OAUTH_METADATA_ISSUER = 'https://api.getstack.run';
 // PASSPORT_MAX_TTL_SECONDS) makes rotation rare. See the agent auth design.
 export const OAUTH_ACCESS_TOKEN_TTL_SECONDS_MCP = 60 * 60;        // 1 hour
 export const OAUTH_ACCESS_TOKEN_TTL_SECONDS_API = 60 * 60;        // 1 hour
-export const OAUTH_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+// A refresh token lives 90 days from its last use, and each refresh renews it, so a client in use never signs in again;
+// one left unused for 90 days does. Rotation with reuse detection and live revocation bound a stolen one, not this number.
+export const OAUTH_REFRESH_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60; // 90 days
 // Redis key marking a whole OAuth token family as revoked. Written at
 // family-revoke time (mcp-session revoke + refresh reuse-detection) with a
 // TTL ≥ the max access-token TTL so the flag always outlives any live access

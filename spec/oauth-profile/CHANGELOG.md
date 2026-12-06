@@ -2,6 +2,10 @@
 
 This specification follows semantic versioning. A major version changes what a conforming implementation must accept or reject; a minor version adds optional fields, endpoints or values that existing implementations can ignore; a patch version corrects wording.
 
+## 2.2.0 - 2026-12-05
+
+- Changed: a refresh token lives 90 days from its last use instead of 30. Each refresh still renews it, and rotation, reuse detection and revocation are unchanged.
+
 ## 2.1.0 - 2026-11-21
 
 - Changed: a sign-in for the directory resource is granted the directory's whole set of scopes whenever it names any of them, instead of only those it named. The consent page and the token response's `scope` say what was granted.

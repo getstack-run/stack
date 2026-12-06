@@ -202,7 +202,7 @@ def browser_bootstrap(base_url: str) -> dict[str, Any]:
             "client_id": client_id,
             "refresh_token": tokens["refresh_token"],
             "issued_at": int(time.time()),
-            "refresh_expires_at": int(time.time()) + 30 * 24 * 60 * 60,
+            "refresh_expires_at": int(time.time()) + 90 * 24 * 60 * 60,
             "scope": scope,
         }
         # Created readable by the owner only: the refresh token is a bearer secret.

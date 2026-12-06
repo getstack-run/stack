@@ -266,7 +266,7 @@ class CredentialsFileAuth(AuthStrategy):
             current = json.loads(self.path.read_text(encoding="utf8"))
             current["refresh_token"] = self.refresh_token
             current["issued_at"] = int(time.time())
-            current["refresh_expires_at"] = int(time.time()) + 30 * 24 * 60 * 60
+            current["refresh_expires_at"] = int(time.time()) + 90 * 24 * 60 * 60
             # Created readable by the owner only: the refresh token is a bearer secret.
             fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf8") as stream:

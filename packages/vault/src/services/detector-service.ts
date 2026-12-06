@@ -539,7 +539,8 @@ export class DetectorService {
    */
   trackBackground(work: Promise<void>): void {
     this.background.add(work);
-    void work.finally(() => this.background.delete(work));
+    // The follow-up must not reject, but a work that did would otherwise leave this derived promise unhandled and end the process.
+    void work.finally(() => this.background.delete(work)).catch(() => undefined);
   }
 
   /**

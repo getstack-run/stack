@@ -1625,7 +1625,7 @@ describe('session affinity across machines', () => {
     const foreign = '0123456789abcdef.0f4b8c55-2a6c-4c9e-9a51-6f1f2b3c4d5e';
     const replay = await requestExistingSession(baseUrl, 'bearer', foreign, { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
     assert.equal(replay.status, 409);
-    assert.equal(replay.headers.get('fly-replay'), 'instance=0123456789abcdef');
+    assert.equal(replay.headers.get('fly-replay'), 'instance=0123456789abcdef;fallback=prefer_self');
     await replay.text();
     const replayed = await fetch(`${baseUrl}/mcp`, {
       method: 'POST',
@@ -1641,6 +1641,29 @@ describe('session affinity across machines', () => {
     assert.equal(replayed.status, 404);
     assert.equal(replayed.headers.get('fly-replay'), null);
     await replayed.text();
+  });
+
+  it('answers 404, so the client opens a new session by itself, when the owning machine is gone after a release', async () => {
+    const { baseUrl } = await startServer({ fetchImpl: async () => authContextResponse(), machineId: 'abcdef0123456789' });
+    const gone = '0123456789abcdef.0f4b8c55-2a6c-4c9e-9a51-6f1f2b3c4d5e';
+    // The proxy hands a replay that found no machine back to the machine that asked for it, with fly-replay-failed.
+    const fellBack = await fetch(`${baseUrl}/mcp`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer bearer',
+        'Mcp-Session-Id': gone,
+        'Fly-Replay-Failed': 'instance=0123456789abcdef;app=mcp;region=arn;replay_source=abcdef0123456789;reason=no_candidate;elapsed_ms=3',
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} }),
+    });
+    assert.equal(fellBack.status, 404);
+    assert.equal(fellBack.headers.get('fly-replay'), null);
+    assert.equal((await fellBack.json() as { error: string }).error, 'Session not found');
+    // The client's next step: initialize with no session id, on whichever machine it lands.
+    const fresh = await initializeSession(baseUrl, 'bearer');
+    assert.match(fresh, /^abcdef0123456789\./);
   });
 
   it('never echoes a malformed machine id into a header', async () => {

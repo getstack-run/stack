@@ -2,6 +2,10 @@
 
 This specification follows semantic versioning. A new optional field is a minor version: clients ignore fields they do not know and keep them when they rewrite a file. A change to a field's meaning, to where a file is, or to what a client must do with it is a major version.
 
+## 1.1.0 - 2026-12-05
+
+- Changed: a client writes `refresh_expires_at` 90 days after `issued_at` instead of 30, as the server's refresh token now lasts 90 days from its last use. A reader compares times as before.
+
 ## 1.0.0 - 2026-10-24
 
 Initial public release.

@@ -54,7 +54,7 @@ export class PiecesAccount {
 
   /** Resolves when no read is under way. */
   idle(): Promise<void> {
-    return this.inFlight ?? Promise.resolve();
+    return this.inFlight?.catch(() => undefined) ?? Promise.resolve();
   }
 
   /**
@@ -114,10 +114,11 @@ export class PiecesAccount {
       for (const member of [...this.members]) member.apply(result, now);
     })();
     this.inFlight = run;
+    // The caller holds `run` and handles its rejection; this derived promise must not leave a second, unhandled one.
     void run.finally(() => {
       if (this.inFlight === run) this.inFlight = null;
       this.store.settled(this);
-    });
+    }).catch(() => undefined);
     return run;
   }
 

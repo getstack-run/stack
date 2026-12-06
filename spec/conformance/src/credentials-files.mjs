@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assert, assertEqual, runChecks, skip } from './harness.mjs';
 
-const THIRTY_DAYS = 30 * 24 * 60 * 60;
+const NINETY_DAYS = 90 * 24 * 60 * 60;
 const AGENT_ID = /^(agt_[A-Za-z0-9_-]+|fleet_[0-9a-f]{64})$/;
 const BASE64URL_32 = /^[A-Za-z0-9_-]{43}$/;
 const POSIX = process.platform !== 'win32';
@@ -88,7 +88,7 @@ export function makeCredentials() {
     client_id: `oclient_${randomBytes(9).toString('base64url')}`,
     refresh_token: `refresh_${randomBytes(18).toString('base64url')}`,
     issued_at: now,
-    refresh_expires_at: now + THIRTY_DAYS,
+    refresh_expires_at: now + NINETY_DAYS,
     operator_email: 'owner@example.test',
     scope: 'agents:read passports:read',
   };

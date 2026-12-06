@@ -1,7 +1,7 @@
 # STACK Credentials Files
 
 **Specification:** STACK Credentials Files
-**Version:** 1.0.0
+**Version:** 1.1.0
 **Status:** Stable
 **Licence:** Apache-2.0
 
@@ -36,7 +36,7 @@ Both files are JSON: one object, UTF-8, written with any whitespace. A reader MU
 | `client_id` | string, not empty | The OAuth client this install registered (dynamic client registration, RFC 7591): one client id for each install of a client, so a refresh token's family and its revocation belong to one machine. |
 | `refresh_token` | string, not empty | The current refresh token. It is a bearer secret: whoever reads it can sign in as the operator until it is revoked or expires. |
 | `issued_at` | integer | When `refresh_token` was stored. |
-| `refresh_expires_at` | integer | When the sign-in is treated as over: 30 days after `issued_at`, renewed with every exchange. After it a client does not use the file and the person signs in again. |
+| `refresh_expires_at` | integer | When the sign-in is treated as over: 90 days after `issued_at`, renewed with every exchange. After it a client does not use the file and the person signs in again. |
 | `operator_email` | string, optional | The signed-in operator's email, for display. Absent when it could not be read. It is never a credential. |
 | `scope` | string | The space-separated OAuth scopes the sign-in was granted. A refresh-token family can never be widened: more scope is a new sign-in. |
 

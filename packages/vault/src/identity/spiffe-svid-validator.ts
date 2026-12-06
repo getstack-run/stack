@@ -269,18 +269,19 @@ export class SpiffeSvidValidator {
 
   private async refreshInBackground(config: TrustDomainConfig, cacheKey: string): Promise<void> {
     const lockKey = JWKS_REFRESH_LOCK_PREFIX + sha256(config.jwks_uri);
-    // Single-flight: SETNX with TTL. Only the first concurrent caller
-    // through the stale window wins the lock and refreshes; others see
-    // their own stale read and proceed.
-    const acquired = await this.redis.set(
-      lockKey,
-      '1',
-      'EX',
-      REFRESH_LOCK_TTL_SECONDS,
-      'NX',
-    );
-    if (acquired !== 'OK') return;
     try {
+      // Single-flight: SETNX with TTL. Only the first concurrent caller
+      // through the stale window wins the lock and refreshes; others see
+      // their own stale read and proceed. The lock is inside the try: the caller does not await this, so a Redis reset on it
+      // would otherwise be an unhandled rejection.
+      const acquired = await this.redis.set(
+        lockKey,
+        '1',
+        'EX',
+        REFRESH_LOCK_TTL_SECONDS,
+        'NX',
+      );
+      if (acquired !== 'OK') return;
       await this.fetchAndCache(config, cacheKey);
     } catch (err) {
       // SWR background-refresh failure is non-fatal: the stale value

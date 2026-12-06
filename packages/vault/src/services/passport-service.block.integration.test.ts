@@ -59,7 +59,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('PassportService block integration'
         expires_at: expiresAt,
       },
     ]);
-  });
+  }, 60_000);
 
   afterAll(async () => {
     if (redis) await redis.del(`revoked:${rootJti}`, `revoked:${childJti}`).catch(() => undefined);
@@ -70,17 +70,25 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('PassportService block integration'
     }
     if (subscriber) await subscriber.quit().catch(() => undefined);
     if (redis) await redis.quit().catch(() => undefined);
-  });
+  }, 60_000);
 
   it('writes real Redis revocation markers and publishes the committed cascade', async () => {
+    // Subscribed before the block is made (the await returns once Redis confirms the subscription). The channel is shared by every test and process on
+    // this Redis, so the wait is for this operator's own event, not the first message. The timeout is only a safety net so a real loss still fails.
     await subscriber.subscribe(REVOCATION_CHANNEL);
     const eventPromise = new Promise<Record<string, unknown>>((resolve, reject) => {
-      // The event usually arrives in milliseconds; the bound is for a loaded machine (a release builds images beside the tests).
-      const timer = setTimeout(() => reject(new Error('Timed out waiting for revocation event')), 15_000);
-      subscriber.once('message', (_channel, body) => {
+      const timer = setTimeout(() => {
+        subscriber.off('message', onMessage);
+        reject(new Error('Timed out waiting for revocation event'));
+      }, 120_000);
+      const onMessage = (_channel: string, body: string) => {
+        const parsed = JSON.parse(body) as Record<string, unknown>;
+        if (parsed['operator_id'] !== operatorId) return;
         clearTimeout(timer);
-        resolve(JSON.parse(body) as Record<string, unknown>);
-      });
+        subscriber.off('message', onMessage);
+        resolve(parsed);
+      };
+      subscriber.on('message', onMessage);
     });
 
     const service = new PassportService(
@@ -107,5 +115,5 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('PassportService block integration'
       cascaded_count: 1,
       reason: 'Redis integration incident',
     });
-  });
+  }, 150_000);
 });

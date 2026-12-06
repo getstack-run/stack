@@ -151,6 +151,8 @@ export function recordProblem(record) {
 // ─── Records the suites make ───────────────────────────────────────────────────────────────────────────────────────
 
 let counter = 0;
+/** Marks a record made to be sent after the exporter's first pass, with the time it was made at (see `restamp`). */
+const MADE_AT = Symbol('madeAt');
 /**
  * Records of one stream with strictly increasing times and ids, so that the order of (time, id) is the order made.
  * `at` is the time of the first one.
@@ -164,8 +166,25 @@ export function makeRecords(stream, count, { at = Date.now() + 2000, tag = rando
     const record = stream === 'security'
       ? { ...common, event: 'prompt_injection', fields: { passport_jti: 'pas_conformance', mission_id: i % 2 ? null : 'ms_conformance', message: `Body caught injection ${i}`, metadata: { pattern_id: 'override_ignore_previous', blocked: true }, resolved: false } }
       : { ...common, event: 'proxy.call', fields: { passport_jti: 'pas_conformance', layer: 'vault', outcome: severity === 'info' ? 'success' : 'blocked', error_code: severity === 'info' ? null : 'CONTROL_DENIED', trace_id: `trace_${id}`, entry_hash: `h_${id}` } };
-    return { ...record, ...over(i, record) };
+    // The symbol is an own enumerable key, so it survives the spread an `over` makes; it is no member of the record on the wire.
+    return { ...record, ...over(i, record), ...(at > Date.now() ? { [MADE_AT]: Date.now() } : {}) };
   });
+}
+
+/**
+ * A record made to come after the exporter's first pass is stamped a little ahead of the clock when it is made, and a rig takes
+ * its time to start (a certificate, collectors, a database): on a machine busy enough the first pass came after that time and the
+ * record counted as history. So the time is set again, in place, when the records are emitted, which is after the first pass:
+ * each keeps its distance from the others and from the moment it was made. A record that was made as history is left as it is.
+ */
+function restamp(records) {
+  const now = Date.now();
+  for (const record of records) {
+    const madeAt = record[MADE_AT];
+    if (madeAt === undefined) continue;
+    record.time = new Date(Date.parse(record.time) + (now - madeAt)).toISOString();
+    record[MADE_AT] = now;
+  }
 }
 
 const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : isObject(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v);
@@ -275,7 +294,7 @@ async function rig(options, { syslog = null, http = false, streams = ['security'
   await attempt(); // the exporter starts: what came before is history
   return {
     collectors, canary, token, attempt,
-    emit: (records) => exporter.emit(records),
+    emit: (records) => { restamp(records); return exporter.emit(records); },
     close: async () => { for (const close of closers.reverse()) await close().catch(() => undefined); },
     /** The messages that arrived at the syslog collector, parsed, with the raw text. */
     messages() {

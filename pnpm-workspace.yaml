@@ -178,8 +178,9 @@ overrides:
   # CVE-2026-137199 (critical): command injection on Windows when a batch file is
   # spawned. Fixed in 7.1.0 (2026-11-28). Reached at runtime only through
   # @modelcontextprotocol/sdk's stdio transport, which STACK's Linux images never
-  # use, but the image scan gates on it.
-  'cross-spawn@>=7.0.0 <7.1.0': '7.1.0'
+  # use, but the image scan gates on it. GHSA-w3gc-668g-rf8f (high): the batch-file
+  # detection could be bypassed by a quoted or spaced command; fixed in 7.1.1 (2026-11-28).
+  'cross-spawn@>=7.0.0 <7.1.1': '7.1.1'
   # GHSA-37g9-w4hg-h9qr / CVE-2026-140009 (high): a peer that floods Ping frames
   # while it stops reading makes ws buffer Pong replies until the process runs out
   # of memory. Fixed in 8.23.0 (2026-11-12). ws carries the API's websockets.
@@ -208,3 +209,15 @@ allowBuilds:
 # image scan reports (DS-0002), so it is kept out of node_modules and out of every image rather than excused in the scan.
 ignoredOptionalDependencies:
   - cpu-features
+
+# ── patched dependencies ──
+#
+# rrule expands the agent calendar's repeat rules, including rules from strangers' invite files. As published,
+# a rule that no date can meet (FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30) walks every period to the year 9999
+# without returning, which blocks the server for tens of seconds or more. The patch ends the walk once it is
+# past UNTIL and throws past a ceiling of periods and of time. It is read and tested by the agent calendar
+# (hosted) and a differential test against python-dateutil.
+# postgres.js fetches its array types on every new connection and drops that promise: a socket reset during the fetch was an
+# unhandled rejection that ended the process (patches/postgres@3.4.8.patch catches it; the close handler already fails the queries).
+patchedDependencies:
+  postgres@3.4.8: patches/postgres@3.4.8.patch

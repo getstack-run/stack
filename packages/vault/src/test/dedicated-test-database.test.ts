@@ -32,12 +32,34 @@ describe('dedicated Vault test database guard', () => {
     }
   });
 
-  it('accepts the throwaway server test-all starts on this machine (55434) on the same terms as the container, and no neighbouring port', () => {
-    expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:55434/stack_ci_t_s1')).toBe(true);
-    expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:55434/postgres')).toBe(false);
-    expect(isDedicatedVaultTestDatabase('postgresql://stack:test@db.example.com:55434/stack_a')).toBe(false);
-    expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:55435/stack_a')).toBe(false);
-    expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:55432/stack_a')).toBe(false);
+  it('accepts the throwaway server test-all starts on this machine only on the port the run names, on the same terms as the container', () => {
+    const before = process.env.STACK_TEST_LOCAL_POSTGRES_PORT;
+    try {
+      delete process.env.STACK_TEST_LOCAL_POSTGRES_PORT;
+      expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:61234/stack_ci_t_s1')).toBe(false);
+      process.env.STACK_TEST_LOCAL_POSTGRES_PORT = '61234';
+      expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:61234/stack_ci_t_s1')).toBe(true);
+      expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:61234/postgres')).toBe(false);
+      expect(isDedicatedVaultTestDatabase('postgresql://stack:test@db.example.com:61234/stack_a')).toBe(false);
+      expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:61235/stack_a')).toBe(false);
+      expect(isDedicatedVaultTestDatabase('postgresql://stack:test@127.0.0.1:55434/stack_a')).toBe(false);
+    } finally {
+      if (before === undefined) delete process.env.STACK_TEST_LOCAL_POSTGRES_PORT;
+      else process.env.STACK_TEST_LOCAL_POSTGRES_PORT = before;
+    }
+  });
+
+  it('never lets the run port name a database a developer runs (5432, 5433) or a value that is not a plain port', () => {
+    const before = process.env.STACK_TEST_LOCAL_POSTGRES_PORT;
+    try {
+      for (const value of ['5432', '5433', '80', '55434x', '0x1f90', '']) {
+        process.env.STACK_TEST_LOCAL_POSTGRES_PORT = value;
+        expect(isDedicatedVaultTestDatabase(`postgresql://stack:test@127.0.0.1:${value}/stack_a`)).toBe(false);
+      }
+    } finally {
+      if (before === undefined) delete process.env.STACK_TEST_LOCAL_POSTGRES_PORT;
+      else process.env.STACK_TEST_LOCAL_POSTGRES_PORT = before;
+    }
   });
 
   it('rejects names on 55433 outside that pattern, and the same names on other ports', () => {

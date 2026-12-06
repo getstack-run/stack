@@ -21,7 +21,7 @@ The specifications are licensed under the Apache License 2.0 (see [LICENSING.md]
 | [STACK Wallet Payment Relay](wallet-relay/SPEC.md) | 1.1.0 | [changelog](wallet-relay/CHANGELOG.md) |
 | [STACK Agent Site Payments (x402)](agent-site-payments/SPEC.md) | 1.0.0 | [changelog](agent-site-payments/CHANGELOG.md) |
 | [STACK REST API](rest-api/SPEC.md) | 2.4.1 | [changelog](rest-api/CHANGELOG.md) |
-| [STACK Credentials Files](credentials-files/SPEC.md) | 1.0.0 | [changelog](credentials-files/CHANGELOG.md) |
+| [STACK Credentials Files](credentials-files/SPEC.md) | 1.1.0 | [changelog](credentials-files/CHANGELOG.md) |
 | [STACK Web Bot Auth Profile](web-bot-auth/SPEC.md) | 1.1.0 | [changelog](web-bot-auth/CHANGELOG.md) |
 | [STACK Partner API](partner/SPEC.md) | 2.1.0 | [changelog](partner/CHANGELOG.md) |
 | [STACK A2A Profile](a2a/SPEC.md) | 1.1.0 | [changelog](a2a/CHANGELOG.md) |
@@ -30,7 +30,7 @@ The specifications are licensed under the Apache License 2.0 (see [LICENSING.md]
 | [STACK Agent Runtime Sign-in](agent-auth/SPEC.md) | 1.0.0 | [changelog](agent-auth/CHANGELOG.md) |
 | [STACK Agent Keys](agent-keys/SPEC.md) | 1.0.0 | [changelog](agent-keys/CHANGELOG.md) |
 | [STACK Workload Identity Exchange](workload-identity/SPEC.md) | 1.0.0 | [changelog](workload-identity/CHANGELOG.md) |
-| [STACK OAuth Server Profile](oauth-profile/SPEC.md) | 2.1.0 | [changelog](oauth-profile/CHANGELOG.md) |
+| [STACK OAuth Server Profile](oauth-profile/SPEC.md) | 2.2.0 | [changelog](oauth-profile/CHANGELOG.md) |
 | [STACK Agent Identity](agent-identity/SPEC.md) | 1.0.0 | [changelog](agent-identity/CHANGELOG.md) |
 | [STACK Security Monitoring Export](siem-export/SPEC.md) | 1.0.0 | [changelog](siem-export/CHANGELOG.md) |
 | [STACK Single Sign-on Profile](sso-login/SPEC.md) | 1.3.1 | [changelog](sso-login/CHANGELOG.md) |

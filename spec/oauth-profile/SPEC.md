@@ -1,7 +1,7 @@
 # STACK OAuth Server Profile
 
 **Specification:** STACK OAuth Server Profile
-**Version:** 2.1.0
+**Version:** 2.2.0
 **Status:** Stable
 **Licence:** Apache-2.0
 
@@ -256,7 +256,7 @@ The lifetimes and fixed values:
 |---|---|
 | Access token lifetime, API resource | 3600 s (1 h) |
 | Access token lifetime, MCP resources | 3600 s (1 h) |
-| Refresh token lifetime | 2592000 s (30 d) |
+| Refresh token lifetime | 7776000 s (90 d) |
 | Refresh rotation grace (a retry of the same request returns the same successor) | 60 s (1 min) |
 | Authorization code lifetime (single use) | 600 s (10 min) |
 | Device code lifetime | 900 s (15 min) |

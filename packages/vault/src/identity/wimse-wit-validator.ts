@@ -253,15 +253,16 @@ export class WimseWitValidator {
 
   private async refreshInBackground(config: WimseIssuerConfig, cacheKey: string): Promise<void> {
     const lockKey = JWKS_REFRESH_LOCK_PREFIX + sha256(config.jwks_uri);
-    const acquired = await this.redis.set(
-      lockKey,
-      '1',
-      'EX',
-      REFRESH_LOCK_TTL_SECONDS,
-      'NX',
-    );
-    if (acquired !== 'OK') return;
     try {
+      // The lock is inside the try: the caller does not await this, so a Redis reset on it would otherwise be an unhandled rejection.
+      const acquired = await this.redis.set(
+        lockKey,
+        '1',
+        'EX',
+        REFRESH_LOCK_TTL_SECONDS,
+        'NX',
+      );
+      if (acquired !== 'OK') return;
       await this.fetchAndCache(config, cacheKey);
     } catch (err) {
       console.warn('[wimse] background JWKS refresh failed:', safeErrorSummary(err));

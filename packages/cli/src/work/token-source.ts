@@ -122,7 +122,7 @@ export class TokenSource {
       const seconds = Math.floor(this.now() / 1000);
       await writeFile(
         this.credentialsPath,
-        JSON.stringify({ ...credentials, refresh_token: data.refresh_token, issued_at: seconds, refresh_expires_at: seconds + 30 * 24 * 60 * 60 }, null, 2),
+        JSON.stringify({ ...credentials, refresh_token: data.refresh_token, issued_at: seconds, refresh_expires_at: seconds + 90 * 24 * 60 * 60 }, null, 2),
         { encoding: 'utf8', mode: 0o600 },
       );
       await chmod(this.credentialsPath, 0o600).catch(() => undefined);

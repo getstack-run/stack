@@ -171,14 +171,20 @@ export function createHttpRequestHandler(
     // created it (an in-flight tool call waiting on the person's answer
     // cannot move). Send the request to that machine once; a request that
     // already was replayed is never replayed again.
+    //
+    // A release replaces every machine, so the owner is often gone. Without a
+    // fallback the proxy answers that replay with an empty 400, which no client
+    // recovers from. `fallback=prefer_self` hands a replay that found no owner
+    // back to this machine with `fly-replay-failed`, and it is answered 404 like
+    // any ended session: the client opens a new one by itself.
     const owner = typeof sessionId === 'string' ? MACHINE_SESSION_ID.exec(sessionId)?.[1] : undefined;
     if (owner && machineId && owner !== machineId) {
       req.resume();
-      if (req.headers['fly-replay-src'] !== undefined) {
+      if (req.headers['fly-replay-src'] !== undefined || req.headers['fly-replay-failed'] !== undefined) {
         sendSessionNotFound(res);
         return;
       }
-      res.writeHead(409, { 'Content-Type': 'application/json', 'fly-replay': `instance=${owner}` });
+      res.writeHead(409, { 'Content-Type': 'application/json', 'fly-replay': `instance=${owner};fallback=prefer_self` });
       res.end(JSON.stringify({ error: 'Session is held by another instance' }));
       return;
     }

@@ -13,7 +13,7 @@ Apache License, Version 2.0: LICENSES/Apache-2.0.txt
     The offline verifier for signed records.
   examples/control-socket
     The example decision server.
-  tsconfig.base.json, turbo.json, .dockerignore, .prettierrc, tooling/build-stamp.mjs, tooling/build-stamp.d.mts, pnpm-workspace.yaml
+  tsconfig.base.json, turbo.json, .dockerignore, .prettierrc, tooling/build-stamp.mjs, tooling/build-stamp.d.mts, pnpm-workspace.yaml, patches/postgres@3.4.8.patch
     The build scaffold the packages above share.
   scripts/generate-spec.mjs, scripts/generate-spec-identity.mjs, scripts/generate-spec-interfaces.mjs, scripts/generate-spec.test.mjs, scripts/lib/rest-api-spec.mjs, scripts/lib/route-scope-hook.mjs, scripts/rest-api-spec.test.mjs
     Tooling that needs the engine to run: the generator of the specification's schemas and tool catalog.

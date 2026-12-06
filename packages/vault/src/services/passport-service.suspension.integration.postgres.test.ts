@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import {
@@ -39,7 +39,6 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('suspending an account revokes its 
   };
   let db: Database;
   let redis: Redis;
-  let subscriber: Redis;
   let service: PassportService;
   const events: Array<Record<string, unknown>> = [];
 
@@ -70,7 +69,6 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('suspending an account revokes its 
   beforeAll(async () => {
     db = createDb(DATABASE_URL!);
     redis = new Redis(REDIS_URL!);
-    subscriber = new Redis(REDIS_URL!);
     for (const id of [operatorId, otherOperatorId]) {
       await db.insert(operators).values({ id, email: `${id}@test.invalid`, api_key_hash: `hash_${id}` });
     }
@@ -81,10 +79,16 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('suspending an account revokes its 
     await addPassport(jtis.one);
     await addPassport(jtis.two);
     await addPassport(jtis.other, otherOperatorId, otherAgentId);
-    await subscriber.subscribe(REVOCATION_CHANNEL);
-    subscriber.on('message', (_channel, body) => {
-      events.push(JSON.parse(body) as Record<string, unknown>);
-    });
+    // What STACK announces is recorded where it is published, not where a subscriber hears it: a pub/sub message is lost for good
+    // when a subscriber's connection blips on a busy machine, and delivery is Redis's job. Only this account's announcements count.
+    const publish = redis.publish.bind(redis);
+    redis.publish = (async (channel: string, body: string) => {
+      if (channel === REVOCATION_CHANNEL) {
+        const event = JSON.parse(body) as Record<string, unknown>;
+        if (event['operator_id'] === operatorId) events.push(event);
+      }
+      return publish(channel, body);
+    }) as typeof redis.publish;
     const signer = {
       verify: async (presented: string) => {
         const jti = presented.replace('token:', '');
@@ -108,7 +112,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('suspending an account revokes its 
       db,
       passportTestWiring().dependencies,
     );
-  });
+  }, 60_000);
 
   afterAll(async () => {
     if (redis) await redis.del(...Object.values(jtis).map((jti) => `revoked:${jti}`)).catch(() => undefined);
@@ -120,9 +124,8 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('suspending an account revokes its 
       await db.delete(operators).where(eq(operators.id, operatorId)).catch(() => undefined);
       await db.delete(operators).where(eq(operators.id, otherOperatorId)).catch(() => undefined);
     }
-    if (subscriber) await subscriber.quit().catch(() => undefined);
     if (redis) await redis.quit().catch(() => undefined);
-  });
+  }, 60_000);
 
   it('refuses a Passport of a suspended account at verify even when nothing revoked it', async () => {
     await addPassport(jtis.held);
@@ -144,14 +147,13 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('suspending an account revokes its 
     expect(await revokedAt(jtis.two)).not.toBeNull();
     expect(await revokedAt(jtis.other)).toBeNull();
     expect(await redis.mget(`revoked:${jtis.one}`, `revoked:${jtis.two}`)).toEqual(['1', '1']);
-    // The announcement arrives over Redis pub/sub: wait for it rather than a fixed time, which a busy machine outruns.
-    await vi.waitFor(() => expect(events.length).toBeGreaterThan(0), { timeout: 15_000, interval: 20 });
+    // The announcement is published after the commit, as the last step of the suspension.
     expect(events).toEqual([
       expect.objectContaining({ type: 'bulk_operator', operator_id: operatorId, revoked_count: 2, reason: 'Account suspended' }),
     ]);
     await expect(service.verify(token(jtis.one))).rejects.toBeInstanceOf(PassportRevokedError);
     await expect(service.verify(token(jtis.two))).rejects.toBeInstanceOf(PassportRevokedError);
-  });
+  }, 150_000);
 
   it('restores nothing when the account is unsuspended: old Passports stay revoked and a new one works', async () => {
     await setStatus('active');

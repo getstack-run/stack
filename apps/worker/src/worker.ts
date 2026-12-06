@@ -258,7 +258,7 @@ async function startWorker<Parts extends object = object>(ext: WorkerExtension<P
     tick: () => runTick(runtime, ext),
     // Fire-and-forget: HTTP-only, Redis-locked to one machine per 10 minutes,
     // never rejects, and started before the DB work so a DB blip cannot skip it.
-    detached: () => void runtime.gates.reviewDemoRefresh(),
+    detached: () => void runtime.gates.reviewDemoRefresh().catch(() => {}),
     sentryDsn,
     // The heartbeat is written by the work, not by a timer of its own: a worker whose tick is stuck or failing stops looking online.
     onTick: createTickObserver(redis, ext),
