@@ -1625,7 +1625,7 @@ describe('session affinity across machines', () => {
     const foreign = '0123456789abcdef.0f4b8c55-2a6c-4c9e-9a51-6f1f2b3c4d5e';
     const replay = await requestExistingSession(baseUrl, 'bearer', foreign, { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
     assert.equal(replay.status, 409);
-    assert.equal(replay.headers.get('fly-replay'), 'instance=0123456789abcdef;fallback=prefer_self');
+    assert.equal(replay.headers.get('fly-replay'), 'prefer_instance=0123456789abcdef');
     await replay.text();
     const replayed = await fetch(`${baseUrl}/mcp`, {
       method: 'POST',
@@ -1646,7 +1646,7 @@ describe('session affinity across machines', () => {
   it('answers 404, so the client opens a new session by itself, when the owning machine is gone after a release', async () => {
     const { baseUrl } = await startServer({ fetchImpl: async () => authContextResponse(), machineId: 'abcdef0123456789' });
     const gone = '0123456789abcdef.0f4b8c55-2a6c-4c9e-9a51-6f1f2b3c4d5e';
-    // The proxy hands a replay that found no machine back to the machine that asked for it, with fly-replay-failed.
+    // A replay to a gone owner lands on another machine with fly-replay-src (the test above); one the proxy hands back, with fly-replay-failed.
     const fellBack = await fetch(`${baseUrl}/mcp`, {
       method: 'POST',
       headers: {
