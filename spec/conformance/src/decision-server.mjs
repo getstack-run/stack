@@ -25,6 +25,7 @@ export const ACTION_TARGETS = {
   'wallet.payment': { chain_id: '8453', token: '0x0000000000000000000000000000000000000001', payee: '0x0000000000000000000000000000000000000002', amount: '10000', valid_before: '1790000000' },
   'workspace.exec': { new_workspace: false, timeout_seconds: 30, stack_access: false, command_bytes: 12 },
   'account.open': { name: 'scout', skipped_pieces: [] },
+  'account.change': { request: 'piece.add', what: 'an inbox' },
   'dropoff.create': { to_agent: 'agt_2' },
   'dropoff.deposit': { to_agent: 'agt_2', payload_bytes: 2048 },
   'a2a.send': { to_agent: 'agt_2', message_bytes: 512 },

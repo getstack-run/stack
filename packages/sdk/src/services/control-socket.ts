@@ -34,6 +34,7 @@ export const CONTROL_ACTION_TYPES = [
   'computer.read',
   'computer.share',
   'account.open',
+  'account.change',
   'dropoff.create',
   'dropoff.deposit',
   'a2a.send',

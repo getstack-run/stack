@@ -18768,6 +18768,7 @@
                   "account_call_place",
                   "account_call_answer",
                   "account_browser_task",
+                  "account_agent_request",
                   "intent_approve",
                   "intent_approve_payment",
                   "identity_settings_loosen",
@@ -18874,6 +18875,17 @@
                 ]
               },
               "browser_preview": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "request_preview": {
                 "anyOf": [
                   {
                     "type": "object",
@@ -19024,6 +19036,7 @@
                     "account_call_place",
                     "account_call_answer",
                     "account_browser_task",
+                    "account_agent_request",
                     "intent_approve",
                     "intent_approve_payment",
                     "identity_settings_loosen",
@@ -19130,6 +19143,17 @@
                   ]
                 },
                 "browser_preview": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "request_preview": {
                   "anyOf": [
                     {
                       "type": "object",
@@ -21965,6 +21989,7 @@
                     "computer.read",
                     "computer.share",
                     "account.open",
+                    "account.change",
                     "dropoff.create",
                     "dropoff.deposit",
                     "a2a.send",
@@ -21989,7 +22014,7 @@
                   ]
                 },
                 "minItems": 1,
-                "maxItems": 39
+                "maxItems": 40
               },
               {
                 "type": "null"
@@ -22345,6 +22370,7 @@
                         "computer.read",
                         "computer.share",
                         "account.open",
+                        "account.change",
                         "dropoff.create",
                         "dropoff.deposit",
                         "a2a.send",
@@ -23310,6 +23336,7 @@
                         "computer.read",
                         "computer.share",
                         "account.open",
+                        "account.change",
                         "dropoff.create",
                         "dropoff.deposit",
                         "a2a.send",
@@ -23726,6 +23753,7 @@
                   "computer.read",
                   "computer.share",
                   "account.open",
+                  "account.change",
                   "dropoff.create",
                   "dropoff.deposit",
                   "a2a.send",

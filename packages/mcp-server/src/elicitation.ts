@@ -122,7 +122,8 @@ export class Elicitor {
   async openApprovalPage(detail: { id: string; approval_url: string; action?: string }): Promise<boolean> {
     // A phone call and a browser task change nothing, so the page is offered as what it asks about.
     const thing = detail.action === 'account_call_place' || detail.action === 'account_call_answer' ? 'phone call'
-      : detail.action === 'account_browser_task' ? 'browser task' : 'change';
+      : detail.action === 'account_browser_task' ? 'browser task'
+        : detail.action === 'account_agent_request' ? 'request' : 'change';
     const result = await this.run((extra) => this.mcp.server.elicitInput({
       mode: 'url',
       message: `Open STACK to approve or reject this ${thing}. Return here when you are done.`,

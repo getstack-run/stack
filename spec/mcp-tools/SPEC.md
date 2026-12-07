@@ -111,14 +111,14 @@ A tool whose `pieces` is empty is part of the core (passports and Missions, conn
 | Group | Tools | Agent | Owner | Both | On demand |
 |---|---|---|---|---|---|
 | `accountability` | 5 | 2 | 2 | 1 | 2 |
-| `accounts` | 83 | 1 | 25 | 57 | 52 |
+| `accounts` | 83 | 1 | 17 | 65 | 52 |
 | `agents` | 9 | 0 | 9 | 0 | 9 |
 | `approvals` | 2 | 0 | 2 | 0 | 0 |
 | `audit` | 4 | 0 | 4 | 0 | 4 |
 | `authority` | 2 | 0 | 0 | 2 | 2 |
-| `billing` | 3 | 0 | 1 | 2 | 3 |
+| `billing` | 3 | 0 | 0 | 3 | 3 |
 | `brain` | 4 | 0 | 0 | 4 | 1 |
-| `calendar` | 11 | 0 | 0 | 11 | 7 |
+| `calendar` | 11 | 0 | 2 | 9 | 7 |
 | `catalogue` | 2 | 0 | 0 | 2 | 0 |
 | `chat-channels` | 3 | 0 | 3 | 0 | 3 |
 | `control-policies` | 9 | 0 | 9 | 0 | 9 |
@@ -140,11 +140,11 @@ A tool whose `pieces` is empty is part of the core (passports and Missions, conn
 | `partners` | 11 | 0 | 11 | 0 | 11 |
 | `passports` | 10 | 0 | 4 | 6 | 5 |
 | `payments` | 8 | 0 | 0 | 8 | 6 |
-| `post` | 19 | 0 | 8 | 11 | 16 |
+| `post` | 19 | 0 | 7 | 12 | 16 |
 | `proxy` | 9 | 0 | 2 | 7 | 6 |
 | `rentahuman` | 15 | 0 | 0 | 15 | 15 |
 | `security` | 12 | 0 | 10 | 2 | 11 |
-| `services` | 14 | 0 | 11 | 3 | 7 |
+| `services` | 14 | 0 | 9 | 5 | 9 |
 | `signed-records` | 4 | 0 | 4 | 0 | 2 |
 | `skills` | 16 | 0 | 6 | 10 | 16 |
 | `team` | 5 | 0 | 5 | 0 | 5 |

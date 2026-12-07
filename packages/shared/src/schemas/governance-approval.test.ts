@@ -128,8 +128,8 @@ describe('chat decision input', () => {
 });
 
 describe('what a chat app (Telegram, a text, Slack) may approve', () => {
-  it('names exactly a phone call placed, a phone call answered and a browser task, beside the held payment', () => {
-    expect([...GOVERNANCE_CHAT_APP_CALL_AND_BROWSER_ACTIONS].sort()).toEqual(['account_browser_task', 'account_call_answer', 'account_call_place']);
+  it('names exactly a phone call placed, a phone call answered, a browser task and an agent asking for something on its account, beside the held payment', () => {
+    expect([...GOVERNANCE_CHAT_APP_CALL_AND_BROWSER_ACTIONS].sort()).toEqual(['account_agent_request', 'account_browser_task', 'account_call_answer', 'account_call_place']);
     expect([...GOVERNANCE_CHAT_APP_PAYMENT_ACTIONS]).toEqual(['control_review']);
   });
 

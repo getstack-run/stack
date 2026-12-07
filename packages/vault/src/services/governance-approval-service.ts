@@ -101,6 +101,7 @@ const SINGLE_PROMPT_GOVERNANCE_ACTIONS = new Set<GovernanceAction>([
   'account_call_place',
   'account_call_answer',
   'account_browser_task',
+  'account_agent_request',
 ]);
 
 /**
@@ -243,7 +244,7 @@ export class GovernanceApprovalService {
         return FleetPolicyInput.parse(raw);
       })() : (input.action === 'agent_setup' || input.action === 'service_grant_expand'
         || input.action === 'intent_approve' || input.action === 'intent_approve_payment'
-        || input.action === 'account_call_place' || input.action === 'account_call_answer' || input.action === 'account_browser_task')
+        || input.action === 'account_call_place' || input.action === 'account_call_answer' || input.action === 'account_browser_task' || input.action === 'account_agent_request')
         ? (input.preview ?? null)
         : this.actionPreview(input.action, input.payload),
     };
@@ -589,6 +590,7 @@ export class GovernanceApprovalService {
       ...(row.action === 'intent_approve' || row.action === 'intent_approve_payment' ? { intent_preview: row.policy_preview ?? null } : {}),
       ...(row.action === 'account_call_place' || row.action === 'account_call_answer' ? { call_preview: row.policy_preview ?? null } : {}),
       ...(row.action === 'account_browser_task' ? { browser_preview: row.policy_preview ?? null } : {}),
+      ...(row.action === 'account_agent_request' ? { request_preview: row.policy_preview ?? null } : {}),
       requested_via: row.requested_via as GovernanceApprovalView['requested_via'],
       status: row.status as GovernanceApprovalView['status'],
       expires_at: row.expires_at.toISOString(),

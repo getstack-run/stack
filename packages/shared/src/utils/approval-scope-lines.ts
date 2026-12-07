@@ -116,11 +116,12 @@ function grantLines(grant: Record<string, unknown>, who: string | null): string[
 }
 
 /** The lines of an `agent_setup` or `service_grant_expand` preview; none for any other action or a malformed preview. */
-export function approvalScopeLines(view: { action: string; setup_preview?: unknown; grant_preview?: unknown; intent_preview?: unknown; call_preview?: unknown; browser_preview?: unknown }): string[] {
-  if (view.action === 'account_call_place' || view.action === 'account_call_answer' || view.action === 'account_browser_task') {
+export function approvalScopeLines(view: { action: string; setup_preview?: unknown; grant_preview?: unknown; intent_preview?: unknown; call_preview?: unknown; browser_preview?: unknown; request_preview?: unknown }): string[] {
+  if (view.action === 'account_call_place' || view.action === 'account_call_answer' || view.action === 'account_browser_task' || view.action === 'account_agent_request') {
     // The API built these lines from the call or the browser task itself (the number or site, the account and the purpose; each
     // written value on one line and in quotes); they are kept as they are, with any stray line break folded away again.
-    const preview = view.action === 'account_browser_task' ? view.browser_preview : view.call_preview;
+    const preview = view.action === 'account_browser_task' ? view.browser_preview
+      : view.action === 'account_agent_request' ? view.request_preview : view.call_preview;
     if (!isObject(preview) || !Array.isArray(preview['lines'])) return [];
     const lines = preview['lines'];
     return lines.length > 0 && lines.every((line) => typeof line === 'string') ? (lines as string[]).map(oneLine) : [];

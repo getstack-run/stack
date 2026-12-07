@@ -62,6 +62,7 @@ const APPROVAL_REQUIRED_LEAD: Readonly<Record<string, string>> = {
   account_call_place: 'A person has to approve this phone call before it is placed.',
   account_call_answer: 'A person has to approve this phone call before it is answered.',
   account_browser_task: 'A person has to approve this browser task before it starts.',
+  account_agent_request: 'A person has to approve this request before STACK carries it out on the account.',
 };
 
 export class GovernanceApprovalRequiredError extends StackError {

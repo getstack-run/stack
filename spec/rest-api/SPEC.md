@@ -360,6 +360,7 @@ The action an approval is for is named in `GovernanceApprovalView.action`. Each 
 | `account_call_place` | on the approval page, or in a chat client that attests the person confirmed |
 | `account_call_answer` | on the approval page, or in a chat client that attests the person confirmed |
 | `account_browser_task` | on the approval page, or in a chat client that attests the person confirmed |
+| `account_agent_request` | on the approval page, or in a chat client that attests the person confirmed |
 | `intent_approve` | on the approval page, or in a chat client that attests the person confirmed |
 | `intent_approve_payment` | on the approval page in a signed-in browser only |
 | `identity_settings_loosen` | on the approval page, or in a chat client that attests the person confirmed |

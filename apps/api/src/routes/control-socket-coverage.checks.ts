@@ -63,6 +63,7 @@ export interface ControlSocketTables {
  * a route asks them; the hosted test checks that one does.
  */
 export const HOSTED_ASKED_ONLY: readonly string[] = [
+  'account.change',
   'account.open',
   'brain.add',
   'browser.navigate',

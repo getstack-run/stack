@@ -103,9 +103,11 @@ const HOSTED_DEADLINE_MS = 2_000;
  * Action kinds whose hosted decision is not a billable check. Opening an account
  * has no action price and no meter (an account opens with no charge and a
  * customer with no credit can still open one); it is asked so a policy or the
- * customer's own server can refuse it, but it is not counted as a check.
+ * customer's own server can refuse it, but it is not counted as a check. An
+ * agent's request for a change to its own account is the same: the owner's
+ * request for it is never metered, so the agent's is not either.
  */
-const UNBILLED_HOSTED_ACTIONS: ReadonlySet<ControlActionType> = new Set<ControlActionType>(['account.open']);
+const UNBILLED_HOSTED_ACTIONS: ReadonlySet<ControlActionType> = new Set<ControlActionType>(['account.open', 'account.change']);
 
 export class ControlDecisionEngine {
   private readonly now: () => Date;

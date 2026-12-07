@@ -185,6 +185,7 @@ The gateway asks after it has authenticated the caller and counted the action, a
 - `computer.read`
 - `computer.share`
 - `account.open`
+- `account.change`
 - `dropoff.create`
 - `dropoff.deposit`
 - `a2a.send`
@@ -227,6 +228,7 @@ The `target` of each kind names exactly these fields and nothing else:
 | `wallet.payment` | `chain_id`, `token` (contract address), `payee`, `amount` (atomic units), `valid_before` (each text, at most 80 characters, or null) |
 | `workspace.exec` | `new_workspace` (boolean: the command makes a workspace), `timeout_seconds` (null for a command started in the background, which has no limit; a rule that caps how long a command may run refuses it), `stack_access` (boolean), `command_bytes`: the command itself is never sent |
 | `account.open` | `name` (at most 120 characters), `skipped_pieces` (list) |
+| `account.change` | `request` (what the account's own agent asks STACK for on its account: `piece.add`, `piece.resume`, `phone.release`, `phone.toll_free_verification`, `opt_out.remove`, `blocked_caller.remove`, `telegram.start` or `post.address`), `what` (STACK's words for it, at most 200 characters) |
 | `dropoff.create` | `to_agent` (the first agent named), `to_agents` (every agent named, in the order named: one for a drop-off to one agent) |
 | `dropoff.deposit` | `to_agent`, `to_agents` (as above), `payload_bytes` |
 | `a2a.send` | `to_agent`, `message_bytes` |

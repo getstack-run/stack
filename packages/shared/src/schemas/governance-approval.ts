@@ -107,6 +107,12 @@ export const GOVERNANCE_ACTIONS = [
   // freely on that site. The approval binds the account, the site's origin and the purpose, so it cannot be reused for another
   // site or another purpose. A person may confirm it in the chat.
   'account_browser_task',
+  // An agent asking STACK for something on its own account that it cannot do alone: a piece (an inbox, a phone number, a
+  // card, the browser...), resuming a paused inbox or phone, giving a number back, a street address and the like. Under
+  // "Trust my agents" nobody is asked; under "Ask first" a person approves it once, in the chat or on the approval page. The
+  // approval binds the account and the exact request, so it cannot be reused for another. What it costs is still paid from
+  // the wallet under the account's budget, as when the owner asks for it.
+  'account_agent_request',
   // `intent_approve` is retired: the owner's key, SDK, CLI or chat decides an intent directly. Kept so approvals stored
   // before then still read.
   'intent_approve',
@@ -191,6 +197,7 @@ export const GOVERNANCE_CHAT_APP_CALL_AND_BROWSER_ACTIONS: ReadonlySet<Governanc
   'account_call_place',
   'account_call_answer',
   'account_browser_task',
+  'account_agent_request',
 ]);
 
 /**
@@ -255,6 +262,8 @@ export const GovernanceApprovalView = z.object({
   call_preview: z.record(z.string(), z.unknown()).nullable().optional(),
   /** present only on an `account_browser_task` approval: the task, one line a field (`lines`: the site, the account and the purpose, each written value on one line and in quotes). */
   browser_preview: z.record(z.string(), z.unknown()).nullable().optional(),
+  /** present only on an `account_agent_request` approval: what the agent asks for, one line a field (`lines`: the request, the account and the reason, each written value on one line and in quotes). */
+  request_preview: z.record(z.string(), z.unknown()).nullable().optional(),
   requested_via: z.enum(['operator_key', 'member_session', 'oauth', 'member_key']),
   status: GovernanceApprovalStatusEnum,
   expires_at: z.string(),

@@ -166,6 +166,11 @@ export const controlTargets = {
     return { name: input.name.slice(0, 120), skipped_pieces: [...input.skip] };
   },
 
+  /** An account's own agent asking for a change to its account: which change, and what it asks for in STACK's words. */
+  accountChange(input: { request: string; what: string }): Target {
+    return { request: input.request, what: input.what.slice(0, 200) };
+  },
+
   /** `toAgents` is every agent the drop-off names; `to_agent` is the first. */
   dropoffCreate(input: { toAgents: readonly string[] }): Target {
     return { to_agent: input.toAgents[0] ?? '', to_agents: [...input.toAgents] };

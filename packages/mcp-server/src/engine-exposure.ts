@@ -34,6 +34,9 @@ export const ENGINE_EXPOSURE: Readonly<Record<string, ModuleExposure>> = {
       stack_list_services: { audience: 'both', deferred: true },
       stack_list_connected_services: { audience: 'both' },
       stack_list_intents: { audience: 'both', deferred: true },
+      // An agent may ask for a connect link: STACK sends it to the owner, never to the agent, and the owner finishes it.
+      stack_create_connect_link: { audience: 'both', deferred: true },
+      stack_get_connect_link: { audience: 'both', deferred: true },
       stack_set_connection_proxy: { deferred: true },
       stack_rename_connection: { deferred: true },
       stack_list_service_configurations: { deferred: true },
