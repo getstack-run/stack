@@ -49,7 +49,7 @@ async function withRejectedKeyNotice(
       code: 'PROVIDER_KEY_REJECTED',
       connection_id: connection.id,
       connection_name: connection.name,
-      message: `The provider rejected the key stored for the connection ${connection.name} (${connection.id}). The key is the problem, not STACK. Ask the owner to replace it: POST /v1/services/${connection.id}/replace-credential, or a replace link from stack_create_connect_link.`,
+      message: `The provider rejected the key stored for the connection ${connection.name} (${connection.id}). The key is the problem, not STACK. Ask STACK for a link to replace it (stack_create_connect_link with connection_id ${connection.id}): STACK sends the link to the owner, who gives the new key there.`,
     },
   };
 }

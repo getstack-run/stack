@@ -104,7 +104,7 @@ export function registerWebhooksTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_revoke_inbound_webhook',
-    'Revoke an inbound webhook. The public receiver returns 404 for it from then on, and in-flight requests return 410 Gone. Revoking an already revoked webhook succeeds without change.',
+    'Revoke an inbound webhook. The public receiver returns 404 for it from then on, and in-flight requests return 410 Gone. Revoking an already revoked webhook succeeds without change. An agent may revoke a webhook of its own, at once; another agent\'s reads as not found.',
     {
       id: z.string().describe('Inbound webhook id (iwh_*)'),
     },

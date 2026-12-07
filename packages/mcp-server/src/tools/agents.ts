@@ -40,7 +40,7 @@ export function registerAgentsTools(server: ToolRegistrar, ctx: ToolContext): vo
   const { api, apiRaw } = ctx;
   server.tool(
     'stack_register_agent',
-    `Register a new agent with STACK and return its record. Registering an agent needs no approval: it names a principal that has no access to any connected service yet, and giving it access (a grant, the hosts a credential may go to, a signing key) is asked of the person separately, whatever settings the agent starts with. Agents never receive raw credentials; credential_access only controls proxy posture. accountability_mode controls monitoring, skill access defaults to none, and key_mode selects the signing-key model.`,
+    `Register a new agent with STACK and return its record. Registering an agent needs no approval: it names a principal that has no access to any connected service yet, and giving it access (a grant, the hosts a credential may go to, a signing key) is asked of the person separately, whatever settings the agent starts with. Agents never receive raw credentials; credential_access only controls proxy posture. accountability_mode controls monitoring, skill access defaults to none, and key_mode selects the signing-key model. An agent may ask for a helper agent: a new agent is the whole account's, so the owner always approves it in their chat app first, every setting listed.`,
     {
       name: z.string().describe('Agent name: 2 to 64 characters of lowercase letters, digits, hyphens or underscores, not starting or ending with a hyphen'),
       description: z.string().optional().describe('Optional description'),
@@ -145,7 +145,7 @@ export function registerAgentsTools(server: ToolRegistrar, ctx: ToolContext): vo
 
   server.tool(
     'stack_update_agent',
-    `Update a registered agent: rename it (name), change its description, or change its settings. Renaming and re-describing change no authority and need no approval; a name must be free among your agents that are not retired (a taken name is refused with 409). Tightening controls or suspending the agent applies immediately. Reactivation, added authority, or weaker safeguards (turning eval_traffic on included) require human approval; changing which skills the agent may use does not. ${approvalFlow} Agents never receive raw credentials. key_mode cannot be changed after registration.`,
+    `Update a registered agent: rename it (name), change its description, or change its settings. Renaming and re-describing change no authority and need no approval; a name must be free among your agents that are not retired (a taken name is refused with 409). Tightening controls or suspending the agent applies immediately. Reactivation, added authority, or weaker safeguards (turning eval_traffic on included) require human approval; changing which skills the agent may use does not. ${approvalFlow} An agent may ask to change itself only (another agent is refused): a change that loosens nothing is done at once under trust_agents and approved by the owner in their chat app under ask_first, and weaker settings, a skill it may now run or wider skill access are always approved by the owner in their chat app first. Agents never receive raw credentials. key_mode cannot be changed after registration.`,
     {
       agent_id: z.string().describe('The agent id (agt_*) to update'),
       name: z
@@ -250,7 +250,7 @@ export function registerAgentsTools(server: ToolRegistrar, ctx: ToolContext): vo
 
   server.tool(
     'stack_allow_skill',
-    "Add a skill to an agent's allowed_skills list. It needs no approval: the account's own session or key does it directly, and a read-only member may not. It lets the agent invoke that skill when its skill_access_mode is custom.",
+    "Add a skill to an agent's allowed_skills list. It needs no approval: the account's own session or key does it directly, and a read-only member may not. It lets the agent invoke that skill when its skill_access_mode is custom. An agent may ask to be allowed a skill itself only, and the owner always approves it in their chat app first: a skill is code it would run.",
     {
       agent_id: z.string().describe('Agent ID'),
       skill_id: z.string().describe('Skill ID to allow'),
@@ -270,7 +270,7 @@ export function registerAgentsTools(server: ToolRegistrar, ctx: ToolContext): vo
 
   server.tool(
     'stack_disallow_skill',
-    "Remove a skill from an agent's allowed_skills list. Removing a skill that is not on the list succeeds without change.",
+    "Remove a skill from an agent's allowed_skills list. Removing a skill that is not on the list succeeds without change. An agent may ask to remove one of its own, which narrows: done at once under trust_agents, approved by the owner in their chat app under ask_first.",
     {
       agent_id: z.string().describe('Agent ID'),
       skill_id: z.string().describe('Skill ID to remove'),
@@ -313,7 +313,7 @@ export function registerAgentsTools(server: ToolRegistrar, ctx: ToolContext): vo
 
   server.tool(
     'stack_setup_agent',
-    `Set an agent up in one step: register it, give it its first grants on connections the account already holds, and declare the hosts those connections' credentials may be sent to. All of it is one human approval whose card lists every part, instead of one approval for each grant and one for each host list. The person confirms it in the chat, and the confirmation lists every part. ${approvalFlow} Use stack_register_agent to register an agent alone and stack_grant_agent_access to change a grant later. The service connections must already exist (stack_list_connected_services). A setup that cannot succeed, for example a scope the connection does not hold or an agent name already in use, is refused before anyone is asked. Returns the agent, the grants made and the host lists set.`,
+    `Set an agent up in one step: register it, give it its first grants on connections the account already holds, and declare the hosts those connections' credentials may be sent to. All of it is one human approval whose card lists every part, instead of one approval for each grant and one for each host list. The person confirms it in the chat, and the confirmation lists every part. ${approvalFlow} Use stack_register_agent to register an agent alone and stack_grant_agent_access to change a grant later. The service connections must already exist (stack_list_connected_services). A setup that cannot succeed, for example a scope the connection does not hold or an agent name already in use, is refused before anyone is asked. An agent may ask for a helper agent set up this way; the owner always approves it in their chat app first. Returns the agent, the grants made and the host lists set.`,
     {
       name: z.string().describe('Agent name: 2 to 64 characters of lowercase letters, digits, hyphens or underscores, not starting or ending with a hyphen'),
       description: z.string().optional().describe('Optional description'),
@@ -387,7 +387,7 @@ export function registerAgentsTools(server: ToolRegistrar, ctx: ToolContext): vo
 
   server.tool(
     'stack_retire_agent',
-    'Retire an agent for good: it is marked revoked, its Passports are revoked and it can never be issued another. Its name is free to register again and its audit history is kept. Refused while other records, such as inbound webhooks, still name the agent. An agent that has an open agent account is retired by closing the account (owner or admin only), which also ends its Mission, grants and pieces. To stop an agent for a while and bring it back, use stack_update_agent with status suspended.',
+    'Retire an agent for good: it is marked revoked, its Passports are revoked and it can never be issued another. Its name is free to register again and its audit history is kept. Refused while other records, such as inbound webhooks, still name the agent. An agent that has an open agent account is retired by closing the account, which also ends its Mission, grants and pieces. An agent may ask to retire itself only: done at once under trust_agents and approved by the owner in their chat app under ask_first, and always approved by the owner first when it closes its account. To stop an agent for a while and bring it back, use stack_update_agent with status suspended.',
     {
       agent_id: z.string().regex(/^agt_[\w-]+$/).describe('Agent id (agt_*) from stack_list_agents'),
     },

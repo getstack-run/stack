@@ -16,13 +16,20 @@
 // applies at once; loosening it, and deleting it, takes a person in a signed-in
 // browser (governance step-up `account_control_loosen`, browser-only), and a
 // revision that is not provably a tightening counts as a loosening. Every
-// mutation is an owner or admin decision, denied to agent contexts: an agent
-// can never change its own controls. None of it is metered.
+// mutation is the owner's or an admin's, or an agent asking for its own policy
+// (`lib/agent-request.ts`): the deployment decides, a tightening goes through
+// under "Trust my agents", and a loosening or a deletion always waits for a
+// person's yes in the chat. An agent never sets another agent's policy, and a
+// change to the default (every agent's) always waits for a person. An agent
+// reads its own policy and the default it falls back to, and simulates against
+// them; the list, the revisions and the held actions stay the owner's. None of
+// it is metered.
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   ControlsNotEnabledError,
+  ForbiddenError,
   InvalidRequestError,
   DeleteControlPolicyQuery,
   NotFoundError,
@@ -46,8 +53,9 @@ import type { Services } from '../config/services.js';
 import { auditCtx } from '../middleware/audit.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { enforceGovernanceStepUp, GOVERNANCE_APPROVAL_HEADER } from '../middleware/governance-stepup.js';
-import { denyAgentContexts, requireOperatorAdmin } from '../middleware/require-platform.js';
+import { denyAgentContexts } from '../middleware/require-platform.js';
 import { requireControls } from '../middleware/require-controls.js';
+import { admitAgentRequest, ownerAdminOrAgentRequest } from '../lib/agent-request.js';
 import { policyActor } from '../lib/control-policy/policy-actor.js';
 import { replyPinsFor } from '../lib/message-senders.js';
 
@@ -61,6 +69,25 @@ const ListReviewsQuery = z
   .strict();
 
 const RATE = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
+
+/** An agent reads and asks about its own policy only: another agent's is refused before anything of it is read. */
+function ownPolicyOnly(request: FastifyRequest, agentId: string): void {
+  if (request.agentId !== undefined && request.agentId !== agentId) {
+    throw new ForbiddenError('An agent reads and asks only about its own control policy. Name your own agent id.');
+  }
+}
+
+/** What an agent's request for a policy change is, in STACK's words, for the person who may be asked. */
+function policyAsk(plan: PolicyPlan): string {
+  const scope = plan.agentId === null ? 'the default control policy, which every agent without its own follows' : 'its own control policy';
+  switch (plan.change) {
+    case 'loosen': return `loosening ${scope}: it will allow something it does not allow today`;
+    case 'delete': return `deleting ${scope}, so ${plan.agentId === null ? 'agents without their own policy run without one' : 'it runs under the default policy instead'}`;
+    case 'tighten': return `tightening ${scope}`;
+    case 'start_from_access': return `starting ${scope} from its current access`;
+    default: return `setting ${scope}`;
+  }
+}
 
 export function registerControlPolicyRoutes(app: FastifyInstance, services: Services) {
   const auth = createAuthMiddleware(services);
@@ -81,9 +108,27 @@ export function registerControlPolicyRoutes(app: FastifyInstance, services: Serv
     if (!(await services.entitlements.controlsEnabled(operatorId))) throw new ControlsNotEnabledError();
   }
 
-  /** Do what the plan asks (the step-up for a loosening), then apply it and write the audit row. */
+  /**
+   * Do what the plan asks (the owner's step-up for a loosening, or the agent's request), then apply it and write the
+   * audit row. An agent's request that loosens or deletes always waits for a person; a tightening is the trust switch's.
+   */
   async function carryOut(request: FastifyRequest, plan: PolicyPlan, start: number) {
-    if (plan.needsApproval) {
+    if (request.agentId !== undefined) {
+      if (plan.change !== 'unchanged') {
+        await admitAgentRequest(services, request, {
+          kind: `control_policy.${plan.change}`,
+          agentId: plan.agentId,
+          what: policyAsk(plan),
+          payload: {
+            policy: plan.agentId ?? 'default',
+            change: plan.change,
+            expected_revision: plan.expectedRevision,
+            definition_digest: plan.next ? policyDigest(plan.next) : null,
+          },
+          alwaysAsk: plan.needsApproval || plan.change === 'delete',
+        });
+      }
+    } else if (plan.needsApproval) {
       await enforceGovernanceStepUp(services, request, {
         action: 'account_control_loosen',
         resourceId: request.operatorId,
@@ -130,14 +175,17 @@ export function registerControlPolicyRoutes(app: FastifyInstance, services: Serv
     };
   });
 
-  app.get('/v1/control-policies/default', { preHandler: [auth, denyAgentContexts, policiesNeedControls] }, async (request) => {
+  // The default: the owner, or an agent reading the policy it falls back to (it names no agent).
+  app.get('/v1/control-policies/default', { preHandler: [auth, policiesNeedControls] }, async (request) => {
     const policy = await viewOf(request.operatorId, null);
     if (!policy) throw new NotFoundError('Control policy', 'default');
     return policy;
   });
 
-  app.get('/v1/control-policies/agents/:agentId', { preHandler: [auth, denyAgentContexts, policiesNeedControls] }, async (request) => {
+  // An agent's policy: the owner, or the agent reading its own.
+  app.get('/v1/control-policies/agents/:agentId', { preHandler: [auth, policiesNeedControls] }, async (request) => {
     const { agentId } = PolicyAgentParams.parse(request.params);
+    ownPolicyOnly(request, agentId);
     await assertAccountAgent(request.operatorId, agentId);
     const own = await viewOf(request.operatorId, agentId);
     const inForce = await services.controlPolicies.effective(request.operatorId, agentId);
@@ -181,9 +229,10 @@ export function registerControlPolicyRoutes(app: FastifyInstance, services: Serv
     return { change: plan.change, policy: row ? await services.controlPolicies.view(row) : null };
   }
 
-  app.put('/v1/control-policies/default', { preHandler: [auth, denyAgentContexts, requireOperatorAdmin], ...RATE }, async (request) => setPolicy(request, null));
-  app.put('/v1/control-policies/agents/:agentId', { preHandler: [auth, denyAgentContexts, requireOperatorAdmin], ...RATE }, async (request) => {
+  app.put('/v1/control-policies/default', { preHandler: [auth, ownerAdminOrAgentRequest], ...RATE }, async (request) => setPolicy(request, null));
+  app.put('/v1/control-policies/agents/:agentId', { preHandler: [auth, ownerAdminOrAgentRequest], ...RATE }, async (request) => {
     const { agentId } = PolicyAgentParams.parse(request.params);
+    ownPolicyOnly(request, agentId);
     return setPolicy(request, agentId);
   });
 
@@ -199,15 +248,17 @@ export function registerControlPolicyRoutes(app: FastifyInstance, services: Serv
     return { change: plan.change, policy: null };
   }
 
-  app.delete('/v1/control-policies/default', { preHandler: [auth, denyAgentContexts, requireOperatorAdmin], ...RATE }, async (request) => deletePolicy(request, null));
-  app.delete('/v1/control-policies/agents/:agentId', { preHandler: [auth, denyAgentContexts, requireOperatorAdmin], ...RATE }, async (request) => {
+  app.delete('/v1/control-policies/default', { preHandler: [auth, ownerAdminOrAgentRequest], ...RATE }, async (request) => deletePolicy(request, null));
+  app.delete('/v1/control-policies/agents/:agentId', { preHandler: [auth, ownerAdminOrAgentRequest], ...RATE }, async (request) => {
     const { agentId } = PolicyAgentParams.parse(request.params);
+    ownPolicyOnly(request, agentId);
     return deletePolicy(request, agentId);
   });
 
-  app.post('/v1/control-policies/agents/:agentId/start-from-current-access', { preHandler: [auth, denyAgentContexts, requireOperatorAdmin], ...RATE }, async (request, reply) => {
+  app.post('/v1/control-policies/agents/:agentId/start-from-current-access', { preHandler: [auth, ownerAdminOrAgentRequest], ...RATE }, async (request, reply) => {
     const start = Date.now();
     const { agentId } = PolicyAgentParams.parse(request.params);
+    ownPolicyOnly(request, agentId);
     await assertAccountAgent(request.operatorId, agentId);
     await assertControlsOn(request.operatorId);
     const plan = await services.controlPolicies.planStart({ operatorId: request.operatorId, agentId });
@@ -217,10 +268,13 @@ export function registerControlPolicyRoutes(app: FastifyInstance, services: Serv
 
   // ─── simulate ───────────────────────────────────────────────────
 
-  app.post('/v1/control-policies/simulate', { preHandler: [auth, denyAgentContexts, policiesNeedControls], ...RATE }, async (request): Promise<ControlPolicySimulationView> => {
+  // The owner, or an agent trying a call against its own policy (or the default, naming no agent): an agent names no
+  // other agent, and a Mission that is not its own reads as one that pins no one. Nothing is counted, held or sent.
+  app.post('/v1/control-policies/simulate', { preHandler: [auth, policiesNeedControls], ...RATE }, async (request): Promise<ControlPolicySimulationView> => {
     const input = SimulateControlPolicyInput.parse(request.body);
     const { call } = input;
     const operatorId = request.operatorId;
+    if (input.agent_id) ownPolicyOnly(request, input.agent_id);
 
     let definition: PolicyDefinition | null = null;
     let source: 'agent' | 'default' | 'draft' = 'draft';
@@ -247,7 +301,8 @@ export function registerControlPolicyRoutes(app: FastifyInstance, services: Serv
     // caller's reads as one that pins no one. An account's own send that answers a stored message (`reply_to_message`) takes
     // its pin from that message, as a live send does.
     const missionView = call.mission_id ? await services.mission.findById(call.mission_id) : null;
-    const ownMission = missionView && missionView.operator_id === operatorId ? missionView : null;
+    const ownMission = missionView && missionView.operator_id === operatorId
+      && (request.agentId === undefined || missionView.assigned_agent_id === request.agentId) ? missionView : null;
     const accountSend = call.action === 'email.send' || call.action === 'sms.send' || call.action === 'call.start';
     if (call.reply_to_message !== undefined && (!accountSend || !input.agent_id)) {
       throw new InvalidRequestError('reply_to_message applies to an account send (email.send, sms.send or call.start) tried for an agent_id.');

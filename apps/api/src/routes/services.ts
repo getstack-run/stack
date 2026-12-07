@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { denyAgentContexts } from '../middleware/require-platform.js';
-import { ConnectServiceInput, ConnectCustomServiceInput, ConnectionName, ForbiddenError, GrantAgentAccessInput, CREDENTIAL_TEMPLATES, PER_TENANT_HOST_PROVIDERS, InvalidRequestError, ListCursorError, SERVICE_LIST_MAX_LIMIT, asksForServicePage, pageServiceList, oneLine, quotedText, serviceMcpEndpoint, type OperatorTier } from '@stack/shared';
+import { ConnectServiceInput, ConnectCustomServiceInput, ConnectionName, ForbiddenError, GrantAgentAccessInput, CREDENTIAL_TEMPLATES, PER_TENANT_HOST_PROVIDERS, InvalidRequestError, ListCursorError, SERVICE_LIST_MAX_LIMIT, asksForServicePage, pageServiceList, approvalScopeLines, oneLine, quotedText, serviceMcpEndpoint, type OperatorTier } from '@stack/shared';
 import { z } from 'zod';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
@@ -8,6 +8,7 @@ import { auditCtx } from '../middleware/audit.js';
 import { assertCallerAgentOwns } from '../middleware/agent-scope.js';
 import { requireRole } from '../middleware/require-role.js';
 import { enforceGovernanceStepUp } from '../middleware/governance-stepup.js';
+import { admitAgentRequest } from '../lib/agent-request.js';
 import { replaceConnectionKey } from '../lib/replace-connection-key.js';
 import { grantControlPolicyNotice } from '../lib/control-policy/grant-notice.js';
 import { applyGrantListing, grantApproval, grantServiceName, planGrantListing } from '../lib/control-policy/grant-listing.js';
@@ -343,10 +344,17 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
     },
   );
 
-  app.post('/v1/services/grant', { preHandler: [auth, denyAgentContexts] }, async (request, reply) => {
+  // A grant: the owner or a member who may change things, or an agent asking for access to one of the owner's
+  // connections for itself (`lib/agent-request.ts`). A grant that widens what the agent may do always waits for a
+  // person's yes, which lists every part of it; one within what it already holds goes through under the trust switch.
+  // An agent never asks for another agent's access.
+  app.post('/v1/services/grant', { preHandler: [auth] }, async (request, reply) => {
     requireRole(request, 'standard');
     const input = GrantAgentAccessInput.parse(request.body);
     const start = Date.now();
+    if (request.agentId !== undefined && input.agent_id !== request.agentId) {
+      throw new ForbiddenError('An agent asks only for its own access. Name your own agent id.');
+    }
 
     const widensAuthority = await services.serviceConnection.grantAccessWidens(
       request.operatorId,
@@ -356,10 +364,20 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
     // The agent's own policy may have to list this connection before it can be called: then the grant and that
     // listing are one approval, which binds the exact policy change and lists it on the card.
     const listing = widensAuthority ? await planGrantListing(services, request.operatorId, input) : null;
-    const serviceName = widensAuthority
+    const serviceName = widensAuthority || request.agentId !== undefined
       ? await grantServiceName(services, request, input)
       : { service: input.service_connection_id, connectionName: null };
-    if (widensAuthority) {
+    if (request.agentId !== undefined) {
+      const approval = grantApproval(input, serviceName.service, listing, serviceName.connectionName);
+      const lines = approvalScopeLines({ action: 'service_grant_expand', grant_preview: approval.preview });
+      await admitAgentRequest(services, request, {
+        kind: 'service.grant',
+        agentId: input.agent_id,
+        what: `${widensAuthority ? 'access' : 'narrower access'} to a connection of yours: ${lines.length > 0 ? lines.join('; ') : `the connection ${input.service_connection_id}`}`,
+        payload: approval.payload,
+        alwaysAsk: widensAuthority,
+      });
+    } else if (widensAuthority) {
       await enforceGovernanceStepUp(services, request, {
         action: 'service_grant_expand',
         resourceId: `${input.agent_id}:${input.service_connection_id}`,
@@ -400,6 +418,10 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
     { preHandler: auth },
     async (request) => {
       requireRole(request, 'standard');
+      // Revoking narrows, so an agent gives up its own grants at once; another agent's it may not touch.
+      if (request.agentId !== undefined && request.params.agentId !== request.agentId) {
+        throw new ForbiddenError('An agent revokes only its own access. Name your own agent id.');
+      }
       const start = Date.now();
       await services.serviceConnection.revokeAgentAccess(
         request.params.agentId,
@@ -569,11 +591,12 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
   // Declares which hosts this connection's credential may be sent to. Agent
   // contexts are denied: choosing where a credential may travel is the
   // operator's decision about the watched system, never the watched system's
-  // own. Same reasoning as — an agent that could widen this could
-  // undo the control by asking.
+  // own, so an agent never makes it on its own say. An agent that holds a
+  // grant on the connection may ask for a change (`lib/agent-request.ts`): the
+  // hosts are every grantee's, so a person always approves it, every host listed.
   app.post<{ Params: { id: string } }>(
     '/v1/services/:id/allowed-hosts',
-    { preHandler: [auth, denyAgentContexts] },
+    { preHandler: [auth] },
     async (request) => {
       requireRole(request, 'standard');
       const start = Date.now();
@@ -585,7 +608,19 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
         allowed_hosts,
         request.allowedConnections,
       );
-      if (widens) {
+      if (request.agentId !== undefined) {
+        const holders = await services.serviceConnection.agentsHoldingGrants(request.params.id, request.operatorId, request.allowedConnections);
+        if (!holders.some((holder) => holder.agent_id === request.agentId)) {
+          throw new ForbiddenError('An agent asks about the hosts of a connection it holds a grant on only. Ask for a grant first.');
+        }
+        await admitAgentRequest(services, request, {
+          kind: 'service.allowed_hosts',
+          agentId: null,
+          what: `${widens ? 'widening' : 'changing'} where the credential of the connection ${await connectionLabel(services, request, request.params.id)} may be sent, for every agent that holds it, to: ${allowed_hosts.join(', ') || 'no host'}`,
+          payload: { connection_id: request.params.id, allowed_hosts },
+          alwaysAsk: true,
+        });
+      } else if (widens) {
         await enforceGovernanceStepUp(services, request, {
           action: 'service_allowed_hosts_expand',
           resourceId: request.params.id,

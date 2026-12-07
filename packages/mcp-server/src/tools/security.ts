@@ -121,7 +121,7 @@ export function registerSecurityTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_resolve_security_event',
-    'Mark one security event resolved, as reviewed. The event stays in the record and an audit entry names who resolved it. Only the account owner can resolve events: a team member is refused. To dismiss all the open warnings of one agent at once, use stack_dismiss_agent_warnings.',
+    'Mark one security event resolved, as reviewed. The event stays in the record and an audit entry names who resolved it. Only the account owner can resolve events: a team member is refused. An agent may ask to resolve an event about itself only (another agent\'s reads as not found), and the owner always approves it in their chat app first. To dismiss all the open warnings of one agent at once, use stack_dismiss_agent_warnings.',
     {
       event_id: z.string().min(1).describe('Security event id, from stack_list_security_events'),
     },
@@ -154,7 +154,7 @@ export function registerSecurityTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_upsert_detector_config',
-    "Set the account's customization for one detector: custom regex patterns (custom_patterns), suppression of false-positive matched_text values (whitelist_patterns), severity remaps for built-in patterns (severity_overrides) and a master switch (enabled). Detector settings are a controls feature: with controls on a change applies at once, with no approval; without controls the API answers 402 CONTROLS_REQUIRED. A self-managed install has every controls feature.",
+    "Set the account's customization for one detector: custom regex patterns (custom_patterns), suppression of false-positive matched_text values (whitelist_patterns), severity remaps for built-in patterns (severity_overrides) and a master switch (enabled). Detector settings are a controls feature: with controls on a change applies at once, with no approval; without controls the API answers 402 CONTROLS_REQUIRED. A self-managed install has every controls feature. An agent may ask for a change: a strict tightening applies at once, and anything else is every agent's, so the owner always approves it in their chat app first.",
     {
       detector_key: z.string().describe('Detector key, e.g. "prompt_injection"'),
       custom_patterns: z
@@ -197,7 +197,7 @@ export function registerSecurityTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_reset_detector_config',
-    "Reset a detector to built-in defaults by deleting the account's customization. Detector settings are a controls feature: with controls on a reset applies at once, with no approval; without controls the API answers 402 CONTROLS_REQUIRED. A self-managed install has every controls feature.",
+    "Reset a detector to built-in defaults by deleting the account's customization. Detector settings are a controls feature: with controls on a reset applies at once, with no approval; without controls the API answers 402 CONTROLS_REQUIRED. A self-managed install has every controls feature. An agent may ask for a reset, which the owner always approves in their chat app first.",
     {
       detector_key: z.string().describe('Detector key, e.g. "prompt_injection"'),
     },
@@ -221,7 +221,7 @@ export function registerSecurityTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_set_pii_config',
-    controlsFeature(`Set how the LLM gateway redacts personal data from prompts before they reach the model provider. threshold is the confidence required before redacting, 0-1; a higher value redacts less (default 0.4). countries lists ISO 3166-1 alpha-2 codes whose national-identifier schemes run; null runs every country. Scoping to the countries the account works in lets a lower threshold redact bare-format personal numbers (Dutch BSN, Croatian OIB, Portuguese NIF) without also matching order numbers. Email, card, IBAN and IP always scan. An omitted field is left unchanged; null resets it to the default. Available on every plan. A change applies at once and asks no one, loosening included (redaction off, a higher threshold, a narrower country list).`),
+    controlsFeature(`Set how the LLM gateway redacts personal data from prompts before they reach the model provider. threshold is the confidence required before redacting, 0-1; a higher value redacts less (default 0.4). countries lists ISO 3166-1 alpha-2 codes whose national-identifier schemes run; null runs every country. Scoping to the countries the account works in lets a lower threshold redact bare-format personal numbers (Dutch BSN, Croatian OIB, Portuguese NIF) without also matching order numbers. Email, card, IBAN and IP always scan. An omitted field is left unchanged; null resets it to the default. Available on every plan. The owner's change applies at once and asks no one, loosening included (redaction off, a higher threshold, a narrower country list). An agent may ask for a change: the settings are every agent's, so the owner always approves it in their chat app first.`),
     {
       enabled: z
         .boolean()
@@ -249,7 +249,7 @@ export function registerSecurityTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_reset_pii_config',
-    controlsFeature(`Reset PII redaction to built-in defaults (a 0.4 threshold across every country) by deleting the account's settings. It applies at once and asks no one.`),
+    controlsFeature(`Reset PII redaction to built-in defaults (a 0.4 threshold across every country) by deleting the account's settings. The owner's reset applies at once and asks no one; an agent may ask for it, and the owner always approves it in their chat app first.`),
     {},
     async () => {
       const result = await api('DELETE', '/v1/pii/config');

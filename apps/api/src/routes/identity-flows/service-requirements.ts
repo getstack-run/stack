@@ -1,7 +1,8 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { SetServiceRequirementInput, StackError } from '@stack/shared';
+import { SetServiceRequirementInput, StackError, oneLine } from '@stack/shared';
 import type { Services } from '../../config/services.js';
+import { admitAgentRequest } from '../../lib/agent-request.js';
 import { auditCtx } from '../../middleware/audit.js';
 import { requireRole } from '../../middleware/require-role.js';
 
@@ -16,6 +17,11 @@ type ServiceParams = FastifyRequest<{ Params: { id: string } }>;
 const ReplaceServiceRequirementBody = z.object({
   requirement: SetServiceRequirementInput.nullable(),
 }).strict();
+
+/** A requirement in plain words, for the person who approves an agent's request. */
+function requirementWords(input: { layer: string; requires_claim: string; minimum_assurance: string; accepted_providers: string[] }): string {
+  return `${oneLine(input.layer)} layer, the claim ${oneLine(input.requires_claim)} at ${oneLine(input.minimum_assurance)} assurance, from ${input.accepted_providers.map((provider) => oneLine(provider)).join(', ') || 'no provider'}`;
+}
 
 export async function getServiceRequirements(
   request: ServiceParams,
@@ -84,6 +90,19 @@ export async function setServiceRequirement(
     });
   }
 
+  // An agent asks. Adding a requirement where the service has none only narrows, so it goes through under the trust
+  // switch; one that may stand in for a requirement already there can weaken it, so a person always approves that.
+  if (request.agentId !== undefined) {
+    const existing = await services.identity.getServiceRequirements(request.operatorId, request.params.id);
+    await admitAgentRequest(services, request, {
+      kind: 'identity.requirement_set',
+      agentId: request.agentId,
+      what: `${existing.length > 0 ? 'changing the identity requirements' : 'adding an identity requirement'} of the service ${oneLine(request.params.id)}: ${requirementWords(input)}`,
+      payload: { service_id: request.params.id, requirement: input },
+      alwaysAsk: existing.length > 0,
+    });
+  }
+
   const requirement = await services.identity.setServiceRequirement(
     request.operatorId,
     request.params.id,
@@ -140,6 +159,21 @@ export async function replaceServiceRequirement(
     });
   }
 
+  // An agent asks. Replacing what is there can remove or weaken a requirement, so a person always approves it, unless the
+  // service had none and one is added.
+  if (request.agentId !== undefined) {
+    const existing = await services.identity.getServiceRequirements(request.operatorId, request.params.id);
+    await admitAgentRequest(services, request, {
+      kind: 'identity.requirement_replace',
+      agentId: request.agentId,
+      what: requirement === null
+        ? `removing every identity requirement of the service ${oneLine(request.params.id)}`
+        : `replacing the identity requirements of the service ${oneLine(request.params.id)} with: ${requirementWords(requirement)}`,
+      payload: { service_id: request.params.id, requirement },
+      alwaysAsk: requirement === null || existing.length > 0,
+    });
+  }
+
   const requirements = await services.identity.replaceServiceRequirement(
     request.operatorId,
     request.params.id,
@@ -164,6 +198,15 @@ export async function deleteServiceRequirement(
 ): Promise<FastifyReply> {
   requireRole(request, 'admin');
   const start = Date.now();
+
+  // An agent asks; removing a requirement loosens, so a person always approves it.
+  await admitAgentRequest(services, request, {
+    kind: 'identity.requirement_delete',
+    agentId: request.agentId ?? null,
+    what: `removing the identity requirement ${oneLine(request.params.reqId)} of the service ${oneLine(request.params.id)}`,
+    payload: { service_id: request.params.id, requirement_id: request.params.reqId },
+    alwaysAsk: true,
+  });
 
   // Scoped delete — only removes a row that belongs to this operator.
   // A reqId owned by another tenant is a silent no-op (no cross-tenant

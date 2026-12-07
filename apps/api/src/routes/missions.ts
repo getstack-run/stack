@@ -26,12 +26,13 @@ import { z } from 'zod';
 import {
   ConflictError, ForbiddenError, InvalidRequestError, NotFoundError, FleetMissionStartInput, IssuePassportInputObject,
   MakingOrdersAllowance, MissionLimitBehaviorInput, MissionRecipientsInput, MissionReviewInput, SetMissionMakingAllowanceInput,
-  buildRecipientPins, canonicalize, safeErrorSummary, sha256, type RecipientPin,
+  buildRecipientPins, canonicalize, oneLine, quotedText, safeErrorSummary, sha256, type RecipientPin,
 } from '@stack/shared';
 import type { MissionOpenInput } from '@stack/vault';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
-import { denyAgentContexts, requireOperatorAdmin } from '../middleware/require-platform.js';
+import { denyAgentContexts } from '../middleware/require-platform.js';
+import { admitAgentRequest, ownerAdminOrAgentRequest } from '../lib/agent-request.js';
 import { requireRole } from '../middleware/require-role.js';
 import { requireControls } from '../middleware/require-controls.js';
 import { auditCtx } from '../middleware/audit.js';
@@ -202,6 +203,14 @@ export async function missionRecipientPins(
   return buildRecipientPins({ ...(listed.length ? { recipients: listed } : {}), ...(body.recipient_pins ? { recipient_pins: body.recipient_pins } : {}) });
 }
 
+/** Who pins let a Mission send to, in plain words, for the person who approves an agent's request: every value, on one line. */
+function recipientPinWords(pins: RecipientPin[]): string {
+  return pins.map((pin) => {
+    const values = Array.isArray(pin.value) ? pin.value : [pin.value];
+    return `${pin.path === '*' ? 'any recipient field' : oneLine(pin.path)}: ${values.map((value) => quotedText(oneLine(String(value)))).join(', ')}`;
+  }).join('; ');
+}
+
 /** The audit row's hash of a Mission's pins: what it was opened to send to, never the addresses. */
 export function recipientPinsHash(pins: RecipientPin[] | null): string | undefined {
   return pins ? sha256(canonicalize(pins)) : undefined;
@@ -366,6 +375,15 @@ export function registerMissionsRoutes(app: FastifyInstance, services: Services)
   // Listing the Missions of the account is a controls feature. Opening one is not gated here: a Mission is what a Passport is
   // issued under, so every agent outside an agent account (a partner's tenants included) opens its Missions through this route.
   const missionsNeedControls = requireControls(services, 'missions');
+
+  /** The Mission an agent asks about: only one opened for it; any other is refused, never read for it. */
+  async function ownMissionOfAgent(request: FastifyRequest, missionId: string) {
+    const view = await services.mission.findById(missionId, { operatorId: request.operatorId });
+    if (!view || view.operator_id !== request.operatorId || view.assigned_agent_id !== request.agentId) {
+      throw new ForbiddenError('An agent asks only about a Mission opened for it.');
+    }
+    return { ...view, assigned_agent_id: view.assigned_agent_id as string };
+  }
 
   // POST /v1/missions — open a mission.
   app.post('/v1/missions', { preHandler: auth }, async (request, reply) => {
@@ -547,12 +565,25 @@ export function registerMissionsRoutes(app: FastifyInstance, services: Services)
   );
 
   // PUT /v1/missions/:id/making-allowance — what the owner pre-approves of the Mission's print-on-demand orders, in cents
-  // across all of them (null: none). The owner or an admin; an agent never pre-approves its own spending. Not metered.
+  // across all of them (null: none). The owner or an admin; an agent never pre-approves its own spending, but the agent the
+  // Mission was opened for may ask for it (`lib/agent-request.ts`), and a person always approves. Not metered.
   app.put<{ Params: { id: string } }>(
     '/v1/missions/:id/making-allowance',
-    { preHandler: [auth, denyAgentContexts, requireOperatorAdmin] },
+    { preHandler: [auth, ownerAdminOrAgentRequest] },
     async (request) => {
       const body = SetMissionMakingAllowanceInput.parse(request.body);
+      if (request.agentId !== undefined) {
+        const own = await ownMissionOfAgent(request, request.params.id);
+        await admitAgentRequest(services, request, {
+          kind: 'mission.making_allowance',
+          agentId: own.assigned_agent_id,
+          what: body.making_orders_up_to_cents === null
+            ? `no pre-approved making orders on its Mission ${request.params.id}`
+            : `pre-approving its making orders on its Mission ${request.params.id} up to ${(body.making_orders_up_to_cents / 100).toFixed(2)} in all`,
+          payload: { mission_id: request.params.id, making_orders_up_to_cents: body.making_orders_up_to_cents },
+          alwaysAsk: true,
+        });
+      }
       const start = Date.now();
       const view = await services.mission.setMakingAllowance(request.params.id, request.operatorId, body.making_orders_up_to_cents);
       await services.audit.write({
@@ -604,18 +635,30 @@ export function registerMissionsRoutes(app: FastifyInstance, services: Services)
   // POST /v1/missions/:id/recipients
   //
   // The owner adds who a running Mission may send to: recipients, field pins or the sender of a message its agent received,
-  // merged into the pins it opened with. Only widens; an agent never reaches it. One audit row with a hash of the pins.
+  // merged into the pins it opened with. Only widens, so the agent the Mission was opened for may only ask for it
+  // (`lib/agent-request.ts`), and a person always approves, every recipient listed. One audit row with a hash of the pins.
   app.post<{ Params: { id: string } }>(
     '/v1/missions/:id/recipients',
-    { preHandler: [auth, denyAgentContexts] },
+    { preHandler: [auth] },
     async (request) => {
       requireRole(request, 'standard');
       const body = AddRecipientsBody.parse(request.body);
       const start = Date.now();
-      const view = await services.mission.findById(request.params.id, { operatorId: request.operatorId });
+      const view = request.agentId !== undefined
+        ? await ownMissionOfAgent(request, request.params.id)
+        : await services.mission.findById(request.params.id, { operatorId: request.operatorId });
       if (!view) throw new NotFoundError('mission', request.params.id);
       const added = await missionRecipientPins(services, request.operatorId, view.assigned_agent_id ?? undefined, body);
       if (!added) throw new InvalidRequestError('Name recipients, recipient_pins or reply_to_message');
+      if (request.agentId !== undefined) {
+        await admitAgentRequest(services, request, {
+          kind: 'mission.recipients_add',
+          agentId: view.assigned_agent_id ?? null,
+          what: `letting its Mission ${request.params.id} also send to: ${recipientPinWords(added)}`,
+          payload: { mission_id: request.params.id, recipient_pins: added },
+          alwaysAsk: true,
+        });
+      }
       const pins = await services.mission.addRecipientPins(request.operatorId, request.params.id, added);
       await services.redis.publish(MISSION_PINS_CHANNEL, `${request.operatorId} ${request.params.id}`);
       await services.audit.write({

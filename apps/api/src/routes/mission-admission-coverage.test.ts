@@ -61,6 +61,61 @@ const OPENROUTER_ADMITTED: Admitted = {
   file: 'llm-gateway/openrouter/handler.ts', region: 'export function makeOpenRouterHandler(',
   sinks: ['services.modelAccessPolicy.hold(', 'retrieveProviderCredential(', 'callOpenRouter('],
 };
+// An agent asking STACK for a change to its own settings, or for one that reaches past it (lib/agent-request.ts). The
+// deployment's rule behind admitAgentRequest admits the agent under its Mission (STACK's: lib/agent-account-request.ts,
+// beginAgentRuntime through the agent's own account), and an install has none, so an agent is refused there. The owner's
+// own call skips it.
+const AGENT_REQUESTS: Record<string, Admitted> = {
+  // The five policy writes share carryOut, which asks before it applies.
+  'PUT /v1/control-policies/default': { file: 'control-policies.ts', region: 'async function carryOut(', gate: 'admitAgentRequest(', sinks: ['services.controlPolicies.apply('] },
+  'PUT /v1/control-policies/agents/:agentId': { file: 'control-policies.ts', region: 'async function carryOut(', gate: 'admitAgentRequest(', sinks: ['services.controlPolicies.apply('] },
+  'DELETE /v1/control-policies/default': { file: 'control-policies.ts', region: 'async function carryOut(', gate: 'admitAgentRequest(', sinks: ['services.controlPolicies.apply('] },
+  'DELETE /v1/control-policies/agents/:agentId': { file: 'control-policies.ts', region: 'async function carryOut(', gate: 'admitAgentRequest(', sinks: ['services.controlPolicies.apply('] },
+  'POST /v1/control-policies/agents/:agentId/start-from-current-access': {
+    file: 'control-policies.ts', region: 'async function carryOut(', gate: 'admitAgentRequest(', sinks: ['services.controlPolicies.apply('],
+  },
+  'PUT /v1/pii/config': { file: 'pii-config.ts', region: "app.put('/v1/pii/config',", gate: 'admitAgentRequest(', sinks: ['services.operatorPiiConfig.upsert('] },
+  'DELETE /v1/pii/config': { file: 'pii-config.ts', region: "app.delete('/v1/pii/config',", gate: 'admitAgentRequest(', sinks: ['services.operatorPiiConfig.reset('] },
+  'DELETE /v1/detectors/:detector_key/config': {
+    file: 'detector-config.ts', region: 'app.delete<{ Params: { detector_key: string } }>(', gate: 'admitAgentRequest(', sinks: ['services.operatorDetectorConfig.reset('],
+  },
+  'POST /v1/services/grant': { file: 'services.ts', region: "app.post('/v1/services/grant',", gate: 'admitAgentRequest(', sinks: ['services.serviceConnection.grantAgentAccess('] },
+  'POST /v1/services/:id/allowed-hosts': {
+    file: 'services.ts', region: "'/v1/services/:id/allowed-hosts',", gate: 'admitAgentRequest(', sinks: ['services.serviceConnection.setAllowedHosts('],
+  },
+  'POST /v1/agents/register': { file: 'agents.ts', region: "'/v1/agents/register',", gate: 'admitAgentRequest(', sinks: ['services.agent.register('] },
+  'POST /v1/agents/setup': { file: 'agents.ts', region: "'/v1/agents/setup',", gate: 'admitAgentRequest(', sinks: ['services.agent.register(', 'services.serviceConnection.grantAgentAccess('] },
+  'PATCH /v1/agents/:id': { file: 'agents.ts', region: 'app.patch<{ Params: { id: string } }>(', gate: 'admitAgentRequest(', sinks: ['services.agent.update('] },
+  'DELETE /v1/agents/:id': {
+    file: 'agents.ts', region: 'app.delete<{ Params: { id: string } }>(', gate: 'admitAgentRequest(', sinks: ['services.agentAccounts.close(', 'services.agent.delete('],
+  },
+  'POST /v1/agents/:id/allowed-skills': { file: 'agents.ts', region: "'/v1/agents/:id/allowed-skills',", gate: 'admitAgentRequest(', sinks: ['services.agent.allowSkill('] },
+  'DELETE /v1/agents/:id/allowed-skills/:skillId': {
+    file: 'agents.ts', region: "'/v1/agents/:id/allowed-skills/:skillId',", gate: 'admitAgentRequest(', sinks: ['services.agent.disallowSkill('],
+  },
+  'PUT /v1/missions/:id/making-allowance': {
+    file: 'missions.ts', region: "'/v1/missions/:id/making-allowance',", gate: 'admitAgentRequest(', sinks: ['services.mission.setMakingAllowance('],
+  },
+  'POST /v1/missions/:id/recipients': { file: 'missions.ts', region: "'/v1/missions/:id/recipients',", gate: 'admitAgentRequest(', sinks: ['services.mission.addRecipientPins('] },
+  'POST /v1/fleets/:id/members/:agentId/revoke': {
+    file: 'fleets.ts', region: "'/v1/fleets/:id/members/:agentId/revoke',", gate: 'admitAgentRequest(', sinks: ['services.fleetRepo.withPolicy('],
+  },
+  // identity.ts declares the requirement routes; their handlers live in identity-flows/.
+  'POST /v1/services/:id/requirements': {
+    file: 'identity-flows/service-requirements.ts', region: 'export async function setServiceRequirement(', gate: 'admitAgentRequest(', sinks: ['services.identity.setServiceRequirement('],
+  },
+  'PUT /v1/services/:id/requirements': {
+    file: 'identity-flows/service-requirements.ts', region: 'export async function replaceServiceRequirement(', gate: 'admitAgentRequest(', sinks: ['services.identity.replaceServiceRequirement('],
+  },
+  'DELETE /v1/services/:id/requirements/:reqId': {
+    file: 'identity-flows/service-requirements.ts', region: 'export async function deleteServiceRequirement(', gate: 'admitAgentRequest(', sinks: ['services.identity.deleteServiceRequirement('],
+  },
+  'POST /v1/security-events/:id/resolve': {
+    file: 'security-events.ts', region: "'/v1/security-events/:id/resolve',", gate: 'admitAgentRequest(', sinks: ['services.securityEvent.resolveEvent('],
+  },
+};
+Object.assign(ADMITTED, AGENT_REQUESTS);
+
 ADMITTED['PUT /v1/llm/openrouter/*'] = OPENROUTER_ADMITTED;
 ADMITTED['PATCH /v1/llm/openrouter/*'] = OPENROUTER_ADMITTED;
 ADMITTED['DELETE /v1/llm/openrouter/*'] = OPENROUTER_ADMITTED;
@@ -123,7 +178,8 @@ const EXEMPT: Record<string, string> = {
   'POST /v1/identity/sso/handoff': 'human SSO login handoff; no agent principal',
   'GET /v1/identity/oidc/callback': 'public OIDC callback; the state token is the auth',
   // Tightening: always allowed, and most needed when a Mission is dead.
-  'PUT /v1/detectors/:detector_key/config': 'agents may only tighten detector config',
+  'PUT /v1/detectors/:detector_key/config': 'an agent tightens detector config at once; anything else it asks for through admitAgentRequest, which a person always approves',
+  'POST /v1/control-policies/simulate': 'a dry run against the agent\'s own policy or the default: nothing is counted, held or sent',
   'DELETE /v1/operator/inbound-webhooks/:id': 'tearing down egress is safety-increasing',
   'DELETE /v1/services/agents/:agentId/revoke': 'access revoke is tightening',
   // Fleet enrollment: proves who a worker is; it carries no Mission yet.

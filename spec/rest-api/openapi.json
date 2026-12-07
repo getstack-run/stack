@@ -663,9 +663,6 @@
         ],
         "summary": "POST /v1/agents/register",
         "x-stack-oauth-scope": "agents:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -705,9 +702,6 @@
         ],
         "summary": "POST /v1/agents/setup",
         "x-stack-oauth-scope": "agents:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -827,9 +821,6 @@
         ],
         "summary": "DELETE /v1/agents/:id",
         "x-stack-oauth-scope": "agents:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -898,9 +889,6 @@
         ],
         "summary": "PATCH /v1/agents/:id",
         "x-stack-oauth-scope": "agents:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -979,9 +967,6 @@
         ],
         "summary": "POST /v1/agents/:id/allowed-skills",
         "x-stack-oauth-scope": "agents:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -1019,9 +1004,6 @@
         ],
         "summary": "DELETE /v1/agents/:id/allowed-skills/:skillId",
         "x-stack-oauth-scope": "agents:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -3849,8 +3831,7 @@
         "summary": "DELETE /v1/control-policies/agents/:agentId",
         "x-stack-oauth-scope": "accounts:manage",
         "x-stack-gates": [
-          "denyAgentContexts",
-          "requireOperatorAdmin"
+          "ownerAdminOrAgentRequest"
         ],
         "security": [
           {
@@ -3900,7 +3881,6 @@
         "summary": "GET /v1/control-policies/agents/:agentId",
         "x-stack-oauth-scope": "accounts:manage",
         "x-stack-gates": [
-          "denyAgentContexts",
           "requireControlsGate"
         ],
         "security": [
@@ -3942,8 +3922,7 @@
         "summary": "PUT /v1/control-policies/agents/:agentId",
         "x-stack-oauth-scope": "accounts:manage",
         "x-stack-gates": [
-          "denyAgentContexts",
-          "requireOperatorAdmin"
+          "ownerAdminOrAgentRequest"
         ],
         "security": [
           {
@@ -3996,8 +3975,7 @@
         "summary": "POST /v1/control-policies/agents/:agentId/start-from-current-access",
         "x-stack-oauth-scope": "accounts:manage",
         "x-stack-gates": [
-          "denyAgentContexts",
-          "requireOperatorAdmin"
+          "ownerAdminOrAgentRequest"
         ],
         "security": [
           {
@@ -4041,8 +4019,7 @@
         "summary": "DELETE /v1/control-policies/default",
         "x-stack-oauth-scope": "accounts:manage",
         "x-stack-gates": [
-          "denyAgentContexts",
-          "requireOperatorAdmin"
+          "ownerAdminOrAgentRequest"
         ],
         "security": [
           {
@@ -4083,7 +4060,6 @@
         "summary": "GET /v1/control-policies/default",
         "x-stack-oauth-scope": "accounts:manage",
         "x-stack-gates": [
-          "denyAgentContexts",
           "requireControlsGate"
         ],
         "security": [
@@ -4111,8 +4087,7 @@
         "summary": "PUT /v1/control-policies/default",
         "x-stack-oauth-scope": "accounts:manage",
         "x-stack-gates": [
-          "denyAgentContexts",
-          "requireOperatorAdmin"
+          "ownerAdminOrAgentRequest"
         ],
         "security": [
           {
@@ -4154,7 +4129,6 @@
         "summary": "POST /v1/control-policies/simulate",
         "x-stack-oauth-scope": "accounts:manage",
         "x-stack-gates": [
-          "denyAgentContexts",
           "requireControlsGate"
         ],
         "security": [
@@ -4985,7 +4959,6 @@
         "summary": "DELETE /v1/detectors/:detector_key/config",
         "x-stack-oauth-scope": "detectors:write",
         "x-stack-gates": [
-          "denyAgentContexts",
           "requireControlsGate"
         ],
         "security": [
@@ -5613,9 +5586,8 @@
         "summary": "GET /v1/fleets/membership/:agentId",
         "x-stack-oauth-scope": "agents:read",
         "x-stack-gates": [
-          "denyAgentContexts",
-          "requireControlsGate",
-          "requireOperatorAdmin"
+          "ownerAdminOrAgentRequest",
+          "requireControlsGate"
         ],
         "security": [
           {
@@ -5935,9 +5907,8 @@
         "summary": "POST /v1/fleets/:id/members/:agentId/revoke",
         "x-stack-oauth-scope": "agents:write",
         "x-stack-gates": [
-          "denyAgentContexts",
-          "requireControlsGate",
-          "requireOperatorAdmin"
+          "ownerAdminOrAgentRequest",
+          "requireControlsGate"
         ],
         "security": [
           {
@@ -8719,8 +8690,7 @@
         "summary": "PUT /v1/missions/:id/making-allowance",
         "x-stack-oauth-scope": "missions:write",
         "x-stack-gates": [
-          "denyAgentContexts",
-          "requireOperatorAdmin"
+          "ownerAdminOrAgentRequest"
         ],
         "security": [
           {
@@ -9062,9 +9032,6 @@
         ],
         "summary": "POST /v1/missions/:id/recipients",
         "x-stack-oauth-scope": "missions:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -11891,7 +11858,6 @@
         "summary": "DELETE /v1/pii/config",
         "x-stack-oauth-scope": "pii:write",
         "x-stack-gates": [
-          "denyAgentContexts",
           "requireControlsGate"
         ],
         "security": [
@@ -11947,7 +11913,6 @@
         "summary": "PUT /v1/pii/config",
         "x-stack-oauth-scope": "pii:write",
         "x-stack-gates": [
-          "denyAgentContexts",
           "requireControlsGate"
         ],
         "security": [
@@ -12296,9 +12261,6 @@
         ],
         "summary": "POST /v1/security-events/:id/resolve",
         "x-stack-oauth-scope": "security-events:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -12667,9 +12629,6 @@
         ],
         "summary": "POST /v1/services/grant",
         "x-stack-oauth-scope": "services:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -12826,9 +12785,6 @@
         ],
         "summary": "POST /v1/services/:id/allowed-hosts",
         "x-stack-oauth-scope": "services:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -13058,9 +13014,6 @@
         ],
         "summary": "POST /v1/services/:id/requirements",
         "x-stack-oauth-scope": "services:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -13108,9 +13061,6 @@
         ],
         "summary": "PUT /v1/services/:id/requirements",
         "x-stack-oauth-scope": "services:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -13160,9 +13110,6 @@
         ],
         "summary": "DELETE /v1/services/:id/requirements/:reqId",
         "x-stack-oauth-scope": "services:write",
-        "x-stack-gates": [
-          "denyAgentContexts"
-        ],
         "security": [
           {
             "bearerAuth": []

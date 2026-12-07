@@ -31,7 +31,7 @@ export function registerFleetsTools(server: ToolRegistrar, ctx: ToolContext): vo
   server.tool('stack_list_fleets', controlsFeature("List fleet policies and their current limits."), fleetPage, async input => toolJson(await api('GET', `/v1/fleets${pageQuery(input)}`)));
   server.tool('stack_get_fleet', controlsFeature('Read one fleet policy and its shared usage.'), { policy_id: z.string() }, async ({ policy_id }) =>
     toolJson(await api('GET', `/v1/fleets/${encodeURIComponent(policy_id)}`)));
-  server.tool('stack_get_fleet_membership', controlsFeature('Read the fleet policy an agent belongs to.'), { agent_id: z.string() }, async ({ agent_id }) =>
+  server.tool('stack_get_fleet_membership', controlsFeature('Read the fleet policy an agent belongs to. The owner, or an agent reading its own membership.'), { agent_id: z.string() }, async ({ agent_id }) =>
     toolJson(await api('GET', `/v1/fleets/membership/${encodeURIComponent(agent_id)}`)));
   server.tool('stack_activate_fleet', controlsFeature(`Create a fleet policy that sets the connections, actions and limits a fleet may use. Activation requires operator approval. ${approvalFlow} A repeated call with the same idempotency key does not create a second policy.`), { policy: FleetPolicyInput, idempotency_key: z.string().min(8).max(128),
     governance_approval_id: z.string().optional() }, async ({ policy, idempotency_key, governance_approval_id }) =>
@@ -45,7 +45,7 @@ export function registerFleetsTools(server: ToolRegistrar, ctx: ToolContext): vo
         ...(governance_approval_id ? { 'X-Governance-Approval': governance_approval_id } : {}) })));
   server.tool('stack_list_fleet_members', controlsFeature("List the agents enrolled under a fleet policy."), { policy_id: z.string(), ...fleetPage }, async ({ policy_id, ...input }) =>
     toolJson(await api('GET', `/v1/fleets/${encodeURIComponent(policy_id)}/members${pageQuery(input)}`)));
-  server.tool('stack_revoke_fleet_member', controlsFeature("Revoke one agent's membership in a fleet."), { policy_id: z.string(), agent_id: z.string() }, async ({ policy_id, agent_id }) =>
+  server.tool('stack_revoke_fleet_member', controlsFeature("Revoke one agent's membership in a fleet. An agent may ask to leave a fleet itself only, which narrows: done at once under trust_agents and approved by the owner in their chat app under ask_first."), { policy_id: z.string(), agent_id: z.string() }, async ({ policy_id, agent_id }) =>
     toolJson(await api('POST', `/v1/fleets/${encodeURIComponent(policy_id)}/members/${encodeURIComponent(agent_id)}/revoke`, {})));
   server.tool('stack_revoke_fleet', controlsFeature("Revoke a fleet policy. Its agents lose permission to continue work through STACK."), { policy_id: z.string() }, async ({ policy_id }) =>
     toolJson(await api('POST', `/v1/fleets/${encodeURIComponent(policy_id)}/revoke`, {})));

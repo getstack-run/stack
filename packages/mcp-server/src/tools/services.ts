@@ -126,7 +126,7 @@ export function registerServicesTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_grant_agent_access',
-    `Create or replace an agent's grant on a service connection. A new grant, or any expansion of scopes, constraints or data-flow authority, requires human approval. ${approvalFlow} Pure narrowing applies immediately. Active Passports are checked against the current grant on their next STACK verification. With controls on and a policy of the agent's own that lists connections, the same approval also lists the service in that policy and the response carries policy_listed (policy_id, revision). When the policy in force is the account's default, which governs other agents too, it is not edited: the grant is made but the connection is not callable until a revision of that policy lists it, the response carries control_policy (policy_id, policy_revision, revision_needed, message), and a call on the connection is refused with CONTROL_DENIED reason connection_not_listed until a person adds it, a loosening they approve in their browser. The named-intent catalog is returned by stack_list_intents.`,
+    `Create or replace an agent's grant on a service connection. A new grant, or any expansion of scopes, constraints or data-flow authority, requires human approval. ${approvalFlow} Pure narrowing applies immediately. An agent may ask for a grant to itself only (agent_id its own id; another agent is refused): one that widens its access is always approved by the owner in their chat app first, every part listed, and one within what it holds is done at once under trust_agents and approved by the owner in their chat app under ask_first. Active Passports are checked against the current grant on their next STACK verification. With controls on and a policy of the agent's own that lists connections, the same approval also lists the service in that policy and the response carries policy_listed (policy_id, revision). When the policy in force is the account's default, which governs other agents too, it is not edited: the grant is made but the connection is not callable until a revision of that policy lists it, the response carries control_policy (policy_id, policy_revision, revision_needed, message), and a call on the connection is refused with CONTROL_DENIED reason connection_not_listed until a person adds it, a loosening they approve in their browser. The named-intent catalog is returned by stack_list_intents.`,
     {
       agent_id: z.string().describe('Agent ID'),
       service_connection_id: z.string().describe('Service connection ID'),
@@ -210,7 +210,7 @@ export function registerServicesTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_revoke_agent_access',
-    'Revoke every service grant held by an agent.',
+    'Revoke every service grant held by an agent. An agent may give up its own grants, at once; another agent\'s it may not touch.',
     {
       agent_id: z.string().describe('Agent ID to revoke'),
     },

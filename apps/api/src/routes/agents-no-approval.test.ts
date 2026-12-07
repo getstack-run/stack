@@ -1,9 +1,12 @@
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ForbiddenError } from '@stack/shared';
 import { createErrorHandler } from '../middleware/error-handler.js';
 
 const context = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 const stepUp = vi.hoisted(() => ({ inputs: [] as unknown[], refuse: null as Error | null }));
+// The deployment's rule for an agent's request (`lib/agent-request.ts`): none on an install, a recorder here.
+const asked = vi.hoisted(() => ({ gate: undefined as ((...args: unknown[]) => Promise<void>) | undefined, inputs: [] as Array<Record<string, unknown>> }));
 vi.mock('../middleware/auth.js', () => ({
   createAuthMiddleware: () => async (request: object) => Object.assign(request, context.current),
   createEnrollmentAuthMiddleware: () => async (request: object) => Object.assign(request, context.current),
@@ -21,8 +24,8 @@ import { registerAgentRoutes } from './agents.js';
 
 /**
  * Registering an agent and allowing a skill for one need no person's approval: the owner's own session, key or OAuth
- * sign-in does them directly. An agent's context never reaches either route, and a read-only member may not make
- * them, whatever settings the agent starts with. Both used to be gated by a governance step-up (`agent_register`,
+ * sign-in does them directly. An agent may only ask for either (a helper agent, or a skill for itself), and a person
+ * always approves it; a read-only member may not make them, whatever settings the agent starts with. Both used to be gated by a governance step-up (`agent_register`,
  * `agent_skill_allow`).
  */
 
@@ -37,14 +40,26 @@ function app() {
       allowSkill: vi.fn(async () => ({ ...AGENT, allowed_skills: ['skl_1'] })),
       getById: vi.fn(async () => ({ ...AGENT, status: 'active', skill_access_mode: 'none', allowed_skills: [], eval_traffic: false })),
       update: vi.fn(async () => AGENT),
+      assertCanRegister: vi.fn(async () => undefined),
     },
     audit: { write: vi.fn(async () => undefined) },
+    registries: { agentRequests: { get: () => asked.gate } },
   };
   registerAgentRoutes(server, services as never);
   return { server, services };
 }
 
+/** A deployment that lets an agent ask, recording what it was asked; `refuse` stands for its own refusal (no Mission). */
+function deploymentAsks(refuse?: Error) {
+  asked.gate = async (_services, _request, input) => {
+    asked.inputs.push(input as Record<string, unknown>);
+    if (refuse) throw refuse;
+  };
+}
+
 afterEach(() => {
+  asked.gate = undefined;
+  asked.inputs.length = 0;
   stepUp.refuse = null;
   stepUp.inputs.length = 0;
   context.current = {};
@@ -76,10 +91,29 @@ describe('POST /v1/agents/register', () => {
     expect(services.agent.register).not.toHaveBeenCalled();
   });
 
-  it('refuses an agent\'s own context, and registers nothing', async () => {
+  it('refuses an agent\'s own context where the deployment has no rule for its requests, and registers nothing', async () => {
     context.current = { operatorId: 'op_1', operatorTier: 'free', agentId: 'agt_1' };
     const { server, services } = app();
     const response = await server.inject({ method: 'POST', url: '/v1/agents/register', payload: { name: 'invoice-bot' } });
+    expect(response.statusCode).toBe(403);
+    expect(services.agent.register).not.toHaveBeenCalled();
+  });
+
+  it('lets an agent ask for a helper agent, which a person always approves: a new agent is the whole customer\'s', async () => {
+    deploymentAsks();
+    context.current = { operatorId: 'op_1', operatorTier: 'free', agentId: 'agt_1' };
+    const { server, services } = app();
+    const response = await server.inject({ method: 'POST', url: '/v1/agents/register', payload: { name: 'helper-bot' } });
+    expect(response.statusCode).toBe(201);
+    expect(asked.inputs).toEqual([expect.objectContaining({ kind: 'agent.register', agentId: null, alwaysAsk: true })]);
+    expect(services.agent.register).toHaveBeenCalledTimes(1);
+  });
+
+  it('registers nothing when the deployment refuses the agent (no Mission) or holds it for a person', async () => {
+    deploymentAsks(new ForbiddenError('No live Mission.'));
+    context.current = { operatorId: 'op_1', operatorTier: 'free', agentId: 'agt_1' };
+    const { server, services } = app();
+    const response = await server.inject({ method: 'POST', url: '/v1/agents/register', payload: { name: 'helper-bot' } });
     expect(response.statusCode).toBe(403);
     expect(services.agent.register).not.toHaveBeenCalled();
   });
@@ -198,7 +232,36 @@ describe('POST /v1/agents/:id/allowed-skills', () => {
     expect(services.agent.allowSkill).not.toHaveBeenCalled();
   });
 
-  it('refuses an agent\'s own context, so an agent cannot widen its own skills', async () => {
+  it('refuses an agent\'s own context where the deployment has no rule for its requests', async () => {
+    context.current = { operatorId: 'op_1', agentId: 'agt_1' };
+    const { server, services } = app();
+    const response = await server.inject({ method: 'POST', url: '/v1/agents/agt_1/allowed-skills', payload: { skill_id: 'skl_1' } });
+    expect(response.statusCode).toBe(403);
+    expect(services.agent.allowSkill).not.toHaveBeenCalled();
+  });
+
+  it('lets an agent ask to be allowed a skill itself, always for a person to approve', async () => {
+    deploymentAsks();
+    context.current = { operatorId: 'op_1', agentId: 'agt_1' };
+    const { server, services } = app();
+    const response = await server.inject({ method: 'POST', url: '/v1/agents/agt_1/allowed-skills', payload: { skill_id: 'skl_1' } });
+    expect(response.statusCode).toBe(200);
+    expect(asked.inputs).toEqual([expect.objectContaining({ kind: 'agent.skill_allow', agentId: 'agt_1', alwaysAsk: true })]);
+    expect(services.agent.allowSkill).toHaveBeenCalledWith('agt_1', 'op_1', 'skl_1');
+  });
+
+  it('refuses an agent asking for a skill for another agent, before the deployment is asked', async () => {
+    deploymentAsks();
+    context.current = { operatorId: 'op_1', agentId: 'agt_2' };
+    const { server, services } = app();
+    const response = await server.inject({ method: 'POST', url: '/v1/agents/agt_1/allowed-skills', payload: { skill_id: 'skl_1' } });
+    expect(response.statusCode).toBe(403);
+    expect(asked.inputs).toEqual([]);
+    expect(services.agent.allowSkill).not.toHaveBeenCalled();
+  });
+
+  it('allows nothing when the deployment refuses the agent (no Mission)', async () => {
+    deploymentAsks(new ForbiddenError('No live Mission.'));
     context.current = { operatorId: 'op_1', agentId: 'agt_1' };
     const { server, services } = app();
     const response = await server.inject({ method: 'POST', url: '/v1/agents/agt_1/allowed-skills', payload: { skill_id: 'skl_1' } });

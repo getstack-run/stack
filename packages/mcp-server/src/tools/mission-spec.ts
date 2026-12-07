@@ -144,10 +144,10 @@ export const missionSpecShape = {
       'When provided, validates intent_services is a subset of these. Typically passed at passport-issue time; can be omitted for standalone-mission flows.',
     ),
   recipients: MissionRecipientList.optional().describe(
-    'Who this Mission may send to (exact addresses, numbers or ids), applied at every recipient field a send names, a recipient inside the URL included (the path or one of its segments, such as a channel id). A policy rule that leaves recipients to each Mission allows a send only to these. A recipient listed twice is kept once. The owner can add more to a running Mission.',
+    'Who this Mission may send to (exact addresses, numbers or ids), applied at every recipient field a send names, a recipient inside the URL included (the path or one of its segments, such as a channel id). A policy rule that leaves recipients to each Mission allows a send only to these. A recipient listed twice is kept once. More can be added to a running Mission: the agent asks with stack_add_mission_recipients, and a person approves it.',
   ),
   recipient_pins: MissionRecipientPins.optional().describe(
-    'Recipient pins for a policy rule that leaves recipients to each Mission: a list of up to 64 { path, op, value }. path is "*" (every recipient field a send names, the URL path included) or a request field such as body.to or url.pathname; op is eq (one exact value) or in (a list of exact values, up to 1,000 recipients); one pin per path. The owner can add more to a running Mission.',
+    'Recipient pins for a policy rule that leaves recipients to each Mission: a list of up to 64 { path, op, value }. path is "*" (every recipient field a send names, the URL path included) or a request field such as body.to or url.pathname; op is eq (one exact value) or in (a list of exact values, up to 1,000 recipients); one pin per path. More can be added to a running Mission: the agent asks with stack_add_mission_recipients, and a person approves it.',
   ),
   reply_to_message: z
     .string()

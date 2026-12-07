@@ -124,9 +124,11 @@ export function registerIdentityRoutes(app: FastifyInstance, services: Services)
     },
   );
 
+  // The writes: the owner or an admin member, or an agent asking (`lib/agent-request.ts`, in the handlers): adding a
+  // requirement goes through under the trust switch, and changing or removing one always waits for a person.
   app.post<{ Params: { id: string } }>(
     '/v1/services/:id/requirements',
-    { preHandler: [auth, denyAgentContexts] },
+    { preHandler: [auth] },
     async (request, reply) => {
       return setServiceRequirement(request, reply, services);
     },
@@ -134,7 +136,7 @@ export function registerIdentityRoutes(app: FastifyInstance, services: Services)
 
   app.put<{ Params: { id: string } }>(
     '/v1/services/:id/requirements',
-    { preHandler: [auth, denyAgentContexts] },
+    { preHandler: [auth] },
     async (request, reply) => {
       return replaceServiceRequirement(request, reply, services);
     },
@@ -142,7 +144,7 @@ export function registerIdentityRoutes(app: FastifyInstance, services: Services)
 
   app.delete<{ Params: { id: string; reqId: string } }>(
     '/v1/services/:id/requirements/:reqId',
-    { preHandler: [auth, denyAgentContexts] },
+    { preHandler: [auth] },
     async (request, reply) => {
       return deleteServiceRequirement(request, reply, services);
     },

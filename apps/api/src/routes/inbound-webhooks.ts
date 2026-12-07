@@ -21,8 +21,11 @@ export function registerInboundWebhookRoutes(app: FastifyInstance, services: Ser
   // to take away from it. `assertPublicUrl` on the URL is an SSRF guard, not an
   // authorization one — an attacker's server is a perfectly public address.
   //
-  // So nomination is governance, and leaves the operational allowlist. Revoke
-  // (DELETE, below) stays agent-reachable: tearing down your own egress is
+  // So nomination is governance, and leaves the operational allowlist. Creating
+  // one also answers its signing secret, which is never answered to an agent,
+  // and an engine route has no way to send it to the owner instead, so creating
+  // and rotating stay the owner's. Revoke (DELETE, below) stays agent-reachable
+  // for the agent's own webhooks: tearing down your own egress is
   // safety-increasing, per the asymmetry rule.
   app.post('/v1/operator/inbound-webhooks', { preHandler: [auth, denyAgentContexts] }, async (request, reply) => {
     const input = CreateInboundWebhookInput.parse(request.body);
@@ -91,6 +94,12 @@ export function registerInboundWebhookRoutes(app: FastifyInstance, services: Ser
     '/v1/operator/inbound-webhooks/:id',
     { preHandler: auth },
     async (request, reply) => {
+      // Revoking only narrows, so an agent tears down a webhook of its own at once; another agent's it may not touch,
+      // and it reads the same as one that does not exist.
+      if (request.agentId !== undefined) {
+        const webhook = await services.inboundWebhooks.get(request.params.id, request.operatorId);
+        if (webhook.agent_id !== request.agentId) throw new NotFoundError('inbound_webhook', request.params.id);
+      }
       const start = Date.now();
       const result = await services.inboundWebhooks.revoke(request.params.id, request.operatorId);
       await services.audit.write({

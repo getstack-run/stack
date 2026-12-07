@@ -3,7 +3,8 @@ import { auditCtx } from '../middleware/audit.js';
 import { denyAgentContexts } from '../middleware/require-platform.js';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
-import { NotFoundError, ForbiddenError, InvalidRequestError, summarizeSecurityEventsAnswer } from '@stack/shared';
+import { NotFoundError, ForbiddenError, InvalidRequestError, oneLine, summarizeSecurityEventsAnswer } from '@stack/shared';
+import { admitAgentRequest } from '../lib/agent-request.js';
 
 export function registerSecurityEventRoutes(app: FastifyInstance, services: Services) {
   const auth = createAuthMiddleware(services);
@@ -92,14 +93,29 @@ export function registerSecurityEventRoutes(app: FastifyInstance, services: Serv
     },
   );
 
-  // Resolve (mark as reviewed)
+  // Resolve (mark as reviewed). The owner, or the agent an event is about asking for it (`lib/agent-request.ts`): it
+  // clears a finding against itself, so a person always approves. An event about another agent, or about none, it may
+  // not ask about, and that reads the same as one that does not exist.
   app.post<{ Params: { id: string } }>(
     '/v1/security-events/:id/resolve',
-    { preHandler: [auth, denyAgentContexts] },
+    { preHandler: [auth] },
     async (request) => {
       const start = Date.now();
       if (request.memberId) {
         throw new ForbiddenError('Security events require operator access');
+      }
+      if (request.agentId !== undefined) {
+        const event = await services.securityEvent.getById(request.params.id);
+        if (!event || event.operator_id !== request.operatorId || event.agent_id !== request.agentId) {
+          throw new NotFoundError('SecurityEvent', request.params.id);
+        }
+        await admitAgentRequest(services, request, {
+          kind: 'security_event.resolve',
+          agentId: request.agentId,
+          what: `marking the security event ${request.params.id} about itself (${oneLine(event.signal_type)}, ${oneLine(event.severity)}) as resolved`,
+          payload: { event_id: request.params.id },
+          alwaysAsk: true,
+        });
       }
 
       const result = await services.securityEvent.resolveEvent(request.params.id, request.operatorId);

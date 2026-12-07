@@ -30,7 +30,7 @@ export function registerMissionsTools(server: ToolRegistrar, ctx: ToolContext): 
   // ─── Mission tools ─────────────────────────────────────────────────
   server.tool(
     'stack_open_mission',
-    "Open a Mission with the access and limits needed for a job and return its mission_id (ms_*). Every Passport is issued for exactly one Mission, named at issuance as mission_ids: [mission_id]. agent_id assigns the Mission to one agent. A fleet agent supplies its fleet policy and requested access instead. Completing or revoking the Mission revokes every Passport bound to it. recipients, recipient_pins and reply_to_message set who the Mission may send to, for a policy rule that leaves recipients to each Mission; an agent woken by an incoming message passes that message's id as reply_to_message to reply to its sender and no one else. The agent cannot change them; only the owner can add to them. Opening a Mission is not metered; issuing its Passport is.",
+    "Open a Mission with the access and limits needed for a job and return its mission_id (ms_*). Every Passport is issued for exactly one Mission, named at issuance as mission_ids: [mission_id]. agent_id assigns the Mission to one agent. A fleet agent supplies its fleet policy and requested access instead. Completing or revoking the Mission revokes every Passport bound to it. recipients, recipient_pins and reply_to_message set who the Mission may send to, for a policy rule that leaves recipients to each Mission; an agent woken by an incoming message passes that message's id as reply_to_message to reply to its sender and no one else. The agent cannot narrow or replace them; it may ask to add to them with stack_add_mission_recipients, and a person approves it. Opening a Mission is not metered; issuing its Passport is.",
     {
       ...z.object(FleetMissionStartInput.shape).partial().omit({ intent_summary: true, expected_output_shape: true }).shape,
       ...missionSpecShape,
@@ -155,7 +155,7 @@ export function registerMissionsTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_set_mission_making_allowance',
-    "Set what the owner pre-approves of a running Mission's print-on-demand making orders, in cents across all of them (an agent account's standing Mission included). An order its agent places under the Mission that fits in what is left is approved without asking; one that does not waits for the owner as before. null removes the pre-approval. The owner or an admin only. Not metered. Returns the Mission.",
+    "Set what the owner pre-approves of a running Mission's print-on-demand making orders, in cents across all of them (an agent account's standing Mission included). An order its agent places under the Mission that fits in what is left is approved without asking; one that does not waits for the owner as before. null removes the pre-approval. The owner or an admin. The agent the Mission was opened for may ask for it on its own Mission only, and the owner always approves it in their chat app first. Not metered. Returns the Mission.",
     {
       mission_id: z.string().regex(/^ms_[\w-]+$/).describe('Mission id (ms_*).'),
       making_orders_up_to_cents: z.number().int().nonnegative().nullable().describe('The amount in cents across the Mission\'s orders, or null for none.'),
@@ -222,7 +222,7 @@ export function registerMissionsTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_add_mission_recipients',
-    'Add who a running Mission may send to, for a policy rule that leaves recipients to each Mission: recipients, recipient_pins and reply_to_message, the same as at open, merged into the pins the Mission has (a pin on a field it already pins adds its values). Nothing already pinned is taken away. The owner\'s call; an agent cannot add to its own Mission. Returns mission_id and the recipient_pins the Mission holds now. A Mission that has ended answers 409.',
+    'Add who a running Mission may send to, for a policy rule that leaves recipients to each Mission: recipients, recipient_pins and reply_to_message, the same as at open, merged into the pins the Mission has (a pin on a field it already pins adds its values). Nothing already pinned is taken away. The owner\'s call; the agent the Mission was opened for may ask to add to its own Mission only, and the owner always approves it in their chat app first. Returns mission_id and the recipient_pins the Mission holds now. A Mission that has ended answers 409.',
     {
       mission_id: z.string().regex(/^ms_[\w-]+$/).describe('Mission id (ms_*).'),
       recipients: missionSpecShape.recipients,

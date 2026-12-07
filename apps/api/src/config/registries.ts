@@ -16,6 +16,7 @@ import type {
   ReceiverDirectory,
 } from '@stack/vault';
 import type { OutputDelivery } from '../routes/llm-gateway/openrouter/delivery.js';
+import type { AgentRequestGate } from '../lib/agent-request.js';
 export type { ArchiveErasePrefix, OperatorDeleteStep, ReceiverDirectory };
 
 /**
@@ -233,6 +234,12 @@ export class EngineRegistries {
    * keeps digests of it so an account message that repeats it word for word is refused.
    */
   readonly systemPromptObservers = new SealedList<SystemPromptObserver>('system prompt observers');
+  /**
+   * The rule for an agent asking for a change that used to be the owner's alone (`lib/agent-request.ts`), under the one key
+   * `AGENT_REQUEST_GATE`. The engine has none, so an agent is refused there; STACK's deployment admits the agent under its
+   * account's Mission, asks the decider and, under the trust switch, the owner in their chat app.
+   */
+  readonly agentRequests = new SealedMap<AgentRequestGate>('agent requests');
 
   private all(): ReadonlyArray<{ seal(): void; readonly sealed: boolean }> {
     return [
@@ -256,6 +263,7 @@ export class EngineRegistries {
       this.accessGates,
       this.outputDeliveries,
       this.systemPromptObservers,
+      this.agentRequests,
     ];
   }
 

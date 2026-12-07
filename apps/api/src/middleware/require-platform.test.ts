@@ -458,6 +458,29 @@ describe('structural - every mutating route of the engine denies agent contexts 
     // scope. Provisioning lands at the connection's configured default role,
     // which an operator-admin set, and a revoked member is refused outright.
     '/v1/identity/sso/handoff',
+    // An agent asks STACK for a change to its own settings, or for one that reaches past it (lib/agent-request.ts).
+    // Each handler calls admitAgentRequest before it changes anything: an agent naming another agent is refused, the
+    // deployment's rule decides (an install has none, so every agent is refused there as before), a change that loosens
+    // a guard always waits for a person's yes in the chat, and a change to the whole customer (the default policy, the
+    // PII and detector settings, a connection's hosts, a new agent) always does. The owner's own path is unchanged.
+    '/v1/control-policies/default',
+    '/v1/control-policies/agents/:agentId',
+    '/v1/control-policies/agents/:agentId/start-from-current-access',
+    '/v1/control-policies/simulate', // a dry run against the agent's own policy or the default: nothing is counted, held or sent
+    '/v1/pii/config',
+    '/v1/services/grant', // its own access only; a widening always asks
+    '/v1/services/:id/allowed-hosts', // only an agent holding a grant on the connection; always asks
+    '/v1/agents/register', // a helper agent; always asks
+    '/v1/agents/setup', // a helper agent with grants and hosts; always asks
+    '/v1/agents/:id', // itself only: a weaker setting or wider skills always asks; retiring closes its account only with a yes
+    '/v1/agents/:id/allowed-skills', // itself only; always asks
+    '/v1/agents/:id/allowed-skills/:skillId', // itself only, giving up a skill
+    '/v1/missions/:id/making-allowance', // a Mission opened for it only; always asks
+    '/v1/missions/:id/recipients', // a Mission opened for it only; always asks
+    '/v1/fleets/:id/members/:agentId/revoke', // leaving a fleet itself: narrows
+    '/v1/services/:id/requirements', // adding one where there is none narrows; any other change always asks
+    '/v1/services/:id/requirements/:reqId', // removing one always asks
+    '/v1/security-events/:id/resolve', // an event about itself only; always asks
   ]);
 
   it('classifies every mutating route', () => {
@@ -517,18 +540,20 @@ describe('structural - governance step-up', () => {
   const governanceSrc = engineRoutes.read('governance.ts');
   const authSrc = readFileSync(join(here, 'auth.ts'), 'utf8');
 
-  it('detector PUT is direction-gated for agents: classifies the delta and denies non-tightening agent writes', () => {
+  it('detector PUT is direction-gated for agents: classifies the delta, and a non-tightening agent write waits for a person', () => {
     expect(detectorSrc).toContain('classifyUpsert');
     expect(detectorSrc).toMatch(/delta\.direction !== 'tightening'/);
+    const putBlock = detectorSrc.slice(detectorSrc.indexOf('app.put'), detectorSrc.indexOf('app.delete'));
+    expect(putBlock).toMatch(/admitAgentRequest\([\s\S]*?agentId: null,[\s\S]*?alwaysAsk: true/);
   });
 
   it('detector settings are a controls feature with no approval: a customer with controls changes and resets them directly', () => {
     expect(detectorSrc).not.toContain('enforceGovernanceStepUp');
     expect(detectorSrc).not.toContain('planRules');
     expect(detectorSrc.match(/requireControls\(services, 'detector_settings'\)/g)).toHaveLength(2);
-    // The DELETE route keeps agent contexts out: a reset's direction is not knowable up front.
+    // An agent may only ask for a reset, and a person always approves: a reset's direction is not knowable up front.
     const deleteBlock = detectorSrc.slice(detectorSrc.indexOf('app.delete'));
-    expect(deleteBlock).toContain('denyAgentContexts');
+    expect(deleteBlock).toMatch(/admitAgentRequest\([\s\S]*?agentId: null,[\s\S]*?alwaysAsk: true/);
   });
 
   it('review decide gates ONLY the approve direction', () => {
@@ -572,6 +597,9 @@ describe('structural - every read of the engine keeps an agent to itself, or is 
     '/v1/auth/context': 'the context of the caller\'s own credential, nothing of anyone else',
     '/v1/services/templates': 'the credential templates and the service catalogue: the same for every account, no owner data',
     '/v1/services': 'the service catalogue: the same for every account, no owner data',
+    '/v1/control-policies/default': 'the default control policy an agent without its own falls back to: names no agent',
+    '/v1/control-policies/agents/:agentId': "an agent reads its own policy only; another agent's is refused (ownPolicyOnly)",
+    '/v1/fleets/membership/:agentId': "an agent reads its own fleet membership only; another agent's is refused (ownMembershipOnly)",
   };
 
   it('reads a /* or // inside a string, a template or a regular expression as code, so no route hides behind one', () => {

@@ -18,6 +18,9 @@ const browserApproval = 'Tightening applies at once. Loosening a policy, and del
 
 const narrowsOnly = 'A policy only narrows what a connection grant already allows: it refuses, holds an action for a person, or limits it, and never opens anything.';
 
+// An agent asks for a change to its own policy on the same routes; the owner approves in their chat app where asked.
+const agentMayAsk = 'The owner or an admin. An agent may ask about its own policy only (agent_id its own id; another agent is refused): tightening is done at once under trust_agents and approved by the owner in their chat app under ask_first, and loosening or deleting it is always approved by the owner in their chat app first. A change to the default policy is every agent\'s, so the owner always approves an agent\'s request for it in their chat app first.';
+
 const governanceApproval = z.string().optional().describe('Approval id (gvr_*) from a GOVERNANCE_APPROVAL_REQUIRED response, once the person approved it in their browser');
 const approvalHeader = (approvalId: string | undefined) => (approvalId ? { 'X-Governance-Approval': approvalId } : undefined);
 const agentId = PolicyAgentParams.shape.agentId;
@@ -66,7 +69,7 @@ export function registerControlPolicyTools(server: ToolRegistrar, ctx: ToolConte
 
   server.tool(
     'stack_get_control_policy',
-    controlsFeature(`Get one policy. With agent_id: that agent's own policy (null when it has none) and in_force, the policy that applies to it now (its own, else the default) with its id, revision and source, plus controls_enabled. Without agent_id: the default policy, or a not-found error when there is none. Operator only.`),
+    controlsFeature(`Get one policy. With agent_id: that agent's own policy (null when it has none) and in_force, the policy that applies to it now (its own, else the default) with its id, revision and source, plus controls_enabled. Without agent_id: the default policy, or a not-found error when there is none. The owner, or an agent reading its own policy or the default it falls back to.`),
     { agent_id: optionalAgent },
     async ({ agent_id }) =>
       toolJson(
@@ -78,7 +81,7 @@ export function registerControlPolicyTools(server: ToolRegistrar, ctx: ToolConte
 
   server.tool(
     'stack_set_control_policy',
-    `Create or revise a policy, for one agent or, without agent_id, the account's default. definition holds connections (which connections a call may use, with allow, review or deny rules), actions (a stance per action kind), recipients (allowed email addresses, texts and calls: each a list, or "per_mission"), spend (a ceiling per action, counters per day, month or Mission, and concurrency), review (hold above an amount) and surfaces (models, browser, card, wallet, workspace and tools). A section left out places no limit. ${narrowsOnly} Controls must be on, else CONTROLS_NOT_ENABLED. A rule that allows a send without naming who receives it fails with UNBOUNDED_SEND_RULE: bind the recipient fields in the rule, or set the rule's recipients to "per_mission" so each Mission names them. Recipients set per job: a connection rule with effect allow set to "per_mission" allows a send only in a Mission that names the recipients exactly (recipients, recipient_pins or reply_to_message when the Mission opens), and only to them. A Mission that does not name them is refused with recipients_not_pinned; a send to someone it did not name is refused with recipient_not_allowed. A delegated Passport carries the same Mission, so these rules apply to it too. The account's own recipients.email, recipients.sms and recipients.call may also be "per_mission": a send, text or call then names the stored message it answers (reply_to_message) and goes only to whoever wrote that message (a reply with reply_all also reaches the original's own To and Cc). One that names no message is refused with recipients_not_pinned, a recipient other than the sender with recipient_not_allowed, and an id that is not one of the account's received messages with NOT_FOUND. Changing a list to "per_mission", or back, is a loosening; setting "per_mission" where there was no rule is a tightening. Operator only. ${browserApproval} Returns change (create, tighten, loosen or unchanged) and the policy.`,
+    `Create or revise a policy, for one agent or, without agent_id, the account's default. definition holds connections (which connections a call may use, with allow, review or deny rules), actions (a stance per action kind), recipients (allowed email addresses, texts and calls: each a list, or "per_mission"), spend (a ceiling per action, counters per day, month or Mission, and concurrency), review (hold above an amount) and surfaces (models, browser, card, wallet, workspace and tools). A section left out places no limit. ${narrowsOnly} Controls must be on, else CONTROLS_NOT_ENABLED. A rule that allows a send without naming who receives it fails with UNBOUNDED_SEND_RULE: bind the recipient fields in the rule, or set the rule's recipients to "per_mission" so each Mission names them. Recipients set per job: a connection rule with effect allow set to "per_mission" allows a send only in a Mission that names the recipients exactly (recipients, recipient_pins or reply_to_message when the Mission opens), and only to them. A Mission that does not name them is refused with recipients_not_pinned; a send to someone it did not name is refused with recipient_not_allowed. A delegated Passport carries the same Mission, so these rules apply to it too. The account's own recipients.email, recipients.sms and recipients.call may also be "per_mission": a send, text or call then names the stored message it answers (reply_to_message) and goes only to whoever wrote that message (a reply with reply_all also reaches the original's own To and Cc). One that names no message is refused with recipients_not_pinned, a recipient other than the sender with recipient_not_allowed, and an id that is not one of the account's received messages with NOT_FOUND. Changing a list to "per_mission", or back, is a loosening; setting "per_mission" where there was no rule is a tightening. ${agentMayAsk} ${browserApproval} Returns change (create, tighten, loosen or unchanged) and the policy.`,
     {
       agent_id: optionalAgent,
       definition: PolicyDefinition,
@@ -98,7 +101,7 @@ export function registerControlPolicyTools(server: ToolRegistrar, ctx: ToolConte
 
   server.tool(
     'stack_delete_control_policy',
-    `Delete a policy, for one agent or, without agent_id, the account's default. The agent then falls back to the default policy, or to no policy, which loosens the controls. Operator only. ${browserApproval} Returns change delete and policy null.`,
+    `Delete a policy, for one agent or, without agent_id, the account's default. The agent then falls back to the default policy, or to no policy, which loosens the controls. ${agentMayAsk} ${browserApproval} Returns change delete and policy null.`,
     {
       agent_id: optionalAgent,
       expected_revision: DeleteControlPolicyQuery.shape.expected_revision.describe('The revision you read; a stale revision fails with a conflict'),
@@ -117,7 +120,7 @@ export function registerControlPolicyTools(server: ToolRegistrar, ctx: ToolConte
 
   server.tool(
     'stack_policy_start_from_current_access',
-    `Create a policy for an agent that equals what its connection grants allow today, as the place to start narrowing. It changes no outcome until it is tightened. It fails with a conflict when the agent already has a policy, and with CONTROLS_NOT_ENABLED when controls are off. Starting one that allows more than the default policy now in force counts as a loosening. Operator only. ${browserApproval} Returns change and the policy.`,
+    `Create a policy for an agent that equals what its connection grants allow today, as the place to start narrowing. It changes no outcome until it is tightened. It fails with a conflict when the agent already has a policy, and with CONTROLS_NOT_ENABLED when controls are off. Starting one that allows more than the default policy now in force counts as a loosening. ${agentMayAsk} ${browserApproval} Returns change and the policy.`,
     {
       agent_id: agentId.describe('The agent (agt_*) to start a policy for'),
       governance_approval_id: governanceApproval,
@@ -128,7 +131,7 @@ export function registerControlPolicyTools(server: ToolRegistrar, ctx: ToolConte
 
   server.tool(
     'stack_simulate_control_policy',
-    controlsFeature(`Try one call against a policy to see the result before an agent makes it. Name agent_id to try the policy in force for that agent, or give a definition to try a draft instead. Nothing is counted, held or sent, and no money moves. ${refusalEvidence} Returns verdict (allow, review or deny), policy (id, revision and source: agent, default or draft), refusal, message, limits (each counter that applies with what is used and remaining), controls_enabled and checked (whether this action kind is checked). Operator only.`),
+    controlsFeature(`Try one call against a policy to see the result before an agent makes it. Name agent_id to try the policy in force for that agent, or give a definition to try a draft instead. Nothing is counted, held or sent, and no money moves. ${refusalEvidence} Returns verdict (allow, review or deny), policy (id, revision and source: agent, default or draft), refusal, message, limits (each counter that applies with what is used and remaining), controls_enabled and checked (whether this action kind is checked). The owner, or an agent trying its own policy (agent_id its own id, and only a Mission of its own).`),
     {
       agent_id: simulateFields.agent_id.describe('The agent (agt_*) whose policy applies. Ignored when definition is given.'),
       definition: simulateFields.definition.describe('A draft policy to try instead of the stored one'),

@@ -1,10 +1,12 @@
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ConflictError } from '@stack/shared';
+import { ConflictError, ForbiddenError } from '@stack/shared';
 import { createErrorHandler } from '../middleware/error-handler.js';
 
 const context = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 const stepUp = vi.hoisted(() => ({ inputs: [] as unknown[] }));
+// The deployment's rule for an agent's request (`lib/agent-request.ts`): none on an install, a recorder here.
+const asked = vi.hoisted(() => ({ gate: undefined as ((...args: unknown[]) => Promise<void>) | undefined, inputs: [] as Array<Record<string, unknown>> }));
 vi.mock('../middleware/auth.js', () => ({
   createAuthMiddleware: () => async (request: object) => Object.assign(request, context.current),
   createEnrollmentAuthMiddleware: () => async (request: object) => Object.assign(request, context.current),
@@ -35,12 +37,23 @@ function app(update = vi.fn(async (_id: string, _op: string, input: Record<strin
       update,
     },
     audit: { write: vi.fn(async () => undefined) },
+    registries: { agentRequests: { get: () => asked.gate } },
   };
   registerAgentRoutes(server, services as never);
   return { server, services };
 }
 
+/** A deployment that lets an agent ask, recording what it was asked; `refuse` stands for its own refusal (no Mission). */
+function deploymentAsks(refuse?: Error) {
+  asked.gate = async (_services, _request, input) => {
+    asked.inputs.push(input as Record<string, unknown>);
+    if (refuse) throw refuse;
+  };
+}
+
 afterEach(() => {
+  asked.gate = undefined;
+  asked.inputs.length = 0;
   stepUp.inputs.length = 0;
   context.current = {};
 });
@@ -97,7 +110,46 @@ describe('PATCH /v1/agents/:id, name and description', () => {
     expect(standard.services.agent.update).not.toHaveBeenCalled();
   });
 
-  it('refuses an agent\'s own context', async () => {
+  it('refuses an agent\'s own context where the deployment has no rule for its requests', async () => {
+    context.current = { operatorId: 'op_1', operatorTier: 'free', agentId: 'agt_1' };
+    const { server, services } = app();
+    const response = await server.inject({ method: 'PATCH', url: '/v1/agents/agt_1', payload: { name: 'billing-bot' } });
+    expect(response.statusCode).toBe(403);
+    expect(services.agent.update).not.toHaveBeenCalled();
+  });
+
+  it('lets an agent ask to rename itself, under the trust switch (no guard loosens)', async () => {
+    deploymentAsks();
+    context.current = { operatorId: 'op_1', operatorTier: 'free', agentId: 'agt_1' };
+    const { server, services } = app();
+    const response = await server.inject({ method: 'PATCH', url: '/v1/agents/agt_1', payload: { name: 'billing-bot' } });
+    expect(response.statusCode).toBe(200);
+    expect(asked.inputs).toEqual([expect.objectContaining({ kind: 'agent.update', agentId: 'agt_1', alwaysAsk: false })]);
+    expect(stepUp.inputs).toEqual([]);
+    expect(services.agent.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('always asks a person when an agent asks to widen its own skill access', async () => {
+    deploymentAsks();
+    context.current = { operatorId: 'op_1', operatorTier: 'free', agentId: 'agt_1' };
+    const { server } = app();
+    const response = await server.inject({ method: 'PATCH', url: '/v1/agents/agt_1', payload: { skill_access_mode: 'all' } });
+    expect(response.statusCode).toBe(200);
+    expect(asked.inputs).toEqual([expect.objectContaining({ kind: 'agent.update', agentId: 'agt_1', alwaysAsk: true })]);
+  });
+
+  it('refuses an agent asking to change another agent, before the deployment is asked', async () => {
+    deploymentAsks();
+    context.current = { operatorId: 'op_1', operatorTier: 'free', agentId: 'agt_2' };
+    const { server, services } = app();
+    const response = await server.inject({ method: 'PATCH', url: '/v1/agents/agt_1', payload: { name: 'billing-bot' } });
+    expect(response.statusCode).toBe(403);
+    expect(asked.inputs).toEqual([]);
+    expect(services.agent.update).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing when the deployment refuses the agent (no Mission)', async () => {
+    deploymentAsks(new ForbiddenError('No live Mission.'));
     context.current = { operatorId: 'op_1', operatorTier: 'free', agentId: 'agt_1' };
     const { server, services } = app();
     const response = await server.inject({ method: 'PATCH', url: '/v1/agents/agt_1', payload: { name: 'billing-bot' } });

@@ -7,6 +7,7 @@ import { createAuthMiddleware } from '../middleware/auth.js';
 import { denyAgentContexts, requireOperatorAdmin } from '../middleware/require-platform.js';
 import { requireControls } from '../middleware/require-controls.js';
 import { enforceGovernanceStepUp } from '../middleware/governance-stepup.js';
+import { admitAgentRequest, ownerAdminOrAgentRequest } from '../lib/agent-request.js';
 import { auditCtx } from '../middleware/audit.js';
 import { meterAction } from '../middleware/meter.js';
 import { startOperatorMission } from './missions.js';
@@ -14,6 +15,13 @@ import { startOperatorMission } from './missions.js';
 function worker(request: FastifyRequest) {
   if (!request.agentId) throw new ForbiddenError();
   return request.agentId;
+}
+
+/** An agent reads and ends its own fleet membership only; another agent's is refused before anything of it is read. */
+function ownMembershipOnly(request: FastifyRequest, agentId: string): void {
+  if (request.agentId !== undefined && request.agentId !== agentId) {
+    throw new ForbiddenError('An agent reads and ends only its own fleet membership. Name your own agent id.');
+  }
 }
 
 const FleetPageQuery = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -50,8 +58,11 @@ export function registerFleetRoutes(app: FastifyInstance, services: Services) {
     await services.fleetRepo.requirePolicy(request.operatorId, request.params.id);
     return services.fleetRepo.policySummary(request.operatorId, request.params.id);
   });
-  app.get<{ Params: { agentId: string } }>('/v1/fleets/membership/:agentId', { preHandler: admin }, request =>
-    services.fleetRepo.memberSummary(request.operatorId, request.params.agentId));
+  // The fleet an agent belongs to: the owner or an admin, or the agent reading its own membership.
+  app.get<{ Params: { agentId: string } }>('/v1/fleets/membership/:agentId', { preHandler: [auth, ownerAdminOrAgentRequest, fleetsNeedControls] }, request => {
+    ownMembershipOnly(request, request.params.agentId);
+    return services.fleetRepo.memberSummary(request.operatorId, request.params.agentId);
+  });
 
   app.post('/v1/fleets', { preHandler: [auth, denyAgentContexts, requireOperatorAdmin, fleetsNeedControls] }, async request => {
     const input = FleetPolicyInput.parse(request.body);
@@ -92,7 +103,14 @@ export function registerFleetRoutes(app: FastifyInstance, services: Services) {
     await services.fleetRepo.requirePolicy(request.operatorId, request.params.id);
     return services.fleetRepo.members(request.operatorId, request.params.id, pagination(request.query));
   });
-  app.post<{ Params: { id: string; agentId: string } }>('/v1/fleets/:id/members/:agentId/revoke', { preHandler: [auth, denyAgentContexts, requireOperatorAdmin, fleetsNeedControls] }, async request => {
+  // Ending a membership: the owner or an admin, or a member agent leaving a fleet itself. Leaving only narrows, so it goes
+  // through under the trust switch (`lib/agent-request.ts`); an agent never ends another agent's membership.
+  app.post<{ Params: { id: string; agentId: string } }>('/v1/fleets/:id/members/:agentId/revoke', { preHandler: [auth, ownerAdminOrAgentRequest, fleetsNeedControls] }, async request => {
+    ownMembershipOnly(request, request.params.agentId);
+    await admitAgentRequest(services, request, {
+      kind: 'fleet.leave', agentId: request.params.agentId,
+      what: `leaving the fleet ${request.params.id}`, payload: { policy_id: request.params.id },
+    });
     await services.fleetRepo.withPolicy(request.operatorId, request.params.id, async tx => {
       const result = await tx.update(fleetMemberships).set({ revoked_at: new Date() }).where(and(
         eq(fleetMemberships.policy_id, request.params.id), eq(fleetMemberships.operator_id, request.operatorId),

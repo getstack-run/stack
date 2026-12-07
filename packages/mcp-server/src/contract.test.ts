@@ -324,7 +324,7 @@ describe('MCP↔API wire-body field contract', () => {
     expect(open.description).toMatch(/recipients, recipient_pins and reply_to_message/);
     const props = (open.inputSchema as { properties: Record<string, { description?: string }> }).properties;
     expect(props.recipients?.description).toMatch(/^Who this Mission may send to \(exact addresses, numbers or ids\), applied at every recipient field a send names, a recipient inside the URL included/);
-    expect(props.recipients?.description).toMatch(/The owner can add more to a running Mission./);
+    expect(props.recipients?.description).toMatch(/More can be added to a running Mission: the agent asks with stack_add_mission_recipients, and a person approves it./);
     expect(props.reply_to_message?.description).toMatch(/^The id of a message you received, or of an incoming call you answered or declined \(acall_\*\)\./);
     expect(props.recipient_pins?.description).toMatch(/one pin per path/);
     expect(tools.get('stack_start_mission')!.description).toMatch(/recipients, recipient_pins or reply_to_message/);

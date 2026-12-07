@@ -11,6 +11,7 @@ import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { auditCtx } from '../middleware/audit.js';
 import { requireControls } from '../middleware/require-controls.js';
+import { admitAgentRequest } from '../lib/agent-request.js';
 
 /**
  * L7 — per-operator detector customization.
@@ -110,9 +111,9 @@ export function registerDetectorConfigRoutes(app: FastifyInstance, services: Ser
   );
 
   // Upsert. A customer with controls writes directly; an agent context
-  // may write only a STRICTLY TIGHTENING delta (safety-increasing
-  // automation; anything else 403s). The audit row records the delta
-  // classification.
+  // writes a STRICTLY TIGHTENING delta at once (safety-increasing
+  // automation) and may only ask for anything else, which a person always
+  // approves. The audit row records the delta classification.
   app.put<{ Params: { detector_key: string } }>(
     '/v1/detectors/:detector_key/config',
     { preHandler: [auth, requireControls(services, 'detector_settings')] },
@@ -138,13 +139,20 @@ export function registerDetectorConfigRoutes(app: FastifyInstance, services: Ser
       });
 
       if (request.agentId) {
-        // direction gate: agents automate tightening ONLY.
-        // 'unchanged' is also refused — an agent no-op write on a
-        // governance surface has no legitimate purpose.
+        // direction gate: an agent tightens at once (safety-increasing automation). 'unchanged' is refused: an agent
+        // no-op write on a governance surface has no legitimate purpose. Anything else (loosening or mixed) the agent
+        // may only ask for, and a person always approves it: the settings are every agent's.
+        if (delta.direction === 'unchanged') {
+          throw new ForbiddenError('This change leaves the detector config as it is, so there is nothing to ask for.');
+        }
         if (delta.direction !== 'tightening') {
-          throw new ForbiddenError(
-            `agent contexts may only TIGHTEN detector config (this change is ${delta.direction}); loosening requires a human`,
-          );
+          await admitAgentRequest(services, request, {
+            kind: 'detector.config',
+            agentId: null,
+            what: `a ${delta.direction} change to the ${request.params.detector_key} detector for every agent`,
+            payload: { detector_key: request.params.detector_key, change: parsed.data, direction: delta.direction },
+            alwaysAsk: true,
+          });
         }
       }
 
@@ -174,16 +182,23 @@ export function registerDetectorConfigRoutes(app: FastifyInstance, services: Ser
   // Reset to defaults — deletes the row so the next detector run reads
   // built-in patterns only. A reset's direction depends on what the row
   // contained (dropping custom patterns loosens; dropping a whitelist
-  // tightens), so agent contexts are denied it outright; a customer with
-  // controls resets directly.
+  // tightens), so an agent may only ask for it and a person always approves;
+  // a customer with controls resets directly.
   app.delete<{ Params: { detector_key: string } }>(
     '/v1/detectors/:detector_key/config',
-    { preHandler: [auth, denyAgentContexts, requireControls(services, 'detector_settings')] },
+    { preHandler: [auth, requireControls(services, 'detector_settings')] },
     async (request, reply) => {
       if (request.memberId) {
         throw new ForbiddenError('Detector customization requires operator access');
       }
       assertKnownDetector(request.params.detector_key);
+      await admitAgentRequest(services, request, {
+        kind: 'detector.config_reset',
+        agentId: null,
+        what: `resetting the ${request.params.detector_key} detector for every agent to its built-in settings`,
+        payload: { detector_key: request.params.detector_key, reset: true },
+        alwaysAsk: true,
+      });
 
       const start = Date.now();
       const deleted = await services.operatorDetectorConfig.reset(

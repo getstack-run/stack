@@ -6,6 +6,7 @@ import { createAuthMiddleware } from '../middleware/auth.js';
 import { requireControls } from '../middleware/require-controls.js';
 import { denyAgentContexts } from '../middleware/require-platform.js';
 import { auditCtx } from '../middleware/audit.js';
+import { admitAgentRequest } from '../lib/agent-request.js';
 
 /**
  * Per-operator PII redaction config — `/v1/pii/config`.
@@ -22,12 +23,13 @@ import { auditCtx } from '../middleware/audit.js';
  * positive rate they cannot fix, which reads as our defect rather than their
  * plan limit.
  *
- * Writes deny agent contexts outright. An agent weakening the
- * redaction applied to its own prompts is self-authorization. The owner's own
- * change, by session, key or chat, applies at once and asks no one, loosening
- * included: turning redaction off, RAISING the threshold (a higher number
- * redacts less), or narrowing the country list. `direction` in the answer and
- * the audit action say which way it went.
+ * The owner's own change, by session, key or chat, applies at once and asks no
+ * one, loosening included: turning redaction off, RAISING the threshold (a
+ * higher number redacts less), or narrowing the country list. `direction` in
+ * the answer and the audit action say which way it went. An agent may ask for a
+ * change (`lib/agent-request.ts`), never make it on its own say: the settings
+ * are the whole customer's, so a person always approves it, whichever way it
+ * goes. Reading them stays the owner's.
  *
  * Never metered. Configuration is not an action — see the never-metered list
  * in metering-invariants.test.ts.
@@ -66,6 +68,15 @@ function defaultsResponse() {
   };
 }
 
+/** A change to the redaction settings in plain words, for the person who approves an agent's request. */
+function piiChangeWords(change: { enabled?: boolean | undefined; threshold?: number | null | undefined; countries?: string[] | null | undefined }): string {
+  const parts: string[] = [];
+  if (change.enabled !== undefined) parts.push(change.enabled ? 'redaction on' : 'redaction off');
+  if (change.threshold !== undefined) parts.push(change.threshold === null ? 'the built-in threshold' : `threshold ${change.threshold}`);
+  if (change.countries !== undefined) parts.push(change.countries === null ? 'the built-in countries' : `countries ${change.countries.map((c) => c.toUpperCase()).join(', ') || 'none'}`);
+  return parts.join(', ');
+}
+
 export function registerPiiConfigRoutes(app: FastifyInstance, services: Services) {
   const auth = createAuthMiddleware(services);
   const needsControls = requireControls(services, 'pii_settings');
@@ -86,7 +97,7 @@ export function registerPiiConfigRoutes(app: FastifyInstance, services: Services
     };
   });
 
-  app.put('/v1/pii/config', { preHandler: [auth, denyAgentContexts, needsControls] }, async (request, reply) => {
+  app.put('/v1/pii/config', { preHandler: [auth, needsControls] }, async (request, reply) => {
     if (request.memberId) {
       throw new ForbiddenError('PII redaction config requires operator access');
     }
@@ -101,6 +112,14 @@ export function registerPiiConfigRoutes(app: FastifyInstance, services: Services
 
     const prior = await services.operatorPiiConfig.getForOperator(request.operatorId);
     const loosening = services.operatorPiiConfig.isLoosening(prior, parsed.data);
+    // An agent asks; the settings are every agent's, so a person always approves (agentId null), loosening or not.
+    await admitAgentRequest(services, request, {
+      kind: 'pii.config',
+      agentId: null,
+      what: `${loosening ? 'loosening' : 'tightening'} PII redaction for every agent: ${piiChangeWords(parsed.data)}`,
+      payload: { change: parsed.data, direction: loosening ? 'loosening' : 'tightening' },
+      alwaysAsk: true,
+    });
     const start = Date.now();
     const row = await services.operatorPiiConfig.upsert({
       operator_id: request.operatorId,
@@ -126,11 +145,19 @@ export function registerPiiConfigRoutes(app: FastifyInstance, services: Services
     });
   });
 
-  // Reset asks no one either; it deletes the row and the built-ins apply.
-  app.delete('/v1/pii/config', { preHandler: [auth, denyAgentContexts, needsControls] }, async (request, reply) => {
+  // Reset asks no one either; it deletes the row and the built-ins apply. An agent may ask for it, and a person always
+  // approves (its direction depends on what the row held).
+  app.delete('/v1/pii/config', { preHandler: [auth, needsControls] }, async (request, reply) => {
     if (request.memberId) {
       throw new ForbiddenError('PII redaction config requires operator access');
     }
+    await admitAgentRequest(services, request, {
+      kind: 'pii.config_reset',
+      agentId: null,
+      what: 'resetting PII redaction for every agent to the built-in settings',
+      payload: { reset: true },
+      alwaysAsk: true,
+    });
     const start = Date.now();
     const deleted = await services.operatorPiiConfig.reset(request.operatorId);
 

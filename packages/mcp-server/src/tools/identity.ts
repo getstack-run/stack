@@ -199,7 +199,7 @@ export function registerIdentityTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_set_service_requirement',
-    `Set or remove the identity requirement for one connected service. requirement replaces what is set now; requirement null removes it. An identity-layer requirement must set requires_pii true, and requires_pii true needs a lawful_basis. Owner or admin only, and only for a service the account has an active connection to. Returns the requirements now in force.`,
+    `Set or remove the identity requirement for one connected service. requirement replaces what is set now; requirement null removes it. An identity-layer requirement must set requires_pii true, and requires_pii true needs a lawful_basis. The owner or an admin, and only for a service the account has an active connection to. An agent may ask for a change: adding a requirement where the service has none is done at once under trust_agents and approved by the owner in their chat app under ask_first, and replacing or removing one is always approved by the owner in their chat app first. Returns the requirements now in force.`,
     {
       service_id: z.string().min(1).max(200).describe('Catalog service id of a connected service'),
       requirement: SetServiceRequirementInput.nullable().describe('The requirement, or null to remove it'),

@@ -21,6 +21,8 @@ import {
   AgentCursorError,
   asksForAgentPage,
   pageAgentList,
+  approvalScopeLines,
+  oneLine,
 } from '@stack/shared';
 import { z } from 'zod';
 import { createPublicKey, verify as cryptoVerify } from 'node:crypto';
@@ -38,6 +40,7 @@ import { enforceGovernanceStepUp } from '../middleware/governance-stepup.js';
 import { auditCtx } from '../middleware/audit.js';
 import { assertCallerAgentOwns } from '../middleware/agent-scope.js';
 import { requireRole } from '../middleware/require-role.js';
+import { admitAgentRequest } from '../lib/agent-request.js';
 import { buildSetupPreview, setupSummary } from '../lib/setup-preview.js';
 import type { OperatorTier } from '@stack/shared';
 import { announceAccessRevoked } from '@stack/vault';
@@ -122,6 +125,31 @@ export function agentAuthorityWidens(current: AgentAuthorityState, patch: AgentP
   return agentWeakenings(current, patch).length > 0;
 }
 
+const SKILL_ACCESS_RANK: Record<string, number> = { none: 0, custom: 1, all: 2 };
+
+/**
+ * Every way a change widens the skills an agent may run, in plain words. The owner allows skills without anyone's yes;
+ * an agent asking for its own is a person's decision (`agentAsksAboutItself` below).
+ */
+export function agentSkillWidenings(current: AgentAuthorityState, patch: AgentPatch): string[] {
+  const found: string[] = [];
+  const requested = patch.skill_access_mode;
+  if (typeof requested === 'string' && (SKILL_ACCESS_RANK[requested] ?? 3) > (SKILL_ACCESS_RANK[String(current['skill_access_mode'] ?? 'none')] ?? 0)) {
+    found.push(`skill access widens to ${requested}`);
+  }
+  const held = new Set(Array.isArray(current['allowed_skills']) ? current['allowed_skills'] as string[] : []);
+  const added = (patch.allowed_skills ?? []).filter((id) => !held.has(id));
+  if (added.length > 0) found.push(`it may run the skills ${added.map((id) => oneLine(id)).join(', ')}`);
+  return found;
+}
+
+/** An agent asks about itself only: another agent's settings are refused before anything of them is read. */
+function agentAsksAboutItself(request: { agentId?: string }, agentId: string): void {
+  if (request.agentId !== undefined && request.agentId !== agentId) {
+    throw new ForbiddenError('An agent asks only for changes to itself. Name your own agent id.');
+  }
+}
+
 export function registerAgentRoutes(app: FastifyInstance, services: Services) {
   const auth = createAuthMiddleware(services);
   // /enrollment-challenge + /enroll accept either an enrollment ticket
@@ -137,15 +165,27 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
   app.post(
     '/v1/agents/register',
     {
-      preHandler: [auth, denyAgentContexts],
+      preHandler: [auth],
       config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
     },
     async (request, reply) => {
-    // Registering an agent needs no one's yes, whatever settings it starts with: it names a principal and gives it no
-    // access (grants, hosts and keys each have their own gate), and only the owner's own session or key gets here, never
-    // an agent. A read-only member still may not.
+    // Registering an agent needs no one's yes from the owner's own session or key, whatever settings it starts with: it
+    // names a principal and gives it no access (grants, hosts and keys each have their own gate). A read-only member
+    // still may not. An agent may ask for a helper agent (`lib/agent-request.ts`): a new agent is the whole customer's,
+    // so a person always approves it, every setting it starts with listed.
     requireRole(request, 'standard');
     const input = RegisterAgentInput.parse(request.body);
+    if (request.agentId !== undefined) {
+      await services.agent.assertCanRegister(request.operatorId, request.operatorTier as OperatorTier, input.name);
+      const lines = approvalScopeLines({ action: 'agent_setup', setup_preview: buildSetupPreview({ agent: input, grants: [], allowed_hosts: [] }, new Map()) });
+      await admitAgentRequest(services, request, {
+        kind: 'agent.register',
+        agentId: null,
+        what: `a new agent: ${lines.length > 0 ? lines.join('; ') : `register agent ${oneLine(input.name)}`}`,
+        payload: { agent: input },
+        alwaysAsk: true,
+      });
+    }
     const start = Date.now();
 
     const agent = await services.agent.register(
@@ -170,11 +210,12 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
   // and the hosts those connections' credentials may go to, asked as one approval whose card lists all of it. The
   // approval binds the whole request, so what runs is exactly what the person saw. It may be confirmed in the chat,
   // as a grant and a host change each may on their own, because the confirmation lists every part. A caller that
-  // only needs the agent registers it.
+  // only needs the agent registers it. An agent may ask for a helper set up this way (`lib/agent-request.ts`): the
+  // request reaches past the asking agent, so a person always approves it, every part listed.
   app.post(
     '/v1/agents/setup',
     {
-      preHandler: [auth, denyAgentContexts],
+      preHandler: [auth],
       config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
     },
     async (request, reply) => {
@@ -185,15 +226,27 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
       // and each grant's scopes, constraints and each host list against the owner's own connections.
       await services.agent.assertCanRegister(request.operatorId, tier, input.agent.name);
       const connections = await services.serviceConnection.checkSetup(request.operatorId, input, request.allowedConnections);
-      // A setup always grants a service or widens hosts (`AgentSetupInput` refuses one that does neither: to register
-      // an agent alone, register it, which asks no one), so it asks once for the whole request, test traffic included.
-      await enforceGovernanceStepUp(services, request, {
-        action: 'agent_setup',
-        resourceId: input.agent.name,
-        payload: input,
-        summary: setupSummary(input),
-        preview: { ...buildSetupPreview(input, connections) },
-      });
+      const preview = buildSetupPreview(input, connections);
+      if (request.agentId !== undefined) {
+        const lines = approvalScopeLines({ action: 'agent_setup', setup_preview: preview });
+        await admitAgentRequest(services, request, {
+          kind: 'agent.setup',
+          agentId: null,
+          what: `a new agent set up: ${lines.length > 0 ? lines.join('; ') : setupSummary(input)}`,
+          payload: input,
+          alwaysAsk: true,
+        });
+      } else {
+        // A setup always grants a service or widens hosts (`AgentSetupInput` refuses one that does neither: to register
+        // an agent alone, register it, which asks no one), so it asks once for the whole request, test traffic included.
+        await enforceGovernanceStepUp(services, request, {
+          action: 'agent_setup',
+          resourceId: input.agent.name,
+          payload: input,
+          summary: setupSummary(input),
+          preview: { ...preview },
+        });
+      }
       const start = Date.now();
 
       const agent = await services.agent.register(request.operatorId, tier, input.agent);
@@ -293,10 +346,14 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
     return services.audit.getAgentStats(request.params.id, request.operatorId);
   });
 
+  // An agent may ask for a change to itself (`lib/agent-request.ts`), never to another agent: a narrowing goes through
+  // under "Trust my agents", and anything weaker than before, a skill it may now run or wider skill access always waits
+  // for a person's yes, every part listed.
   app.patch<{ Params: { id: string } }>(
     '/v1/agents/:id',
-    { preHandler: [auth, denyAgentContexts] },
+    { preHandler: [auth] },
     async (request, reply) => {
+      agentAsksAboutItself(request, request.params.id);
       const input = UpdateAgentInput.parse(request.body);
       if (Object.keys(input).length === 0) {
         return reply.status(400).send({
@@ -321,7 +378,19 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
       const target = await services.agent.getById(request.params.id, request.operatorId);
       // A retired agent is refused in words before anyone is asked to approve a change to it.
       if (target.status === 'revoked') throw new AgentNotActiveError(target.id, target.status);
-      if (agentAuthorityWidens(target as unknown as AgentAuthorityState, input)) {
+      if (request.agentId !== undefined) {
+        const state = target as unknown as AgentAuthorityState;
+        const looser = [...agentWeakenings(state, input), ...agentSkillWidenings(state, input)];
+        await admitAgentRequest(services, request, {
+          kind: 'agent.update',
+          agentId: request.params.id,
+          what: looser.length > 0
+            ? `a change to its own settings that loosens them: ${looser.join('; ')}`
+            : `a change to its own settings: ${Object.keys(input).join(', ')}`,
+          payload: { agent_id: request.params.id, patch: input },
+          alwaysAsk: looser.length > 0,
+        });
+      } else if (agentAuthorityWidens(target as unknown as AgentAuthorityState, input)) {
         await enforceGovernanceStepUp(services, request, {
           action: 'agent_authority_expand',
           resourceId: request.params.id,
@@ -382,19 +451,34 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
 
   app.delete<{ Params: { id: string } }>(
     '/v1/agents/:id',
-    { preHandler: [auth, denyAgentContexts] },
+    { preHandler: [auth] },
     async (request, reply) => {
       // Retiring an agent is permanent and ends its Passports: the owner or any member who may change things (not a
-      // read-only member).
+      // read-only member), or an agent asking to retire itself (`lib/agent-request.ts`): under the trust switch when it
+      // only ends its own authority, and always a person's yes when that closes its account, whose numbers, inbox and
+      // records go with it. An agent never retires another.
+      agentAsksAboutItself(request, request.params.id);
       requireRole(request, 'standard');
       const start = Date.now();
       // An agent with an account is deleted by closing the account: that one
       // transaction also ends its Mission, grants and pieces, which a bare
       // agent delete would leave live. Closing needs the same admin role as
-      // DELETE /v1/accounts/:id.
+      // DELETE /v1/accounts/:id (or the agent's own request, admitted below).
       const account = await services.agentAccounts.findOpenAccountByAgent(request.params.id);
+      if (request.agentId !== undefined) {
+        const closesAccount = Boolean(account && account.operator_id === request.operatorId);
+        await admitAgentRequest(services, request, {
+          kind: 'agent.retire',
+          agentId: request.params.id,
+          what: closesAccount
+            ? 'retiring itself and closing its account: its Passports end, and its numbers, inbox and other pieces are given up'
+            : 'retiring itself: its Passports and grants end',
+          payload: { agent_id: request.params.id, closes_account: closesAccount },
+          alwaysAsk: closesAccount,
+        });
+      }
       if (account && account.operator_id === request.operatorId) {
-        await requireOperatorAdmin(request, reply);
+        if (request.agentId === undefined) await requireOperatorAdmin(request, reply);
         const closed = await services.agentAccounts.close({ operatorId: request.operatorId, accountId: account.id });
         if (closed.transitioned) {
           await announceAccessRevoked(services.redis, { operatorId: request.operatorId, kind: 'agent' });
@@ -431,15 +515,24 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
   // Mode enforcement still follows agent.skill_access_mode; these just manage the list.
   app.post<{ Params: { id: string }; Body: { skill_id: string } }>(
     '/v1/agents/:id/allowed-skills',
-    { preHandler: [auth, denyAgentContexts] },
+    { preHandler: [auth] },
     async (request, reply) => {
+      agentAsksAboutItself(request, request.params.id);
       const { skill_id } = request.body ?? {};
       if (!skill_id || typeof skill_id !== 'string') {
         return reply.status(400).send({ error: { message: 'skill_id required' } });
       }
-      // Allowing a skill needs no one's yes: the owner's own session or key does it directly, an agent never
-      // reaches this route (`denyAgentContexts`), and a read-only member may not.
+      // Allowing a skill needs no one's yes from the owner's own session or key, and a read-only member may not. An
+      // agent may ask to be allowed one itself (`lib/agent-request.ts`), and a person always approves it: a skill is
+      // code it would run.
       requireRole(request, 'standard');
+      await admitAgentRequest(services, request, {
+        kind: 'agent.skill_allow',
+        agentId: request.params.id,
+        what: `being allowed to run the skill ${oneLine(skill_id)}`,
+        payload: { agent_id: request.params.id, skill_id },
+        alwaysAsk: true,
+      });
       const start = Date.now();
       const updated = await services.agent.allowSkill(request.params.id, request.operatorId, skill_id);
 
@@ -457,8 +550,16 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
 
   app.delete<{ Params: { id: string; skillId: string } }>(
     '/v1/agents/:id/allowed-skills/:skillId',
-    { preHandler: [auth, denyAgentContexts] },
+    { preHandler: [auth] },
     async (request) => {
+      // Narrowing: an agent may give up a skill of its own under the trust switch; never another agent's.
+      agentAsksAboutItself(request, request.params.id);
+      await admitAgentRequest(services, request, {
+        kind: 'agent.skill_disallow',
+        agentId: request.params.id,
+        what: `no longer being allowed to run the skill ${oneLine(request.params.skillId)}`,
+        payload: { agent_id: request.params.id, skill_id: request.params.skillId },
+      });
       const start = Date.now();
       const updated = await services.agent.disallowSkill(request.params.id, request.operatorId, request.params.skillId);
 

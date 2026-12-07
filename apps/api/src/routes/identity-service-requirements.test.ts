@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GovernanceApprovalRequiredError } from '@stack/shared';
+import { ForbiddenError, GovernanceApprovalRequiredError } from '@stack/shared';
 import { errorHandler } from '../middleware/error-handler.js';
 
 vi.mock('../middleware/auth.js', () => ({
@@ -45,7 +45,14 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
 
-async function makeApp() {
+async function makeApp(options: { agentsMayAsk?: boolean; refuse?: boolean } = {}) {
+  // The deployment's rule for an agent's request (`lib/agent-request.ts`): none on an install, a recorder here; a refusal
+  // stands for the hosted gate's own (an agent with no Mission, or a request held for a person).
+  const asked: Array<Record<string, unknown>> = [];
+  const gate = async (_services: unknown, _request: unknown, input: Record<string, unknown>) => {
+    asked.push(input);
+    if (options.refuse) throw new ForbiddenError('No live Mission.');
+  };
   const identity = {
     getServiceRequirements: vi.fn(async () => [requirementRow]),
     setServiceRequirement: vi.fn(async () => requirementRow),
@@ -66,13 +73,14 @@ async function makeApp() {
     serviceConnection,
     governanceApprovals,
     audit: { write: vi.fn(async () => undefined) },
+    registries: { agentRequests: { get: () => (options.agentsMayAsk ? gate : undefined) } },
   };
   const app = Fastify();
   apps.push(app);
   app.setErrorHandler(errorHandler);
   registerIdentityRoutes(app, services as never);
   await app.ready();
-  return { app, identity, serviceConnection, governanceApprovals };
+  return { app, identity, serviceConnection, governanceApprovals, asked };
 }
 
 describe('service identity requirement routes', () => {
@@ -247,6 +255,45 @@ describe('service identity requirement routes', () => {
       method: 'POST', url: '/v1/services/svc_owner/requirements', headers: { authorization: 'Bearer admin' }, payload: requirementInput,
     })).statusCode).toBe(201);
     expect(governanceApprovals.requireApproval).not.toHaveBeenCalled();
+  });
+
+  it('lets an agent ask to add a requirement where the service has none, under the trust switch: it only tightens', async () => {
+    const { app, identity, asked } = await makeApp({ agentsMayAsk: true });
+    identity.getServiceRequirements.mockResolvedValueOnce([]);
+    const response = await app.inject({
+      method: 'POST', url: '/v1/services/svc_owner/requirements', headers: { authorization: 'Bearer agent' }, payload: requirementInput,
+    });
+    expect(response.statusCode).toBe(201);
+    expect(asked).toEqual([expect.objectContaining({ kind: 'identity.requirement_set', agentId: 'agt_owner', alwaysAsk: false })]);
+    expect(identity.setServiceRequirement).toHaveBeenCalledTimes(1);
+  });
+
+  it('always asks a person when an agent asks to change, replace or remove a requirement', async () => {
+    const { app, identity, asked } = await makeApp({ agentsMayAsk: true });
+    expect((await app.inject({
+      method: 'POST', url: '/v1/services/svc_owner/requirements', headers: { authorization: 'Bearer agent' }, payload: requirementInput,
+    })).statusCode).toBe(201);
+    expect((await app.inject({
+      method: 'PUT', url: '/v1/services/svc_owner/requirements', headers: { authorization: 'Bearer agent' }, payload: { requirement: null },
+    })).statusCode).toBe(200);
+    expect((await app.inject({
+      method: 'DELETE', url: '/v1/services/svc_owner/requirements/sir_owner', headers: { authorization: 'Bearer agent' },
+    })).statusCode).toBe(204);
+    expect(asked).toEqual([
+      expect.objectContaining({ kind: 'identity.requirement_set', alwaysAsk: true }),
+      expect.objectContaining({ kind: 'identity.requirement_replace', alwaysAsk: true }),
+      expect.objectContaining({ kind: 'identity.requirement_delete', alwaysAsk: true }),
+    ]);
+    expect(identity.deleteServiceRequirement).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes nothing when the deployment refuses the agent (no Mission) or holds it for a person', async () => {
+    const { app, identity } = await makeApp({ agentsMayAsk: true, refuse: true });
+    const response = await app.inject({
+      method: 'DELETE', url: '/v1/services/svc_owner/requirements/sir_owner', headers: { authorization: 'Bearer agent' },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(identity.deleteServiceRequirement).not.toHaveBeenCalled();
   });
 
   it.each(['standard', 'readonly', 'agent'])('denies DELETE to %s', async (token) => {

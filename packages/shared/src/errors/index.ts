@@ -696,7 +696,7 @@ export class ControlLimitExceededError extends StackError {
 export class ControlSocketUnavailableError extends StackError {
   constructor(readonly decisionId: string, readonly unavailableCause: string) {
     super(
-      'Your control server did not answer in time, so this action was refused. Nothing was charged; retry once it answers, or fix or remove the control server in the console.',
+      'Your control server did not answer in time, so this action was refused. Nothing was charged; retry once it answers. The control server is the owner\'s own: if it keeps failing, tell the owner it is not answering.',
       'CONTROL_SOCKET_UNAVAILABLE',
       403,
       { decision_id: decisionId, cause: unavailableCause },

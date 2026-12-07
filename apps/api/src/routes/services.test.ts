@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ConflictError, GovernanceApprovalRequiredError } from '@stack/shared';
+import { ConflictError, ForbiddenError, GovernanceApprovalRequiredError } from '@stack/shared';
 import { errorHandler } from '../middleware/error-handler.js';
 
 vi.mock('../middleware/auth.js', () => ({
@@ -15,6 +15,7 @@ vi.mock('../middleware/auth.js', () => ({
       request['memberId'] = headers['x-test-member-id'];
       request['memberRole'] = headers['x-test-member-role'] ?? 'standard';
     }
+    if (headers['x-test-agent-id']) request['agentId'] = headers['x-test-agent-id'];
     if (headers['x-test-allowed-connections'] !== undefined) {
       request['allowedConnections'] = JSON.parse(headers['x-test-allowed-connections']);
     }
@@ -64,7 +65,14 @@ async function makeApp(options?: {
   /** The account holds a second connection of this service, so an approval shows this connection by the name its owner gave it. */
   named?: string;
   catalogue?: Array<Record<string, unknown>>;
+  /** The deployment's rule for an agent's request (`lib/agent-request.ts`): none (an install), one that admits, or its refusal (no Mission). */
+  agentGate?: 'admit' | 'refuse';
 }) {
+  const asked: Array<Record<string, unknown>> = [];
+  const gate = async (_services: unknown, _request: unknown, input: Record<string, unknown>) => {
+    asked.push(input);
+    if (options?.agentGate === 'refuse') throw new ForbiddenError('No live Mission.');
+  };
   const serviceConnection = {
     listAvailableServices: vi.fn(async () => options?.catalogue ?? []),
     assertConnectionAccess: vi.fn(() => undefined),
@@ -95,8 +103,10 @@ async function makeApp(options?: {
     ]])),
     connectionNameWhenSeveral: vi.fn(async () => options?.named ?? null),
     setAllowedHosts: vi.fn(async () => ({ ...connection, allowed_hosts: ['api.example.com'] })),
+    agentsHoldingGrants: vi.fn(async () => [{ agent_id: 'agt_support' }]),
   };
   const services = {
+    registries: { agentRequests: { get: () => (options?.agentGate ? gate : undefined) } },
     serviceConnection,
     providerOAuth: {
       // A deployment that holds its Google app to a list asks for the first scope of a Google service only; every other service has no list.
@@ -135,8 +145,80 @@ async function makeApp(options?: {
   app.setErrorHandler(errorHandler);
   registerServiceRoutes(app, services as never);
   await app.ready();
-  return { app, serviceConnection, governanceApprovals: services.governanceApprovals, controlPolicies: services.controlPolicies, audit: services.audit };
+  return { app, serviceConnection, governanceApprovals: services.governanceApprovals, controlPolicies: services.controlPolicies, audit: services.audit, asked };
 }
+
+describe('an agent asking for its own access (lib/agent-request.ts)', () => {
+  const ownGrant = { agent_id: 'agt_support', service_connection_id: connection.id, scopes: ['*'] };
+  const asAgent = (agentId: string) => ({ 'x-test-agent-id': agentId });
+
+  it('is refused where the deployment has no rule for its requests, and nothing is granted', async () => {
+    const { app, serviceConnection } = await makeApp();
+    const response = await app.inject({ method: 'POST', url: '/v1/services/grant', headers: asAgent('agt_support'), payload: ownGrant });
+    expect(response.statusCode).toBe(403);
+    expect(serviceConnection.grantAgentAccess).not.toHaveBeenCalled();
+  });
+
+  it('asks for a grant to itself that widens its access, which a person always approves, every part listed', async () => {
+    const { app, serviceConnection, governanceApprovals, asked } = await makeApp({ agentGate: 'admit', dataFlowWidens: true });
+    const response = await app.inject({ method: 'POST', url: '/v1/services/grant', headers: asAgent('agt_support'), payload: ownGrant });
+    expect(response.statusCode).toBe(201);
+    expect(asked).toEqual([expect.objectContaining({ kind: 'service.grant', agentId: 'agt_support', alwaysAsk: true })]);
+    expect(governanceApprovals.requireApproval).not.toHaveBeenCalled();
+    expect(serviceConnection.grantAgentAccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for a grant within what it already holds under the trust switch', async () => {
+    const { app, asked } = await makeApp({ agentGate: 'admit' });
+    const response = await app.inject({ method: 'POST', url: '/v1/services/grant', headers: asAgent('agt_support'), payload: ownGrant });
+    expect(response.statusCode).toBe(201);
+    expect(asked).toEqual([expect.objectContaining({ kind: 'service.grant', alwaysAsk: false })]);
+  });
+
+  it('refuses an agent asking for another agent\'s access, before the deployment is asked', async () => {
+    const { app, serviceConnection, asked } = await makeApp({ agentGate: 'admit' });
+    const response = await app.inject({ method: 'POST', url: '/v1/services/grant', headers: asAgent('agt_other'), payload: ownGrant });
+    expect(response.statusCode).toBe(403);
+    expect(asked).toEqual([]);
+    expect(serviceConnection.grantAgentAccess).not.toHaveBeenCalled();
+  });
+
+  it('grants nothing when the deployment refuses the agent (no Mission) or holds it for a person', async () => {
+    const { app, serviceConnection } = await makeApp({ agentGate: 'refuse', dataFlowWidens: true });
+    const response = await app.inject({ method: 'POST', url: '/v1/services/grant', headers: asAgent('agt_support'), payload: ownGrant });
+    expect(response.statusCode).toBe(403);
+    expect(serviceConnection.grantAgentAccess).not.toHaveBeenCalled();
+  });
+
+  it('asks for the hosts of a connection it holds a grant on, always for a person: they are every grantee\'s', async () => {
+    const { app, serviceConnection, asked } = await makeApp({ agentGate: 'admit', hostsWiden: true });
+    const response = await app.inject({
+      method: 'POST', url: `/v1/services/${connection.id}/allowed-hosts`, headers: asAgent('agt_support'), payload: { allowed_hosts: ['api.example.com'] },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(asked).toEqual([expect.objectContaining({ kind: 'service.allowed_hosts', agentId: null, alwaysAsk: true })]);
+    expect(serviceConnection.setAllowedHosts).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an agent asking about the hosts of a connection it holds no grant on', async () => {
+    const { app, serviceConnection, asked } = await makeApp({ agentGate: 'admit', hostsWiden: true });
+    const response = await app.inject({
+      method: 'POST', url: `/v1/services/${connection.id}/allowed-hosts`, headers: asAgent('agt_other'), payload: { allowed_hosts: ['api.example.com'] },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(asked).toEqual([]);
+    expect(serviceConnection.setAllowedHosts).not.toHaveBeenCalled();
+  });
+
+  it('gives up its own grant at once, and may not revoke another agent\'s', async () => {
+    const { app, serviceConnection } = await makeApp();
+    const own = await app.inject({ method: 'DELETE', url: `/v1/services/agents/agt_support/revoke?service_connection_id=${connection.id}`, headers: asAgent('agt_support') });
+    expect(own.statusCode).toBeLessThan(300);
+    const other = await app.inject({ method: 'DELETE', url: `/v1/services/agents/agt_other/revoke?service_connection_id=${connection.id}`, headers: asAgent('agt_support') });
+    expect(other.statusCode).toBe(403);
+    expect(serviceConnection.revokeAgentAccess).toHaveBeenCalledTimes(1);
+  });
+});
 
 function expectSafeConnection(body: Record<string, unknown>) {
   expect(body).not.toHaveProperty('credential_encrypted');

@@ -204,7 +204,7 @@ export class ToolSetController {
         return `${name} is an agent tool, so an owner's session does not list it. Run it from the agent's own session: connect with the agent's Passport as the bearer token, and the call runs under that Passport.`;
       }
       if (audience === 'owner' && this.audience !== 'owner') {
-        return `${name} is an owner tool: it changes a setting or makes a decision only the account's owner makes, so an agent session does not list it. Ask the owner to do it.`;
+        return `${name} is an owner tool: it makes a decision only a person makes (a review, team access, a key or a secret), so an agent session does not list it. A change an agent needs on its own account or settings it asks STACK for with the tools its session lists, and STACK sends the owner what only they can finish.`;
       }
       return `${name} belongs to the ${pieces.join(' or ')} piece of the account, which is not switched on. The owner switches the piece on first; the tool is listed once it is.`;
     }
