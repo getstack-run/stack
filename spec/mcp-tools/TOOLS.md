@@ -1830,6 +1830,7 @@ Make a signed download link for a file, so someone with no STACK credential can 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `control_ref` | string | no | The ref of a refusal that held this action for the owner, sent as X-Control-Ref once the owner approved it; omit on the first request |
+| `deliver_to` | string | no |  |
 | `file_id` | string | yes | Drive file id (drv_*) |
 | `max_downloads` | integer | no |  |
 | `passport_token` | string | no | Passport JWT of the agent the action is for, sent as X-Passport-Token. Required when an agent calls. With it the action is done as that agent, whoever is signed in (its Mission, limits and controls apply and the record names it); it must be an agent of the signed-in account. Leave it out to act as the owner. |

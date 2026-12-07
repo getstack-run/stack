@@ -9,6 +9,11 @@ export function noOutboundReview() {
   };
 }
 
+/** The trust switch on "Ask first", which a test of an outbound hold needs: under "Trust my agents" nothing is held. */
+export function askingFirst() {
+  return { resolveInForce: vi.fn(async () => ({ trust: 'ask_first' as const, source: 'account' as const, chosenByPerson: true })) };
+}
+
 /**
  * The services a deployment's outbound hold reads, answering as an account where nothing a
  * test sends is held: no policy lists, every party approved and written to before, no drive read on the Mission, no review of the

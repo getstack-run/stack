@@ -36,6 +36,7 @@ import type { PassportService } from './passport-service.js';
 import type { RevokedPassportRow } from '../repositories/passport-repo.js';
 import { assertBrowserDecisionSession, type BrowserDecisionSession } from './browser-decision-session.js';
 import { assertChatDecisionPrincipal } from './chat-decision-principal.js';
+import { isChatApprovableHeldSend } from './held-send-chat.js';
 
 const CHECKOUT_ACTIONS = new Set<OperatorDecisionAction>([
   'checkout_approved',
@@ -364,13 +365,18 @@ export class OperatorDecisionService {
       if (request.expectedPayloadHash !== undefined && source.payload_hash !== request.expectedPayloadHash) {
         throw new ForbiddenError('governance approval does not match the confirmed change');
       }
-      // A chat app may carry only a held payment (a control review) or a phone call or a browser task. Every other
-      // browser-only action, and every action the chat may not carry, is refused here whatever the caller says. A
-      // payment is answered with its amount and the others without one, so the two cannot be swapped.
+      // A chat app may carry only a held payment (a control review), a held send (a control review with no amount, read
+      // here), or a phone call or a browser task. Every other browser-only action, and every action the chat may not
+      // carry, is refused here whatever the caller says. A payment is answered with its amount and the others without
+      // one, so the two cannot be swapped.
       if (isChatAppChannel(channel)) {
-        const payment = (GOVERNANCE_CHAT_APP_PAYMENT_ACTIONS as ReadonlySet<string>).has(source.action);
+        const review = (GOVERNANCE_CHAT_APP_PAYMENT_ACTIONS as ReadonlySet<string>).has(source.action);
         const callOrBrowser = (GOVERNANCE_CHAT_APP_CALL_AND_BROWSER_ACTIONS as ReadonlySet<string>).has(source.action);
-        if (!(payment ? channel.amountCents !== null : callOrBrowser && channel.amountCents === null)) {
+        const allowed = review
+          ? channel.amountCents !== null
+            || (source.resource_id !== null && await isChatApprovableHeldSend(context.transaction, request.operatorId, source.resource_id))
+          : callOrBrowser && channel.amountCents === null;
+        if (!allowed) {
           throw new ForbiddenError('this change is approved only on its approval page in a signed-in browser');
         }
       }

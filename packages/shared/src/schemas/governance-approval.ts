@@ -193,6 +193,19 @@ export const GOVERNANCE_CHAT_APP_CALL_AND_BROWSER_ACTIONS: ReadonlySet<Governanc
   'account_browser_task',
 ]);
 
+/**
+ * The held sends a chat APP may also carry: a control review with no amount and no payment surface whose rule section is
+ * listed here (`outbound`: an email, text, publish or other send held for the owner because of a new recipient, a drive
+ * file or personal data). A send loosens nothing beyond itself and spends nothing, so no limit applies, as for a call or a
+ * browser task: the owner's browser-confirmed binding of the chat identity is the opt-in, and the prompt is single-use,
+ * bound to the approval's payload hash and to the review. The deciding transaction reads the review itself, so a held
+ * payment or any other review can never pass as one.
+ */
+export const GOVERNANCE_CHAT_APP_REVIEW_SECTIONS: ReadonlySet<string> = new Set<string>(['outbound']);
+
+/** What a chat prompt about a held send records as its `action` (`chat_approval_requests_kind_check`). */
+export const CHAT_PROMPT_HELD_SEND = 'held_send' as const;
+
 export const GOVERNANCE_APPROVAL_STATUSES = [
   'pending',
   'approved',

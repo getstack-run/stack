@@ -204,6 +204,7 @@ export class PassportClaimsRepository {
         requestEntities: sql<string[] | null>`${passportClaims.body_json}->'request_entities'`,
         fingerprints: sql<string[] | null>`${passportClaims.body_json}->'content_fingerprints'`,
         sourceService: sql<string | null>`${passportClaims.body_json}->>'source_service'`,
+        sourceFileId: sql<string | null>`${passportClaims.body_json}->'metadata'->>'file_id'`,
       })
       .from(passportClaims)
       .where(
@@ -266,7 +267,14 @@ export class PassportClaimsRepository {
     windowSeconds?: number;
     /** The clock, for tests. */
     now?: number;
-  }): Promise<Array<{ entities: string[] | null; requestEntities: string[] | null; fingerprints: string[] | null; sourceService: string | null }>> {
+  }): Promise<Array<{
+    entities: string[] | null;
+    requestEntities: string[] | null;
+    fingerprints: string[] | null;
+    sourceService: string | null;
+    /** The drive file a drive read was recorded for (`metadata.file_id`), so a hold can name it; null for any other source. */
+    sourceFileId?: string | null;
+  }>> {
     if (!input.missionId) return input.passportId ? this.findObservedContentByPassportId(input.passportId) : [];
     const perSource = Math.max(1, Math.min(input.perSourceLimit ?? OBSERVATIONS_PER_SOURCE, 1000));
     const maxSources = Math.max(1, Math.min(input.maxSources ?? MAX_OBSERVED_SOURCES, 256));
@@ -305,12 +313,13 @@ export class PassportClaimsRepository {
       live AS (
         SELECT s, row_number() OVER (ORDER BY s) AS n FROM sources WHERE newest >= ${sinceMs}
       )
-      SELECT o.entities, o.request_entities, o.fingerprints, live.s AS source_service, live.n AS source_rank
+      SELECT o.entities, o.request_entities, o.fingerprints, live.s AS source_service, o.source_file_id, live.n AS source_rank
         FROM live
         CROSS JOIN LATERAL (
           SELECT pc.body_json->'entities' AS entities,
                  pc.body_json->'request_entities' AS request_entities,
-                 pc.body_json->'content_fingerprints' AS fingerprints
+                 pc.body_json->'content_fingerprints' AS fingerprints,
+                 pc.body_json->'metadata'->>'file_id' AS source_file_id
             FROM passport_claims pc
            WHERE pc.operator_id = ${operatorId} AND pc.type = 'entity_observation'
              AND pc.body_json->>'mission_ref' = ${missionId}
@@ -321,11 +330,12 @@ export class PassportClaimsRepository {
         ) o
        WHERE live.n <= ${maxSources + 1}
       UNION ALL
-      SELECT NULL, NULL, NULL, NULL, -1
+      SELECT NULL, NULL, NULL, NULL, NULL, -1
        WHERE (SELECT max(n) FROM sources) >= ${MAX_WALKED_SOURCES}
       ${passportId ? sql`
       UNION ALL
-      SELECT pc.body_json->'entities', pc.body_json->'request_entities', pc.body_json->'content_fingerprints', pc.body_json->>'source_service', 0
+      SELECT pc.body_json->'entities', pc.body_json->'request_entities', pc.body_json->'content_fingerprints', pc.body_json->>'source_service',
+             pc.body_json->'metadata'->>'file_id', 0
         FROM passport_claims pc
        WHERE pc.passport_id = ${passportId} AND pc.type = 'entity_observation' AND pc.revoked_at IS NULL
          AND pc.body_json->>'mission_ref' IS NULL` : sql``}
@@ -335,6 +345,7 @@ export class PassportClaimsRepository {
       request_entities: string[] | null;
       fingerprints: string[] | null;
       source_service: string | null;
+      source_file_id: string | null;
       source_rank: number;
     }>;
     if (rows.some((row) => Number(row.source_rank) < 0 || Number(row.source_rank) > maxSources)) {
@@ -345,6 +356,7 @@ export class PassportClaimsRepository {
       requestEntities: row.request_entities,
       fingerprints: row.fingerprints,
       sourceService: row.source_service,
+      sourceFileId: row.source_file_id ?? null,
     }));
   }
 

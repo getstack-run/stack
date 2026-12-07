@@ -6162,6 +6162,10 @@
             "maxLength": 200,
             "type": "string"
           },
+          "deliver_to": {
+            "const": "owner",
+            "type": "string"
+          },
           "file_id": {
             "description": "Drive file id (drv_*)",
             "pattern": "^drv_[\\w-]{8,64}$",
