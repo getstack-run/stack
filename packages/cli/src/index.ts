@@ -58,6 +58,7 @@ import { cmdTrust } from './trust.js';
 import { cmdApproval } from './approvals.js';
 import { cmdSetup } from './setup.js';
 import { cmdAuthority } from './authority.js';
+import { fetchWithTimeout } from '@getstackrun/sdk/timeout';
 
 const DASHBOARD_URL = 'https://getstack.run';
 const API_URL = env['STACK_API_URL'] ?? 'https://api.getstack.run';
@@ -348,7 +349,7 @@ async function runFollow(filters: {
       if (!isPublic && filters.jti)     params.set('passport_jti', filters.jti);
       const headers: Record<string, string> = { Accept: 'application/json' };
       if (key) headers.Authorization = `Bearer ${key}`;
-      const res = await fetch(`${API_URL}${endpoint}?${params.toString()}`, { headers });
+      const res = await fetchWithTimeout(`${API_URL}${endpoint}?${params.toString()}`, { headers });
       if (!res.ok) {
         if (firstTick) {
           stderr.write(`${C.red}error:${C.reset} audit endpoint returned ${res.status}\n`);

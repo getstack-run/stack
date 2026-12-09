@@ -52,7 +52,7 @@ export function captureProxyAnalytics(
   const { input } = parsedRequest;
   const { operatorId } = verified;
   if (result.status >= 200 && result.status < 400) {
-    services.analytics.fireOnce(operatorId, 'first_proxy_call', {
+    void services.analytics.fireOnce(operatorId, 'first_proxy_call', {
       service: input.service,
       method: input.method,
     });

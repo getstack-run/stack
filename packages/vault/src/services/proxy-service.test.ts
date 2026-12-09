@@ -22,7 +22,7 @@ import { PublicFetchLimitError } from '../../../shared/src/utils/public-fetch.js
 import type { ProxyRequestInput } from '@stack/shared';
 
 /**
- * 244 Finding 5 — the proxy must forward a JSON `body` byte-faithful
+ * The proxy must forward a JSON `body` byte-faithful
  * whether the caller sends it as a native object OR as an already-serialized
  * JSON string (some MCP arg-encoding paths pre-stringify nested JSON). Before
  * the fix, `proxy-service.ts` did an unconditional `JSON.stringify(input.body)`,
@@ -65,7 +65,7 @@ describe('OAuth credential injection', () => {
   });
 });
 
-describe('ProxyService.forward body encoding (Finding 5)', () => {
+describe('ProxyService.forward body encoding', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();

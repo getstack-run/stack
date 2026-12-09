@@ -1,0 +1,95 @@
+{
+  "pack_version": 2,
+  "claim": "hFgx2QEDowEnBFdvcF9jb25mb3JtYW5jZTpjbGFpbTp2MRBwc3RhY2svY2xhaW0rY29zZdkBA6BZBIq5AAlwZW52ZWxvcGVfdmVyc2lvbgFmaXNzdWVybm9wX2NvbmZvcm1hbmNlZ3N1YmplY3R4H3N0YWNrOi8vb3BlcmF0b3Ivb3BfY29uZm9ybWFuY2VpaXNzdWVkX2F0-0J4vP5WgAAAamNsYWltX3R5cGVtZXZpZGVuY2VfcGFja21jbGFpbV92ZXJzaW9uAWdwYXlsb2FkuQAPZHR5cGVtZXZpZGVuY2VfcGFja2dwYWNrX2lkb3Bja19jb25mb3JtYW5jZWxjb250ZW50X2hhc2h4R3NoYTI1NjpjMDcyZTcxMzI2NWUyZWIyMzJhMTQxZjA1MGE0NTVmYzViOTc5YTEyNmQwNGI2M2QwNTQ1NTYwMWI1YmRhZDZhZXNjb3BluQACZGtpbmRnbWlzc2lvbmNyZWZubXNfY29uZm9ybWFuY2VrdGltZV9ib3VuZHO5AAJldDBfbXP7Qni8_laAAABldDFfbXP7Qni8_la-gABrY2xhaW1fY291bnQCeBlpbmNsdWRlZF9yZXZpZXdfY2xhaW1faWRzgGttZXJrbGVfcm9vdHhHc2hhMjU2OjE1NjNjNGE4OGU4N2ZmN2UzNTgzZWE0ZjZkMjI1NjBlZjFhZmYyZmUxOWMyYTdmNTZjNzUwYzZmNzNhZTNlZDByYXVkaXRfY2hhaW5fYW5jaG9yuQADaWhlYWRfaGFzaHhAYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYW5oZWFkX3NpZ25hdHVyZXhWWmRuWTBMQlZyblAwb2QwTE1EbHhBc3M1N24wME0wZjFkZkREekZPUDFYdGljQTNWOUVCY253OUhZVkZfZjVPQ0EtcVBxSWdnMkFWSS02c1d6SV9aQ0FqaGVhZF9hdF9tc_tCeLz-Vr6AAHgZcmV2b2NhdGlvbl9zbmFwc2hvdF9hdF9tc_tCeLz-Vp9AAG9zY2hlbWFfdmVyc2lvbnO5AAJoZW52ZWxvcGW5AAJndmVyc2lvbgFsY29udGVudF9oYXNoeEdzaGEyNTY6NzNiZGYwOTBhNmYyMzhkOTBiMGM2MmM5ZDQwOGQzZDVkMTFjMDU3MDUxODRhNjY5OGE0NmJmODhiZmJmODZhZm1ieV9jbGFpbV90eXBluQABbGludGVudF9jbGFpbbkAAmd2ZXJzaW9uAWxjb250ZW50X2hhc2h4R3NoYTI1NjoxYjY0ZTYzNjBlNzgwMGJmNDMzYzk2OThkNjBjOGZjZjQ4OTRjMTBiM2YzODhiOGNmZmE3NGMyMDU1MGZhY2MzeBljYW5vbmljYWxfc2NoZW1hX2Jhc2VfdXJseDBodHRwczovL2dldHN0YWNrLnJ1bi9zY2hlbWFzL3Bhc3Nwb3J0LWNsYWltcy92MS9qc3VwZXJzZWRlc_ZxY3Jvc3NfdGVuYW50X3JlZnOAdmV4dGVybmFsX2NoYWluX2FuY2hvcnOAZ3JlY2VpcHT2bWNvX3NpZ25hdHVyZXOAWEAL9Ncs2qLQ4Df5iUokI_MwUlSkFjoUkLez7l6ga6tAxVHWePHuRMkWGsLS6cOpDFYOZfRXos_L5G8ll8elT5wB",
+  "co_signatures": [
+    {
+      "signer_kid": "forger-root:v1",
+      "signer_role": "operator_attestation",
+      "cose_sign1": "hFgo2QEDowEnBE5mb3JnZXItcm9vdDp2MRBwc3RhY2svY2xhaW0rY29zZdkBA6BZBIq5AAlwZW52ZWxvcGVfdmVyc2lvbgFmaXNzdWVybm9wX2NvbmZvcm1hbmNlZ3N1YmplY3R4H3N0YWNrOi8vb3BlcmF0b3Ivb3BfY29uZm9ybWFuY2VpaXNzdWVkX2F0-0J4vP5WgAAAamNsYWltX3R5cGVtZXZpZGVuY2VfcGFja21jbGFpbV92ZXJzaW9uAWdwYXlsb2FkuQAPZHR5cGVtZXZpZGVuY2VfcGFja2dwYWNrX2lkb3Bja19jb25mb3JtYW5jZWxjb250ZW50X2hhc2h4R3NoYTI1NjpjMDcyZTcxMzI2NWUyZWIyMzJhMTQxZjA1MGE0NTVmYzViOTc5YTEyNmQwNGI2M2QwNTQ1NTYwMWI1YmRhZDZhZXNjb3BluQACZGtpbmRnbWlzc2lvbmNyZWZubXNfY29uZm9ybWFuY2VrdGltZV9ib3VuZHO5AAJldDBfbXP7Qni8_laAAABldDFfbXP7Qni8_la-gABrY2xhaW1fY291bnQCeBlpbmNsdWRlZF9yZXZpZXdfY2xhaW1faWRzgGttZXJrbGVfcm9vdHhHc2hhMjU2OjE1NjNjNGE4OGU4N2ZmN2UzNTgzZWE0ZjZkMjI1NjBlZjFhZmYyZmUxOWMyYTdmNTZjNzUwYzZmNzNhZTNlZDByYXVkaXRfY2hhaW5fYW5jaG9yuQADaWhlYWRfaGFzaHhAYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYW5oZWFkX3NpZ25hdHVyZXhWWmRuWTBMQlZyblAwb2QwTE1EbHhBc3M1N24wME0wZjFkZkREekZPUDFYdGljQTNWOUVCY253OUhZVkZfZjVPQ0EtcVBxSWdnMkFWSS02c1d6SV9aQ0FqaGVhZF9hdF9tc_tCeLz-Vr6AAHgZcmV2b2NhdGlvbl9zbmFwc2hvdF9hdF9tc_tCeLz-Vp9AAG9zY2hlbWFfdmVyc2lvbnO5AAJoZW52ZWxvcGW5AAJndmVyc2lvbgFsY29udGVudF9oYXNoeEdzaGEyNTY6NzNiZGYwOTBhNmYyMzhkOTBiMGM2MmM5ZDQwOGQzZDVkMTFjMDU3MDUxODRhNjY5OGE0NmJmODhiZmJmODZhZm1ieV9jbGFpbV90eXBluQABbGludGVudF9jbGFpbbkAAmd2ZXJzaW9uAWxjb250ZW50X2hhc2h4R3NoYTI1NjoxYjY0ZTYzNjBlNzgwMGJmNDMzYzk2OThkNjBjOGZjZjQ4OTRjMTBiM2YzODhiOGNmZmE3NGMyMDU1MGZhY2MzeBljYW5vbmljYWxfc2NoZW1hX2Jhc2VfdXJseDBodHRwczovL2dldHN0YWNrLnJ1bi9zY2hlbWFzL3Bhc3Nwb3J0LWNsYWltcy92MS9qc3VwZXJzZWRlc_ZxY3Jvc3NfdGVuYW50X3JlZnOAdmV4dGVybmFsX2NoYWluX2FuY2hvcnOAZ3JlY2VpcHT2bWNvX3NpZ25hdHVyZXOAWECb2q93l2W6uo06ZKAwb5K64lVZY8Y7rPe40TNuro0NQwxcereIyU8IaMxF_-PGleUJ0miM2OL1cyVYGuTaAVQE"
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "pc_conformance_1",
+      "claim_hash": "530ce60c7bb8fa967397fd2de70c79271caef81293b9ab7d4e067e927e3decce",
+      "envelope_cose": "hFgx2QEDowEnBFdvcF9jb25mb3JtYW5jZTpjbGFpbTp2MRBwc3RhY2svY2xhaW0rY29zZdkBA6BYyrkACXBlbnZlbG9wZV92ZXJzaW9uAWZpc3N1ZXJub3BfY29uZm9ybWFuY2Vnc3ViamVjdHgfc3RhY2s6Ly9vcGVyYXRvci9vcF9jb25mb3JtYW5jZWlpc3N1ZWRfYXT7Qni8_laAAABqY2xhaW1fdHlwZWxpbnRlbnRfY2xhaW1tY2xhaW1fdmVyc2lvbgFncGF5bG9hZLkAAmR0eXBlbGludGVudF9jbGFpbWV2YWx1ZQFncmVjZWlwdPZtY29fc2lnbmF0dXJlc4BYQDeTNIhBqhteCkl40G9lavPM0dYmHiItz7n6PIOtKRTp8ZhFiENWGlejMJzF5aXaSSrRfN7TKA75SaLvEUWCEw8",
+      "revoked_at_ms": null
+    },
+    {
+      "claim_id": "pc_conformance_2",
+      "claim_hash": "f9a7f834beae75b4adf3ecc5091cdcf3c4c9e9ccfa1fcd3cea4d0db76b8c5a3c",
+      "envelope_cose": "hFgx2QEDowEnBFdvcF9jb25mb3JtYW5jZTpjbGFpbTp2MRBwc3RhY2svY2xhaW0rY29zZdkBA6BYyrkACXBlbnZlbG9wZV92ZXJzaW9uAWZpc3N1ZXJub3BfY29uZm9ybWFuY2Vnc3ViamVjdHgfc3RhY2s6Ly9vcGVyYXRvci9vcF9jb25mb3JtYW5jZWlpc3N1ZWRfYXT7Qni8_laAAABqY2xhaW1fdHlwZWxpbnRlbnRfY2xhaW1tY2xhaW1fdmVyc2lvbgFncGF5bG9hZLkAAmR0eXBlbGludGVudF9jbGFpbWV2YWx1ZQJncmVjZWlwdPZtY29fc2lnbmF0dXJlc4BYQPFCJReZu7wBeTeHuUlIry--ox0KPThcHRtivQPHkFcCMSe4xQwp3a0uCwTguw2-dR3CL9-eir_-h9UQzcN3Hgc",
+      "revoked_at_ms": null
+    }
+  ],
+  "audit_chain_proofs": [
+    {
+      "claim_hash": "530ce60c7bb8fa967397fd2de70c79271caef81293b9ab7d4e067e927e3decce",
+      "audit_position": 0,
+      "merkle_path": []
+    },
+    {
+      "claim_hash": "f9a7f834beae75b4adf3ecc5091cdcf3c4c9e9ccfa1fcd3cea4d0db76b8c5a3c",
+      "audit_position": 0,
+      "merkle_path": []
+    }
+  ],
+  "verification_material": {
+    "operator_jwks_url": "https://api.getstack.run/v1/operators/op_conformance/jwks.json",
+    "operator_jwks_inline": {
+      "keys": [
+        {
+          "crv": "Ed25519",
+          "x": "1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8",
+          "kty": "OKP",
+          "kid": "op_conformance:claim:v1"
+        }
+      ]
+    },
+    "stack_system_jwks_url": "https://api.getstack.run/v1/.well-known/jwks.json",
+    "stack_system_jwks_inline": {
+      "keys": [
+        {
+          "crv": "Ed25519",
+          "x": "7TI0snbUztpX1ZutFPuvWnc8DzGMmZ3jpg1TxaWzTAU",
+          "kty": "OKP",
+          "kid": "forger-root:v1"
+        }
+      ]
+    },
+    "operator_key_certificates": [
+      {
+        "certificate": {
+          "type": "stack_operator_key_certificate",
+          "version": 1,
+          "operator_id": "op_conformance",
+          "kid": "op_conformance:claim:v1",
+          "jwk_thumbprint": "7Jvgqi3etfWwLRnsYbC31TGzdNL_ZZwM6M4bZydRePo",
+          "not_before_ms": 1699000000000,
+          "not_after_ms": 1700000000500,
+          "issued_at_ms": 1700000000500
+        },
+        "signer_kid": "forger-root:v1",
+        "signature": "mzoeTmGkcBkooC2W7uYvWH3JsdBV06RSd0ZBZCedjWJfQX8ZHER4PaEdsyWvdFkjiVn-8ntp7iC24MBRn-wkCw"
+      }
+    ]
+  },
+  "schemas_inline": {
+    "envelope": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "content_hash": "sha256:73bdf090a6f238d90b0c62c9d408d3d5d11c05705184a6698a46bf88bfbf86af",
+      "json_schema": {
+        "type": "object",
+        "$id": "envelope"
+      }
+    },
+    "intent_claim": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "content_hash": "sha256:1b64e6360e7800bf433c9698d60c8fcf4894c10b3f388b8cffa74c20550facc3",
+      "json_schema": {
+        "type": "object",
+        "$id": "intent_claim"
+      }
+    }
+  }
+}

@@ -25,6 +25,7 @@ if (databaseUrl) {
   const kms = {
     encrypt: vi.fn(async (value: string) => ({ ciphertext: `${keyRef}:${Buffer.from(value).toString('base64')}`, keyRef })),
     decrypt: vi.fn(async (value: string) => Buffer.from(value.slice(value.indexOf(':') + 1), 'base64').toString()),
+    isUnderCurrentKey: vi.fn(async (_operator: string, value: string) => value.startsWith(`${keyRef}:`)),
   };
   const repo = new MissionRepository(db);
   beforeAll(async () => {
@@ -57,7 +58,7 @@ if (databaseUrl) {
       status: table === 'mission_outputs' ? 'pending' : 'completed' }));
     const worker = new CmekMigrationWorker({ db, kms,
       operatorRepo: { findByCmekStatus: async () => [{ id: operator, cmek_status: 'migrating' }], setCmekConfig: vi.fn() },
-      migrationRepo: { listByOperatorAndDirection: async () => migrationRows, markRunning: vi.fn(), bumpProgress: vi.fn(),
+      migrationRepo: { listByOperatorAndDirection: async () => migrationRows, startPass: vi.fn(), savePage: vi.fn(),
         markCompleted: async (id: string) => { migrationRows.find(row => row.id === id)!.status = 'completed'; }, markFailed: vi.fn() },
       stackSystemOperatorId: '',
     } as never);

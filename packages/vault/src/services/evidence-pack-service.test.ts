@@ -1,10 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync, verify as cryptoVerify } from 'node:crypto';
+import type { JWK } from 'jose';
 import {
   canonicalize,
   ServiceUnavailableError,
   type ManifestInlineSchemaEntry,
 } from '@stack/shared';
+import { ClaimSigner as RealClaimSigner, publicJwkThumbprint } from '../crypto/claim-signer.js';
 import {
   EvidencePackService,
   type EvidencePackServiceDeps,
@@ -77,6 +79,9 @@ const SAMPLE_CLAIM_ROWS: ClaimRow[] = [
 ];
 
 /** An inline schema entry whose content_hash is the real hash of its body. */
+/** A real Ed25519 public key for the stub operator key set (certificates hash it). */
+const OPERATOR_PUBLIC_X = (generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { x: string }).x;
+
 function inlineSchemaEntry(jsonSchema: Record<string, unknown>): ManifestInlineSchemaEntry {
   return {
     $schema: 'http://json-schema.org/draft-07/schema#',
@@ -243,7 +248,10 @@ function makeStubs(): {
       return stackSystemSignerHolder.value;
     },
     getOperatorJwks: async (): Promise<InlineJwksMaterial> => ({
-      keys: [{ kty: 'OKP', crv: 'Ed25519', x: 'op_pub' }],
+      keys: [{
+        kty: 'OKP', crv: 'Ed25519', x: OPERATOR_PUBLIC_X, kid: 'op_abc:claim:v1',
+        alg: 'EdDSA', use: 'sig', not_before: 1_699_000_000_000, not_after: null,
+      }],
     }),
     getStackSystemJwks: async (): Promise<InlineJwksMaterial> => ({
       keys: [
@@ -427,6 +435,8 @@ describe('EvidencePackService.export — co-signature', () => {
   it('E8 STACK system co-sig appended when wired', async () => {
     const { service, withStackSig } = makeStubs();
     const stackSigner: ClaimSigner = {
+      getKid: () => 'stack-passport-v1',
+      signBytes: async () => 'c2ln',
       coSign: async (primary: string, role: string) => ({
         signer_kid: 'stack-passport-v1',
         signer_role: role as 'operator_attestation',
@@ -438,6 +448,77 @@ describe('EvidencePackService.export — co-signature', () => {
     expect(result.manifest.co_signatures).toHaveLength(1);
     expect(result.manifest.co_signatures[0]!.signer_kid).toBe('stack-passport-v1');
     expect(result.manifest.co_signatures[0]!.signer_role).toBe('operator_attestation');
+  });
+
+  it('E8b writes pack_version 2 and a root-signed certificate for each operator key', async () => {
+    const { service, withStackSig } = makeStubs();
+    const { privateKey } = generateKeyPairSync('ed25519');
+    const root = new RealClaimSigner({
+      privateKeyJwk: privateKey.export({ format: 'jwk' }) as JWK,
+      kid: 'stack-passport-v1',
+    });
+    // The stub registry returns no real COSE bytes, so the co-signature is
+    // stubbed; the certificates use the real key.
+    withStackSig({
+      getKid: () => root.getKid(),
+      signBytes: (data: Buffer) => root.signBytes(data),
+      coSign: async (_primary: string, role: string) => ({
+        signer_kid: root.getKid(),
+        signer_role: role as 'operator_attestation',
+        cose_sign1: 'stub',
+      }),
+    } as unknown as ClaimSigner);
+    const result = await service.export('op_abc', { kind: 'mission', ref: 'ms_x' });
+
+    expect(result.manifest.pack_version).toBe(2);
+    const certificates = result.manifest.verification_material.operator_key_certificates ?? [];
+    expect(certificates).toHaveLength(1);
+    const [entry] = certificates;
+    expect(entry!.signer_kid).toBe('stack-passport-v1');
+    expect(entry!.certificate).toEqual({
+      type: 'stack_operator_key_certificate',
+      version: 1,
+      operator_id: 'op_abc',
+      kid: 'op_abc:claim:v1',
+      jwk_thumbprint: publicJwkThumbprint({ kty: 'OKP', crv: 'Ed25519', x: OPERATOR_PUBLIC_X }),
+      not_before_ms: 1_699_000_000_000,
+      not_after_ms: result.pack_claim.revocation_snapshot_at_ms,
+      issued_at_ms: result.pack_claim.revocation_snapshot_at_ms,
+    });
+    // The signature is the raw Ed25519 signature over the canonical JSON of
+    // the certificate body, the form @getstackrun/verify checks.
+    const rootPublic = createPublicKey({ key: root.getPublicJwk() as import('node:crypto').JsonWebKey, format: 'jwk' });
+    expect(cryptoVerify(
+      null,
+      Buffer.from(canonicalize(entry!.certificate), 'utf8'),
+      rootPublic,
+      Buffer.from(entry!.signature, 'base64url'),
+    )).toBe(true);
+    // The certificates sit inside verification_material, so the content
+    // hash the pack claim signs covers them.
+    const skeleton = {
+      pack_version: result.manifest.pack_version,
+      claims: result.manifest.claims,
+      audit_chain_proofs: result.manifest.audit_chain_proofs,
+      verification_material: result.manifest.verification_material,
+      schemas_inline: result.manifest.schemas_inline,
+    };
+    expect(result.pack_claim.content_hash)
+      .toBe(`sha256:${createHash('sha256').update(canonicalize(skeleton)).digest('hex')}`);
+  });
+
+  it('E8c refuses to export when an operator key has no validity window', async () => {
+    const { service, withStackSig, deps } = makeStubs();
+    (deps as { getOperatorJwks: unknown }).getOperatorJwks = async () => ({
+      keys: [{ kty: 'OKP', crv: 'Ed25519', x: OPERATOR_PUBLIC_X, kid: 'op_abc:claim:v1' }],
+    });
+    const { privateKey } = generateKeyPairSync('ed25519');
+    withStackSig(new RealClaimSigner({
+      privateKeyJwk: privateKey.export({ format: 'jwk' }) as JWK,
+      kid: 'stack-passport-v1',
+    }));
+    await expect(service.export('op_abc', { kind: 'mission', ref: 'ms_x' }))
+      .rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 });
 

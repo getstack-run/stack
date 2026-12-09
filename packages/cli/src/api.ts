@@ -14,6 +14,7 @@ import { env, stderr } from 'node:process';
 import { exit } from './exit.js';
 import { findAgentByName } from './agent-lookup.js';
 import { getAccessToken, invokeHint, stringifyOAuthError } from './auth.js';
+import { RequestTimeoutError, defaultTimeoutFor, withTimeout } from '@getstackrun/sdk/timeout';
 
 export const API_URL = env['STACK_API_URL'] ?? 'https://api.getstack.run';
 
@@ -29,6 +30,12 @@ export interface ApiOptions {
    * Passport as the bearer, never a person's token.
    */
   bearer?: string;
+  /**
+   * How long the call may take, in milliseconds, before it is abandoned with `RequestTimeoutError` (`0`: no limit). When left
+   * out: 30 s, and 10 minutes for the calls STACK holds open while it works (a model, a phone call, a workspace command, a
+   * browser action, a tool run, the proxy), the SDK's `defaultTimeoutFor`.
+   */
+  timeoutMs?: number;
 }
 
 /** The header an approved action's retry carries the ref of its approval in. */
@@ -129,12 +136,17 @@ export async function requestApi<T = unknown>(
     body = JSON.stringify(opts.body);
   }
 
-  const res = await fetch(url.toString(), { method, headers, body });
+  // The limit covers the answer's body too: a server that stops sending half way is no better than one that never answers.
+  const timeoutMs = opts?.timeoutMs ?? defaultTimeoutFor(path.split('?')[0] ?? path);
+  const answered = await withTimeout(method, url.toString(), timeoutMs, async (signal) => {
+    const response = await fetch(url.toString(), { method, headers, body, ...(signal ? { signal } : {}) });
+    return { res: response, text: response.status === 204 ? '' : await response.text() };
+  });
+  const { res, text } = answered;
   if (res.status === 204) {
     return undefined as T;
   }
 
-  const text = await res.text();
   let data: unknown;
   try {
     data = text ? JSON.parse(text) : undefined;
@@ -192,6 +204,11 @@ export async function apiWithOldRoute<T = unknown>(
 
 /** Print an API refusal with its hints and end the run; any other error is the caller's. */
 function reportApiError(error: unknown, method: ApiMethod, path: string): never {
+  if (error instanceof RequestTimeoutError) {
+    stderr.write(`error: ${error.message}
+`);
+    exit(1);
+  }
   if (error instanceof ApiRequestError) {
     stderr.write(`error: API ${error.status} ${method} ${path}: ${error.message}\n`);
     if (error.code === 'CONNECTION_AMBIGUOUS') {

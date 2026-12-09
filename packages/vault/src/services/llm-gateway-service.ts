@@ -28,9 +28,9 @@
 // argument, provider URLs are in the LLM_PROVIDERS constant. Caller
 // (route handler) owns credential retrieval + audit + claim emission.
 
-import { readAnthropicUsage } from '@stack/shared';
+import { StackError, readAnthropicUsage, type LlmProviderId } from '@stack/shared';
 
-export type LlmProvider = 'anthropic' | 'openai' | 'openrouter';
+export type LlmProvider = LlmProviderId;
 
 export interface LlmProviderConfig {
   /** Absolute URL for the provider's completions endpoint. */
@@ -195,6 +195,98 @@ export const LLM_IMAGE_ENDPOINTS: Record<LlmImageProvider, { url: string }> = {
 const IMAGE_TIMEOUT_MS = 150_000;
 /** Images come back as base64: this is the most of one answer STACK reads. */
 const IMAGE_RESPONSE_MAX_BYTES = 40 * 1024 * 1024;
+
+/**
+ * A call that is not streamed, headers and the whole body: ten minutes, the default of the providers' own SDKs (a
+ * non-streamed Anthropic call that would take longer is refused by Anthropic itself).
+ */
+export const LLM_FORWARD_TIMEOUT_MS = 10 * 60 * 1000;
+/** A streamed call, from the request to its first bytes of body (the headers included). */
+export const LLM_STREAM_FIRST_BYTE_TIMEOUT_MS = 5 * 60 * 1000;
+/**
+ * A streamed call, the longest time without a byte between two chunks. The providers' keep-alives (Anthropic's `ping`,
+ * OpenRouter's comments) come far more often; a reasoning model can be silent for minutes. The same figure as the
+ * OpenRouter route's `OPENROUTER_IDLE_TIMEOUT_MS`.
+ */
+export const LLM_STREAM_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+/** A streamed call, the whole of it. The same figure as the OpenRouter route's `OPENROUTER_CALL_TIMEOUT_MS`. */
+export const LLM_STREAM_TOTAL_TIMEOUT_MS = 30 * 60 * 1000;
+
+/** Which clock ran out on a model call. */
+export type LlmUpstreamTimeoutPhase = 'response' | 'first_byte' | 'idle' | 'total';
+
+const TIMEOUT_WORDS: Record<LlmUpstreamTimeoutPhase, string> = {
+  response: 'The model provider did not answer in time.',
+  first_byte: 'The model provider did not start its answer in time.',
+  idle: 'The model provider sent nothing for too long.',
+  total: 'The model provider\'s answer took longer than STACK waits.',
+};
+
+/** The error a model call that ran out of time ends with: 504, retriable, the clock that ran out in `details.phase`. */
+export function llmUpstreamTimeout(phase: LlmUpstreamTimeoutPhase): StackError {
+  return new StackError(TIMEOUT_WORDS[phase], 'UPSTREAM_TIMEOUT', 504, { phase });
+}
+
+/**
+ * The clocks of one streamed call: a total time, a time to the first chunk, then a time between chunks. When one runs
+ * out the call's signal aborts (which a real fetch turns into the end of the request and its body) and `expired` rejects
+ * with the timeout error, so a read that is raced against it ends whatever the stream does.
+ */
+class StreamClocks {
+  private readonly controller = new AbortController();
+  private phaseTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly totalTimer: ReturnType<typeof setTimeout>;
+  private ended = false;
+  error: StackError | null = null;
+  readonly expired: Promise<never>;
+  private reject!: (error: StackError) => void;
+  /** Run when a clock runs out, after the signal aborted (closes a body nobody started reading). */
+  onExpire: (() => void) | null = null;
+
+  constructor() {
+    this.expired = new Promise<never>((_, reject) => {
+      this.reject = reject;
+    });
+    // Nobody may be racing it when a clock runs out.
+    this.expired.catch(() => undefined);
+    this.totalTimer = setTimeout(() => this.expire('total'), LLM_STREAM_TOTAL_TIMEOUT_MS);
+    this.arm('first_byte', LLM_STREAM_FIRST_BYTE_TIMEOUT_MS);
+  }
+
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+
+  /** The next read starts: the time without a byte starts again. */
+  chunk(): void {
+    if (!this.ended) this.arm('idle', LLM_STREAM_IDLE_TIMEOUT_MS);
+  }
+
+  /** The call is over, however it ended: no clock runs any more. */
+  stop(): void {
+    this.ended = true;
+    clearTimeout(this.phaseTimer);
+    clearTimeout(this.totalTimer);
+  }
+
+  private arm(phase: LlmUpstreamTimeoutPhase, ms: number): void {
+    clearTimeout(this.phaseTimer);
+    this.phaseTimer = setTimeout(() => this.expire(phase), ms);
+  }
+
+  private expire(phase: LlmUpstreamTimeoutPhase): void {
+    if (this.ended) return;
+    this.stop();
+    this.error = llmUpstreamTimeout(phase);
+    this.controller.abort(this.error);
+    this.reject(this.error);
+    try {
+      this.onExpire?.();
+    } catch {
+      // Closing what nobody read is best effort.
+    }
+  }
+}
 
 export interface LlmImageResult {
   status: number;
@@ -519,12 +611,38 @@ export class LlmGatewayService {
       'content-type': 'application/json',
       ...config.extraHeaders,
     };
-    const response = await fetch(config.url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(args.body),
-    });
-    const body = await response.json().catch(() => ({ error: 'invalid_json_response' }));
+    // One clock over the headers and the whole body. A body cut off by it is a timeout, never an unreadable answer.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(llmUpstreamTimeout('response')), LLM_FORWARD_TIMEOUT_MS);
+    let response: Response | undefined;
+    let body: unknown;
+    try {
+      response = await fetch(config.url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(args.body),
+        signal: controller.signal,
+      });
+      body = await Promise.race([
+        response.json().catch(() => {
+          if (controller.signal.aborted) throw llmUpstreamTimeout('response');
+          return { error: 'invalid_json_response' };
+        }),
+        new Promise<never>((_, reject) => {
+          if (controller.signal.aborted) reject(llmUpstreamTimeout('response'));
+          controller.signal.addEventListener('abort', () => reject(llmUpstreamTimeout('response')), { once: true });
+        }),
+      ]);
+    } catch (error) {
+      if (controller.signal.aborted) {
+        // Stop reading whatever is still coming.
+        await response?.body?.cancel().catch(() => undefined);
+        throw llmUpstreamTimeout('response');
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
     // Usage is read on error responses too: a provider that billed a failed
     // call reports what it charged, and a STACK-key call must pass that on.
     // The customer-key path records usage only on success, as before.
@@ -598,22 +716,43 @@ export class LlmGatewayService {
       accept: 'text/event-stream',
       ...config.extraHeaders,
     };
-    const response = await fetch(config.url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(args.body),
-    });
+    // Three clocks: to the first chunk, between chunks, and the whole call. One that runs out cancels the upstream
+    // read and ends the call with `UPSTREAM_TIMEOUT` (504): before the headers, from here; after them, from the
+    // generator, which the caller consumes inside its own settlement (the hold is settled on what usage was seen, or
+    // released when none was).
+    const clocks = new StreamClocks();
+    let response: Response;
+    try {
+      response = await Promise.race([
+        fetch(config.url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(args.body),
+          signal: clocks.signal,
+        }),
+        clocks.expired,
+      ]);
+    } catch (error) {
+      clocks.stop();
+      if (clocks.error) throw clocks.error;
+      throw error;
+    }
 
     if (!response.body) {
+      clocks.stop();
       throw new Error(`[LlmGatewayService] upstream returned no body (status ${response.status})`);
     }
+    const upstreamBody = response.body;
+    clocks.onExpire = () => {
+      if (!upstreamBody.locked) upstreamBody.cancel(clocks.error).catch(() => undefined);
+    };
 
     const state: StreamState = {
       usage: null,
       generationId: generationIdFrom(response.headers.get('x-generation-id')),
     };
     return {
-      events: streamSseEvents(response.body, args.provider, state),
+      events: streamSseEvents(upstreamBody, args.provider, state, clocks),
       usage: () => state.usage,
       status: response.status,
       generationId: () => state.generationId,
@@ -650,12 +789,29 @@ interface StreamState {
   generationId: string | null;
 }
 
+type ChunkRead = Awaited<ReturnType<ReadableStreamDefaultReader<Uint8Array>['read']>>;
+
 async function* streamSseEvents(
   stream: ReadableStream<Uint8Array>,
   provider: LlmProvider,
   state: StreamState,
+  clocks: StreamClocks | null = null,
 ): AsyncGenerator<LlmStreamEvent> {
   const reader = stream.getReader();
+  let finished = false;
+  let firstRead = true;
+  /**
+   * The next chunk, or the timeout error when a clock runs out first. The time without a byte starts when a read
+   * starts, so the time the caller spends on a block (its scan, its write) is never counted as the provider's silence;
+   * the first read runs on the first-byte clock.
+   */
+  async function nextChunk(): Promise<ChunkRead> {
+    if (!clocks) return reader.read();
+    if (clocks.error) throw clocks.error;
+    if (!firstRead) clocks.chunk();
+    firstRead = false;
+    return Promise.race([reader.read(), clocks.expired]);
+  }
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   const config = LLM_PROVIDERS[provider];
@@ -715,8 +871,18 @@ async function* streamSseEvents(
 
   try {
     while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
+      let read: ChunkRead;
+      try {
+        read = await nextChunk();
+      } catch (error) {
+        // A clock that ran out may reach the read as the fetch's own abort first: the caller gets the timeout.
+        throw clocks?.error ?? error;
+      }
+      const { done, value } = read;
+      if (done) {
+        finished = true;
+        break;
+      }
       buffer += decoder.decode(value, { stream: true });
       let sep = nextSeparator();
       while (sep) {
@@ -734,7 +900,15 @@ async function* streamSseEvents(
       yield { bytes: encoder.encode(buffer), text: textOf(buffer) };
     }
   } finally {
-    reader.releaseLock();
+    clocks?.stop();
+    // A caller that stopped early (it broke out, or a clock ran out) leaves the provider still sending: the upstream
+    // read is cancelled, so the connection closes and the provider stops generating.
+    if (!finished) await reader.cancel(clocks?.error ?? undefined).catch(() => undefined);
+    try {
+      reader.releaseLock();
+    } catch {
+      // A read still pending when the call was cut off settles by itself.
+    }
   }
 }
 

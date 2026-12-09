@@ -294,10 +294,36 @@ describe('EvidencePackManifest — parse positives + negatives', () => {
     expect(parsed.audit_chain_proofs).toHaveLength(1);
   });
 
-  it('MA2 rejects pack_version other than 1', () => {
+  it('MA2 rejects pack_version other than 1 or 2', () => {
+    expect(() =>
+      EvidencePackManifest.parse({ ...VALID_MANIFEST, pack_version: 3 }),
+    ).toThrow();
+  });
+
+  it('MA2b a version 2 manifest must carry operator key certificates', () => {
     expect(() =>
       EvidencePackManifest.parse({ ...VALID_MANIFEST, pack_version: 2 }),
     ).toThrow();
+    const certificate = {
+      certificate: {
+        type: 'stack_operator_key_certificate',
+        version: 1,
+        operator_id: 'op_abc',
+        kid: 'op_abc:claim:v1',
+        jwk_thumbprint: 'A'.repeat(43),
+        not_before_ms: 1,
+        not_after_ms: 2,
+        issued_at_ms: 2,
+      },
+      signer_kid: 'stack-passport-v1',
+      signature: 'c2ln',
+    };
+    const parsed = EvidencePackManifest.parse({
+      ...VALID_MANIFEST,
+      pack_version: 2,
+      verification_material: { ...VALID_MANIFEST.verification_material, operator_key_certificates: [certificate] },
+    });
+    expect(parsed.verification_material.operator_key_certificates).toHaveLength(1);
   });
 
   it('MA3 rejects claims[i].claim_hash not 64 hex chars', () => {

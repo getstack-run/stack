@@ -48,6 +48,19 @@ export class SecurityEventRepository {
   }
 
   /**
+   * Insert an event that may exist only once (`dedupe_key` set): ON CONFLICT DO NOTHING on the partial unique index, so
+   * two machines that raise the same signal at once write one row. Null when the event already exists.
+   */
+  async createOnce(data: typeof securityEvents.$inferInsert & { dedupe_key: string }) {
+    const [row] = await this.db
+      .insert(securityEvents)
+      .values(data)
+      .onConflictDoNothing({ target: securityEvents.dedupe_key, where: sql`${securityEvents.dedupe_key} IS NOT NULL` })
+      .returning();
+    return row ?? null;
+  }
+
+  /**
    * (Option F) — link a freshly-emitted detector_signal
    * claim to its security_events row via the additive claim_id FK.
    * Called from SecurityEventService.record() right after the dual-

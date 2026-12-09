@@ -8,6 +8,7 @@ describe('agent authority list HTTP contract', () => {
     const listAgentBindings = vi.fn(async () => ({ items: [], principals: [], receivers: [], proofs: [], page: 2, limit: 10, has_more: false }));
     const listBindings = vi.fn(async () => []);
     const listAgentAuthorityUses = vi.fn(async () => ({ items: [], presentations: [], page: 2, limit: 10, has_more: false }));
+    const listAuthorityUses = vi.fn(async (_operatorId: string, page: number, limit: number) => ({ uses: [], page, limit, has_more: false }));
     const getById = vi.fn(async (id: string) => {
       if (id === 'agt_foreign') throw Object.assign(new Error('Agent not found'), { statusCode: 404 });
       return { id, operator_id: 'op_owned' };
@@ -19,9 +20,9 @@ describe('agent authority list HTTP contract', () => {
         is_platform_staff: false, is_partner: false, stripe_customer_id: null,
       })) },
       agent: { getById },
-      authority: { listAgentBindings, listBindings, listAgentAuthorityUses },
+      authority: { listAgentBindings, listBindings, listAgentAuthorityUses, listAuthorityUses },
     } as never);
-    return { app, listAgentBindings, listBindings, listAgentAuthorityUses, getById };
+    return { app, listAgentBindings, listBindings, listAgentAuthorityUses, listAuthorityUses, getById };
   }
 
   it('passes only the authenticated operator and bounded agent/page to the read model', async () => {
@@ -46,6 +47,27 @@ describe('agent authority list HTTP contract', () => {
       expect(response.json()).toEqual({ bindings: [] });
       expect(listBindings).toHaveBeenCalledWith('op_owned');
       expect(listAgentBindings).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
+
+  it('pages the account-wide use list under the same uses key, first page when no page is sent', async () => {
+    const { app, listAuthorityUses, listAgentAuthorityUses } = await setup();
+    try {
+      const first = await app.inject({ method: 'GET', url: '/v1/authority/uses',
+        headers: { authorization: 'Bearer sk_live_test' } });
+      expect(first.statusCode).toBe(200);
+      expect(first.json()).toEqual({ uses: [], page: 1, limit: 20, has_more: false });
+      expect(listAuthorityUses).toHaveBeenCalledWith('op_owned', 1, 20);
+      const later = await app.inject({ method: 'GET', url: '/v1/authority/uses?page=3&limit=50',
+        headers: { authorization: 'Bearer sk_live_test' } });
+      expect(later.statusCode).toBe(200);
+      expect(listAuthorityUses).toHaveBeenLastCalledWith('op_owned', 3, 50);
+      listAuthorityUses.mockClear();
+      const tooMany = await app.inject({ method: 'GET', url: '/v1/authority/uses?limit=51',
+        headers: { authorization: 'Bearer sk_live_test' } });
+      expect(tooMany.statusCode).toBeGreaterThanOrEqual(400);
+      expect(listAuthorityUses).not.toHaveBeenCalled();
+      expect(listAgentAuthorityUses).not.toHaveBeenCalled();
     } finally { await app.close(); }
   });
 

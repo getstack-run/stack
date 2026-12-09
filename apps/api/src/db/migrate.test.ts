@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({ migrate: vi.fn(), end: vi.fn() }));
-vi.mock('postgres', () => ({ default: () => ({ end: fixture.end }) }));
+// A database drizzle has never migrated: the check for skipped migrations finds no record and leaves the rest to drizzle.
+vi.mock('postgres', () => ({ default: () => Object.assign(async () => [{ present: false }], { end: fixture.end }) }));
 vi.mock('drizzle-orm/postgres-js', () => ({ drizzle: () => ({}) }));
 vi.mock('drizzle-orm/postgres-js/migrator', () => ({ migrate: fixture.migrate }));
 
@@ -16,6 +17,7 @@ it('fails without serializing database errors or connection details', async () =
   try {
     await import('./migrate.js');
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+    expect(fixture.migrate).toHaveBeenCalled();
     expect(fixture.end).toHaveBeenCalled();
     expect(error.mock.calls).toEqual([['[migrate]', 'Migration failed (migration not identified): not a database error, details suppressed.']]);
     expect(JSON.stringify([...error.mock.calls, ...log.mock.calls])).not.toContain(canary);

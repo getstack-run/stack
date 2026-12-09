@@ -1,0 +1,102 @@
+name: Security
+
+# The security checks of this repository, run on every push to main and on every pull request, as one job:
+#
+#   workflows            actionlint over the files in .github/workflows
+#   secret history       Gitleaks over the complete git history, with the repository's .gitleaks.toml (findings redacted)
+#   static analysis      Semgrep's security-audit rules over the source
+#   vulnerable packages  OSV-Scanner over every lockfile, with the ignores in osv-scanner.toml (each with a reason and an
+#                        expiry)
+#
+# It needs no secret and writes nothing: a pull request from a fork runs it the same way. Every tool is fetched at a pinned
+# version and checked against a pinned SHA-256 before it runs, and Semgrep runs from an image pinned by digest.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  security:
+    name: Security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Full history: the secret scan reads every commit.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install checksum-verified actionlint 1.7.12
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl --fail --location --proto '=https' --tlsv1.2 \
+            'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz' \
+            --output "$archive"
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  '"$archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+
+      - name: Install checksum-verified Gitleaks 8.30.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --location --proto '=https' --tlsv1.2 \
+            'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' \
+            --output "$archive"
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  '"$archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Install checksum-verified OSV-Scanner 2.5.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="$RUNNER_TEMP/osv-scanner"
+          curl --fail --location --proto '=https' --tlsv1.2 \
+            'https://github.com/google/osv-scanner/releases/download/v2.5.1/osv-scanner_linux_amd64' \
+            --output "$binary"
+          echo 'f9f25499a2c8cc367b3af45df2ea7eeca7fbccceab9c35079968f4b3652194be  '"$binary" | sha256sum --check --strict
+          chmod 0755 "$binary"
+
+      # The four scans run at the same time and each keeps its own log; the step prints the logs one after the other and
+      # fails when any scan failed, naming each. Lockfiles only: --no-resolve keeps OSV-Scanner to what they pin.
+      - name: Scan the workflows, the history, the source and the lockfiles
+        shell: bash
+        run: |
+          set -uo pipefail
+          logs="$RUNNER_TEMP/scans"
+          mkdir -p "$logs"
+          "$RUNNER_TEMP/actionlint" -color=false > "$logs/workflows.log" 2>&1 &
+          pids=($!)
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose --config .gitleaks.toml . > "$logs/secret-history.log" 2>&1 &
+          pids+=($!)
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE:/src:ro" \
+            --workdir /src \
+            semgrep/semgrep@sha256:d39aa8d8cdb7fd9e5ec14f0825e2356f902129778c9617217856295e553254d5 \
+            semgrep scan --error --metrics=off --config=p/security-audit > "$logs/static-analysis.log" 2>&1 &
+          pids+=($!)
+          "$RUNNER_TEMP/osv-scanner" scan source --no-resolve --recursive . > "$logs/vulnerable-dependencies.log" 2>&1 &
+          pids+=($!)
+          names=(workflows secret-history static-analysis vulnerable-dependencies)
+          failed=()
+          for i in 0 1 2 3; do
+            wait "${pids[$i]}" || failed+=("${names[$i]}")
+            echo "::group::${names[$i]}"
+            cat "$logs/${names[$i]}.log"
+            echo '::endgroup::'
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Failed: ${failed[*]}"
+            exit 1
+          fi

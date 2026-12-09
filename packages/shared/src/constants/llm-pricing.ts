@@ -19,6 +19,14 @@
 //   - PRICING_FALLBACK is reserved for the OpenRouter resolver's
 //     fetch-failure path (better to overestimate than under-charge).
 
+/**
+ * The providers the LLM gateway forwards to, the one list: the usage schemas, the gateway, the MCP tools derive from
+ * it. The published SDK and CLI carry no runtime dependency on this package and keep a literal copy, held equal to
+ * this one by a test in each.
+ */
+export const LLM_PROVIDER_IDS = ['anthropic', 'openai', 'openrouter'] as const;
+export type LlmProviderId = (typeof LLM_PROVIDER_IDS)[number];
+
 /** Gateway markup applied on top of provider cost: none (0 bps). One price
  * list for every operator, providers at cost. Mirrors the sealed-compute markup for
  * sealed skill execution. Kept separate so the two markup paths (sealed

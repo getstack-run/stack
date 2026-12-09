@@ -1,6 +1,6 @@
-import { readFile, writeFile, chmod } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CredentialsLockError, withCredentialsLock } from '@getstackrun/sdk/credentials-file';
+import { CredentialsLockError, withCredentialsLock, writeFileAtomic } from '@getstackrun/sdk/credentials-file';
 
 export { LOCK_ACQUIRE_TIMEOUT_MS as LOCK_TIMEOUT_MS, LOCK_FILE_NAME, LOCK_RETRY_INTERVAL_MS as LOCK_RETRY_MS, LOCK_STALE_MS } from '@getstackrun/sdk/credentials-file';
 
@@ -120,12 +120,12 @@ export class TokenSource {
       }
       const data = (await response.json()) as { access_token: string; refresh_token: string; expires_in?: number };
       const seconds = Math.floor(this.now() / 1000);
-      await writeFile(
+      // Whole, through a rename, and 0600: a reader never meets half a file and takes it for "not signed in".
+      await writeFileAtomic(
         this.credentialsPath,
         JSON.stringify({ ...credentials, refresh_token: data.refresh_token, issued_at: seconds, refresh_expires_at: seconds + 90 * 24 * 60 * 60 }, null, 2),
-        { encoding: 'utf8', mode: 0o600 },
+        { mode: 0o600 },
       );
-      await chmod(this.credentialsPath, 0o600).catch(() => undefined);
       this.cached = { token: data.access_token, expiresAt: this.now() + (data.expires_in ?? 300) * 1000 };
       return data.access_token;
     }, first.refresh_token);

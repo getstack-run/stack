@@ -192,6 +192,13 @@ export const cmekMigrations = pgTable(
     completed_at: timestamp('completed_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    // Retry with backoff (migration 0269): failed attempts since the row was last asked for, and when a failed row is
+    // tried again (null on a failed row: final, a CMEK_REVOKED key).
+    attempts: integer('attempts').notNull().default(0),
+    next_attempt_at: timestamp('next_attempt_at', { withTimezone: true }),
+    // The resumable pass: the key of the last row it finished, and how many rows it re-encrypted.
+    resume_after: text('resume_after'),
+    pass_rewritten: integer('pass_rewritten').notNull().default(0),
   },
   (table) => [
     uniqueIndex('cmek_migrations_op_direction_table_idx').on(

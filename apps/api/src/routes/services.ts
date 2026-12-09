@@ -199,7 +199,7 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
       duration_ms: Date.now() - start,
     });
 
-    services.analytics.fireOnce(request.operatorId, 'first_service_connected', {
+    void services.analytics.fireOnce(request.operatorId, 'first_service_connected', {
       service_id: input.service_id,
       kind: 'oauth',
     });
@@ -230,7 +230,7 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
       duration_ms: Date.now() - start,
     });
 
-    services.analytics.fireOnce(request.operatorId, 'first_service_connected', {
+    void services.analytics.fireOnce(request.operatorId, 'first_service_connected', {
       name: input.name,
       kind: 'custom',
     });
@@ -260,7 +260,7 @@ export function registerServiceRoutes(app: FastifyInstance, services: Services) 
       duration_ms: Date.now() - start,
     });
 
-    services.analytics.fireOnce(request.operatorId, 'first_service_connected', {
+    void services.analytics.fireOnce(request.operatorId, 'first_service_connected', {
       service_id: input.service_id,
       kind: 'application',
     });

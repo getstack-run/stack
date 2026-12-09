@@ -1,11 +1,14 @@
 {
   "spec": "stack-record",
-  "spec_version": "1.0.0",
+  "spec_version": "3.0.0",
   "fixtures": [
     {
       "file": "01-valid-empty.json",
       "level": 1,
       "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
       "description": "a pack with no claims verifies",
       "valid": true,
       "complete": false,
@@ -15,16 +18,22 @@
       "file": "02-valid-two-claims.json",
       "level": 1,
       "options": {},
-      "description": "a pack with two signed claims and a system co-signature verifies",
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "a pack with two signed claims, a certified operator key and a root co-signature verifies",
       "valid": true,
       "complete": false,
       "errors": []
     },
     {
-      "file": "03-valid-no-cosignature.json",
+      "file": "03-valid-legacy-operator-anchored.json",
       "level": 1,
       "options": {},
-      "description": "a pack without a co-signature is valid (a warning, not an error)",
+      "trust": {
+        "anchors": "trust-anchor-with-operator.json"
+      },
+      "description": "a version 1 pack verifies when the trust anchor holds its operator key directly",
       "valid": true,
       "complete": false,
       "errors": []
@@ -33,6 +42,9 @@
       "file": "04-content-hash-mismatch.json",
       "level": 1,
       "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
       "description": "a manifest member covered by the content hash was changed after signing",
       "valid": false,
       "complete": false,
@@ -44,6 +56,9 @@
       "file": "05-merkle-root-mismatch.json",
       "level": 1,
       "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
       "description": "the signed merkle_root is not the root of the claim hashes",
       "valid": false,
       "complete": false,
@@ -55,6 +70,9 @@
       "file": "06-claim-count-mismatch.json",
       "level": 1,
       "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
       "description": "the signed claim_count is not the number of claims",
       "valid": false,
       "complete": false,
@@ -66,6 +84,9 @@
       "file": "07-claim-envelope-replaced.json",
       "level": 1,
       "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
       "description": "a claim envelope was replaced by another while its claim_hash was kept",
       "valid": false,
       "complete": false,
@@ -78,7 +99,10 @@
       "file": "08-pack-signed-by-unknown-key.json",
       "level": 1,
       "options": {},
-      "description": "the pack claim is signed by a key that is in neither key set",
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "the pack claim is signed by a key that is not the certified operator key",
       "valid": false,
       "complete": false,
       "errors": [
@@ -89,7 +113,10 @@
       "file": "09-unsupported-pack-version.json",
       "level": 1,
       "options": {},
-      "description": "pack_version is not 1",
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "pack_version is not 1 or 2",
       "valid": false,
       "complete": false,
       "errors": [
@@ -100,6 +127,9 @@
       "file": "10-pack-claim-undecodable.json",
       "level": 1,
       "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
       "description": "the pack claim is not a COSE_Sign1",
       "valid": false,
       "complete": false,
@@ -111,6 +141,9 @@
       "file": "11-not-an-evidence-pack.json",
       "level": 1,
       "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
       "description": "the pack claim payload is not an evidence pack",
       "valid": false,
       "complete": false,
@@ -122,10 +155,14 @@
       "file": "12-cosignature-by-wrong-key.json",
       "level": 1,
       "options": {},
-      "description": "the co-signature was made with the operator key, not the system key",
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "the co-signature was made with the operator key, not a root",
       "valid": false,
       "complete": false,
       "errors": [
+        "COSIGNATURE_REQUIRED",
         "COSIG_SIG_INVALID"
       ]
     },
@@ -133,7 +170,10 @@
       "file": "13-claim-signed-by-unknown-key.json",
       "level": 1,
       "options": {},
-      "description": "a claim is signed by a key that is in neither key set",
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "a claim is signed by a key that is not the certified operator key",
       "valid": false,
       "complete": false,
       "errors": [
@@ -144,6 +184,9 @@
       "file": "14-claim-id-duplicate.json",
       "level": 1,
       "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
       "description": "two claims share a claim_id",
       "valid": false,
       "complete": false,
@@ -155,6 +198,9 @@
       "file": "15-schema-pin-mismatch.json",
       "level": 1,
       "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
       "description": "a schema pin in the signed pack claim differs from the inline schema",
       "valid": false,
       "complete": false,
@@ -166,6 +212,9 @@
       "file": "16-unknown-claim-type-default.json",
       "level": 1,
       "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
       "description": "a claim type without an inline schema is a warning in the default mode",
       "valid": true,
       "complete": false,
@@ -176,6 +225,9 @@
       "level": 1,
       "options": {
         "strict": true
+      },
+      "trust": {
+        "anchors": "trust-anchor.json"
       },
       "description": "a claim type without an inline schema is an error in strict mode",
       "valid": false,
@@ -188,11 +240,156 @@
       "file": "18-anchor-signature-invalid.json",
       "level": 2,
       "options": {},
-      "description": "the signed head of the audit chain was not signed by a key of the pack",
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "the signed head of the audit chain was not signed by a trusted key",
       "valid": false,
       "complete": false,
       "errors": [
         "ANCHOR_SIG_INVALID"
+      ]
+    },
+    {
+      "file": "19-no-cosignature.json",
+      "level": 1,
+      "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "a version 2 pack without a root co-signature is not valid",
+      "valid": false,
+      "complete": false,
+      "errors": [
+        "COSIGNATURE_REQUIRED"
+      ]
+    },
+    {
+      "file": "20-forged-self-made-keys.json",
+      "level": 1,
+      "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "a pack forged with self-made operator and root keys embedded in its own key sets is not valid",
+      "valid": false,
+      "complete": false,
+      "errors": [
+        "COSIGNATURE_REQUIRED",
+        "KEY_CERTIFICATE_INVALID",
+        "KEY_NOT_ANCHORED"
+      ]
+    },
+    {
+      "file": "21-certificate-expired.json",
+      "level": 1,
+      "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "the operator key certificate ended before the pack was exported",
+      "valid": false,
+      "complete": false,
+      "errors": [
+        "KEY_NOT_ANCHORED"
+      ]
+    },
+    {
+      "file": "22-certificate-other-operator.json",
+      "level": 1,
+      "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "the operator key certificate names another operator",
+      "valid": false,
+      "complete": false,
+      "errors": [
+        "KEY_CERTIFICATE_INVALID",
+        "KEY_NOT_ANCHORED"
+      ]
+    },
+    {
+      "file": "23-legacy-pack-unanchored.json",
+      "level": 1,
+      "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "a version 1 pack signed by an operator key the trust anchor does not hold is not valid",
+      "valid": false,
+      "complete": false,
+      "errors": [
+        "KEY_NOT_ANCHORED"
+      ]
+    },
+    {
+      "file": "24-certificates-missing.json",
+      "level": 1,
+      "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json"
+      },
+      "description": "a version 2 pack without operator_key_certificates is malformed",
+      "valid": false,
+      "complete": false,
+      "errors": [
+        "INVALID_MANIFEST"
+      ]
+    },
+    {
+      "file": "25-valid-rotated-root.json",
+      "level": 1,
+      "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json",
+        "lists": [
+          "trust-roots-next.json"
+        ]
+      },
+      "description": "a pack rooted in a key that the trusted root signed into a trust root list verifies",
+      "valid": true,
+      "complete": false,
+      "errors": []
+    },
+    {
+      "file": "26-trust-root-list-tampered.json",
+      "level": 1,
+      "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json",
+        "lists": [
+          "trust-roots-tampered.json"
+        ]
+      },
+      "description": "a trust root list whose keys were changed after signing is refused",
+      "valid": false,
+      "complete": false,
+      "errors": [
+        "COSIGNATURE_REQUIRED",
+        "KEY_CERTIFICATE_INVALID",
+        "KEY_NOT_ANCHORED",
+        "TRUST_ROOT_LIST_INVALID"
+      ]
+    },
+    {
+      "file": "27-trust-root-list-expired.json",
+      "level": 1,
+      "options": {},
+      "trust": {
+        "anchors": "trust-anchor.json",
+        "lists": [
+          "trust-roots-expired.json"
+        ]
+      },
+      "description": "an expired trust root list is refused",
+      "valid": false,
+      "complete": false,
+      "errors": [
+        "COSIGNATURE_REQUIRED",
+        "KEY_CERTIFICATE_INVALID",
+        "KEY_NOT_ANCHORED",
+        "TRUST_ROOT_LIST_EXPIRED"
       ]
     }
   ]

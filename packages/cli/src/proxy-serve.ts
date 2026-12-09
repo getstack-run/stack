@@ -49,10 +49,11 @@ import { Stack, StackError, type LlmProvider } from '@getstackrun/sdk';
 import { findAgentByName } from './agent-lookup.js';
 import { takeFlag } from './api.js';
 import { invokeHint } from './auth.js';
+import { LLM_PROVIDERS } from './llm.js';
 
 const DEFAULT_PORT = 8788;
 const DEFAULT_HOST = '127.0.0.1';
-const ALL_PROVIDERS: LlmProvider[] = ['anthropic', 'openai', 'openrouter'];
+const ALL_PROVIDERS: LlmProvider[] = [...LLM_PROVIDERS];
 
 // Map an incoming native-provider request path to the STACK gateway call.
 // The provider slug is fixed per STACK route (not header-selectable), so

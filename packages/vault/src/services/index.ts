@@ -108,6 +108,11 @@ export {
   NotificationService,
   type NotificationEvent,
   type NotificationSendMeter,
+  type VerificationSendLimiter,
+  VerificationCodeCooldownError,
+  VerificationCodeDailyLimitError,
+  VERIFICATION_CODE_COOLDOWN_SECONDS,
+  VERIFICATION_CODE_MAX_PER_DAY,
 } from './notification-service.js';
 export { ResendEmailService, observeResendSends, type ResendSendOutcome } from './resend-email-service.js';
 export type { EmailSender } from './email-sender.js';

@@ -1,4 +1,4 @@
-import type { ErrorObject } from 'ajv';
+import type { ErrorObject, ValidateFunction } from 'ajv';
 import {
   ids,
   type CreateDropoffInput,
@@ -13,6 +13,8 @@ import {
   secureCompare,
   assertSafeJsonSchema,
   assertBoundedJsonValue,
+  stripLegacySchemaIds,
+  SchemaCompileCache,
   DROPOFF_DEFAULT_TTL_SECONDS,
 } from '@stack/shared';
 import {
@@ -23,24 +25,30 @@ import {
 } from '../repositories/dropoff-repo.js';
 
 import Ajv from 'ajv';
+// One compiler for the process. `addUsedSchema: false` keeps it from registering any schema by name, and the policy
+// refuses a schema that names itself (`$id`), so one customer's schema can never collide with or squat another's. Ajv
+// still keeps every schema object it compiled until told to forget it, so the validators live in a bounded LRU that
+// calls `removeSchema` with the exact object when it evicts one.
 const ajv = new (Ajv as unknown as typeof Ajv.default)({
   allErrors: false,
   strictSchema: true,
   validateSchema: true,
+  addUsedSchema: false,
   loopEnum: 50,
   loopRequired: 50,
 });
-const validatorCache = new Map<string, ReturnType<typeof ajv.compile>>();
+const validatorCache = new SchemaCompileCache<ValidateFunction>((schema) => {
+  ajv.removeSchema(schema);
+});
 
-function compileValidator(schema: Record<string, unknown>) {
-  assertSafeJsonSchema(schema);
-  const cacheKey = sha256(JSON.stringify(schema));
-  const cached = validatorCache.get(cacheKey);
-  if (cached) return cached;
-  const validate = ajv.compile(schema);
-  if (validatorCache.size >= 256) validatorCache.clear();
-  validatorCache.set(cacheKey, validate);
-  return validate;
+/**
+ * Policy-check and compile a drop-off's schema. A new schema (`create`) is checked as written, so one that names itself
+ * is refused; a stored one (`deposit`) may predate that rule and has its `$id` stripped before it is checked and compiled.
+ */
+function compileValidator(schema: Record<string, unknown>, opts: { stored: boolean }) {
+  const checked = opts.stored ? stripLegacySchemaIds(schema) : schema;
+  assertSafeJsonSchema(checked);
+  return validatorCache.getOrCompile(sha256(JSON.stringify(checked)), checked, (s) => ajv.compile(s));
 }
 
 export interface DropoffEncryptor {
@@ -144,7 +152,7 @@ export class DropoffService {
   ): Promise<DropoffView> {
     // Reject hostile or unbounded schemas before they become durable. The
     // compilation result is cached for later deposits.
-    compileValidator(input.schema);
+    compileValidator(input.schema, { stored: false });
     if (!transaction) {
       return this.repo.transaction((tx) => this.create(operatorId, input, tx));
     }
@@ -232,7 +240,7 @@ export class DropoffService {
 
     // Validate payload against declared schema
     assertBoundedJsonValue(payload);
-    const validate = compileValidator(dropoff.schema);
+    const validate = compileValidator(dropoff.schema, { stored: true });
     const valid = validate(payload);
     if (!valid) {
       throw new SchemaValidationError({

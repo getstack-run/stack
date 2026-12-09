@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { NotificationService, type NotificationSendMeter } from './notification-service.js';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import {
+  NotificationService,
+  type NotificationSendMeter,
+  type VerificationSendLimiter,
+} from './notification-service.js';
 
 vi.mock('@stack/shared', async (importActual) => ({
   ...await importActual<typeof import('@stack/shared')>(),
@@ -30,6 +35,8 @@ function makeMeter(verdict: { allowed: boolean; reason?: string }) {
   };
   return { meter, calls };
 }
+
+const ALLOW_SENDS: VerificationSendLimiter = { take: async () => ({ allowed: true }) };
 
 function makeTwilio() {
   return { sendSms: vi.fn(async () => {}) };
@@ -135,12 +142,15 @@ describe('NotificationService — send allowance gate', () => {
     const svc = new NotificationService({ insert } as never, channelRepo as never, twilio as never);
     const { meter, calls } = makeMeter({ allowed: false, reason: 'over allowance' });
     svc.setSendMeter(meter);
+    svc.setVerificationSendLimiter(ALLOW_SENDS);
 
     const result = await svc.sendVerificationCode('nch_1', 'op_1');
 
     expect(calls).toEqual([{ operatorId: 'op_1', channelType: 'sms' }]);
     expect(twilio.sendSms).not.toHaveBeenCalled();
     expect(result.sent).toBe(false);
+    // A refused send leaves the code sent before as it was: nothing is rotated.
+    expect(insert).not.toHaveBeenCalled();
   });
 
   it('asks the meter once per send, so a fan-out to N destinations is counted N times', async () => {
@@ -322,6 +332,7 @@ describe('NotificationService — secret storage', () => {
     const svc = new NotificationService(db as never, {} as never, null);
     svc.setDestinationRepo(destinationRepo as never);
     svc.setEmailService(email as never);
+    svc.setVerificationSendLimiter(ALLOW_SENDS);
 
     await svc.sendDestinationVerificationCode('ndst_1', 'op_1');
 
@@ -368,5 +379,127 @@ describe('NotificationService — secret storage', () => {
     expect(headers['webhook-signature']).toMatch(/^v1,/);
     expect(headers['X-Stack-Signature']).toBeUndefined();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('NotificationService - verification code resends', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const DESTINATION = {
+    id: 'ndst_1',
+    operator_id: 'op_1',
+    channel_type: 'email',
+    destination: 'owner@example.invalid',
+    verified: false,
+    webhook_secret_encrypted: null,
+  };
+
+  function harness(limiter?: VerificationSendLimiter, meterVerdict = { allowed: true }) {
+    const conflictSets: Array<Record<string, unknown>> = [];
+    const insert = vi.fn(() => ({
+      values: vi.fn(() => ({
+        onConflictDoUpdate: vi.fn(async (config: { set: Record<string, unknown> }) => {
+          conflictSets.push(config.set);
+        }),
+      })),
+    }));
+    const email = makeEmail();
+    const svc = new NotificationService({ insert } as never, {} as never, null);
+    svc.setDestinationRepo({ findById: vi.fn(async () => ({ ...DESTINATION })) } as never);
+    svc.setEmailService(email as never);
+    const { meter } = makeMeter(meterVerdict);
+    svc.setSendMeter(meter);
+    if (limiter) svc.setVerificationSendLimiter(limiter);
+    return { svc, insert, email, meter, conflictSets };
+  }
+
+  it('takes the send for the delivery method before the meter, then rotates the code and sends it', async () => {
+    const take = vi.fn(async () => ({ allowed: true as const }));
+    const { svc, insert, email, meter } = harness({ take });
+
+    expect(await svc.sendDestinationVerificationCode('ndst_1', 'op_1')).toEqual({ sent: true });
+
+    expect(take).toHaveBeenCalledWith('destination:ndst_1');
+    expect(take.mock.invocationCallOrder[0]!).toBeLessThan((meter.authorizeSend as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!);
+    expect(insert).toHaveBeenCalledTimes(1);
+    expect(email.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a resend inside the cooldown with VERIFICATION_CODE_COOLDOWN and keeps the code it sent before', async () => {
+    const { svc, insert, email, meter } = harness({
+      take: async () => ({ allowed: false, reason: 'cooldown', retryAfterSeconds: 42 }),
+    });
+
+    await expect(svc.sendDestinationVerificationCode('ndst_1', 'op_1')).rejects.toMatchObject({
+      code: 'VERIFICATION_CODE_COOLDOWN',
+      statusCode: 429,
+      details: { retry_after_seconds: 42 },
+    });
+    expect(insert).not.toHaveBeenCalled();
+    expect(email.sendEmail).not.toHaveBeenCalled();
+    expect(meter.authorizeSend).not.toHaveBeenCalled();
+  });
+
+  it('refuses the eleventh send of a day with VERIFICATION_CODE_DAILY_LIMIT', async () => {
+    const { svc, insert, email } = harness({
+      take: async () => ({ allowed: false, reason: 'daily_limit', retryAfterSeconds: 3600 }),
+    });
+
+    await expect(svc.sendDestinationVerificationCode('ndst_1', 'op_1')).rejects.toMatchObject({
+      code: 'VERIFICATION_CODE_DAILY_LIMIT',
+      statusCode: 429,
+      details: { retry_after_seconds: 3600, limit: 10 },
+    });
+    expect(insert).not.toHaveBeenCalled();
+    expect(email.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the counter store errors', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { svc, insert, email } = harness({ take: async () => { throw new Error('redis down'); } });
+
+    await expect(svc.sendDestinationVerificationCode('ndst_1', 'op_1')).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+      statusCode: 503,
+    });
+    expect(insert).not.toHaveBeenCalled();
+    expect(email.sendEmail).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('fails closed when no counter is wired', async () => {
+    const { svc, insert, email } = harness(undefined);
+
+    await expect(svc.sendDestinationVerificationCode('ndst_1', 'op_1')).rejects.toMatchObject({ statusCode: 503 });
+    expect(insert).not.toHaveBeenCalled();
+    expect(email.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('keeps the attempt counter of a code still good when a resend replaces it', async () => {
+    const { svc, conflictSets } = harness(ALLOW_SENDS);
+
+    await svc.sendDestinationVerificationCode('ndst_1', 'op_1');
+
+    const attempts = conflictSets[0]!['attempts'];
+    expect(attempts).not.toBe(0);
+    const rendered = new PgDialect().sqlToQuery(attempts as never);
+    expect(rendered.sql).toMatch(/CASE WHEN "notification_channel_verifications"\."expires_at" > \$1::timestamptz THEN "notification_channel_verifications"\."attempts" ELSE 0 END/);
+  });
+
+  it('limits the legacy channel path the same way, per channel', async () => {
+    const take = vi.fn(async () => ({ allowed: false as const, reason: 'cooldown' as const, retryAfterSeconds: 10 }));
+    const twilio = makeTwilio();
+    const insert = vi.fn();
+    const svc = new NotificationService(
+      { insert } as never,
+      { findById: vi.fn(async () => ({ ...CHANNEL, verified: false })) } as never,
+      twilio as never,
+    );
+    svc.setVerificationSendLimiter({ take });
+
+    await expect(svc.sendVerificationCode('nch_1', 'op_1')).rejects.toMatchObject({ code: 'VERIFICATION_CODE_COOLDOWN' });
+    expect(take).toHaveBeenCalledWith('channel:nch_1');
+    expect(insert).not.toHaveBeenCalled();
+    expect(twilio.sendSms).not.toHaveBeenCalled();
   });
 });

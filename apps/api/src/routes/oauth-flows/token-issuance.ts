@@ -69,6 +69,6 @@ export function recordMcpSetupCompleted(
   audience: typeof OAUTH_ACCESS_TOKEN_AUDIENCE_API | typeof OAUTH_ACCESS_TOKEN_AUDIENCE_MCP,
 ): void {
   if (audience === OAUTH_ACCESS_TOKEN_AUDIENCE_MCP) {
-    services.analytics.fireOnce(operatorId, 'mcp_setup_completed', { client_id: clientId });
+    void services.analytics.fireOnce(operatorId, 'mcp_setup_completed', { client_id: clientId });
   }
 }

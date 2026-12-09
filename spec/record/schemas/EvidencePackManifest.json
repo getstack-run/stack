@@ -6,7 +6,10 @@
   "properties": {
     "pack_version": {
       "type": "number",
-      "const": 1
+      "enum": [
+        1,
+        2
+      ]
     },
     "claim": {
       "type": "string",
@@ -150,6 +153,76 @@
             "keys"
           ],
           "additionalProperties": false
+        },
+        "operator_key_certificates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "certificate": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "stack_operator_key_certificate"
+                  },
+                  "version": {
+                    "type": "number",
+                    "const": 1
+                  },
+                  "operator_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kid": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "jwk_thumbprint": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  },
+                  "not_before_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "not_after_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "issued_at_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "operator_id",
+                  "kid",
+                  "jwk_thumbprint",
+                  "not_before_ms",
+                  "not_after_ms",
+                  "issued_at_ms"
+                ],
+                "additionalProperties": false
+              },
+              "signer_kid": {
+                "type": "string",
+                "minLength": 1
+              },
+              "signature": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+$"
+              }
+            },
+            "required": [
+              "certificate",
+              "signer_kid",
+              "signature"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [

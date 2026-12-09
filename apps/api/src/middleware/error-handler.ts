@@ -192,6 +192,8 @@ function handleError(
     }
     // The meter refund (meter.ts) hands the action back for these.
     if (error.stackSide) request.stackSideUnavailable = true;
+    // An outside service refused for want of the deployment's own money: the deployment records it (never on the wire).
+    if (error.stackSide && error.refusedBy) request.refusedBy = error.refusedBy;
     // A 501 that names the vault service whose credential is missing is counted by the deployment (never on the wire).
     if (error instanceof NotConfiguredError && error.service) request.notConfiguredService = error.service;
     // A spend limit of the customer's policy refused the action while it was being paid for: it never ran.

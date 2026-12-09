@@ -7,6 +7,7 @@
 
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerEngineRoutes } from './start.js';
+import { decorateNoRateLimit } from './test/no-rate-limit.js';
 import type { ApiExtension } from './extension.js';
 
 /** One route as the server registers it. */
@@ -103,6 +104,9 @@ export async function collectRouteTable<H extends object = object>(extension: Ap
     }
   });
 
+  // The table is read and never served: a receiver that builds its own bucket from the rate-limit plugin is given one
+  // that allows everything, so the plugin's hooks stay out of the gates recorded here.
+  decorateNoRateLimit(app);
   await registerEngineRoutes(app, nothing() as never, extension);
   await app.ready();
   await app.close();

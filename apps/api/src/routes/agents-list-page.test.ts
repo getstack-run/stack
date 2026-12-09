@@ -39,11 +39,26 @@ const AGENTS = Array.from({ length: 120 }, (_, index) => ({
   twin_policy: 'per_mission',
 }));
 
+type Agent = (typeof AGENTS)[number];
+const pageCalls: Array<{ limit: number; after?: { name: string; id: string } | undefined; viewerAgentId?: string | undefined }> = [];
+
+/** The service's SQL page in memory: name then id, strictly after the position, retired agents hidden from an agent but itself. */
+async function listPage(_operatorId: string, input: (typeof pageCalls)[number]): Promise<{ agents: Agent[]; has_more: boolean }> {
+  pageCalls.push(input);
+  const key = (agent: { name: string; id: string }) => `${agent.name}\u0000${agent.id}`;
+  const rows = [...AGENTS]
+    .filter((agent) => input.viewerAgentId === undefined || agent.id === input.viewerAgentId || agent.status !== 'revoked')
+    .sort((a, b) => (key(a) < key(b) ? -1 : 1))
+    .filter((agent) => input.after === undefined || key(agent) > key(input.after));
+  return { agents: rows.slice(0, input.limit), has_more: rows.length > input.limit };
+}
+
 async function app() {
   const instance = Fastify();
   apps.push(instance);
   instance.setErrorHandler(errorHandler);
-  registerAgentRoutes(instance, { agent: { list: async () => AGENTS } } as never);
+  pageCalls.length = 0;
+  registerAgentRoutes(instance, { agent: { list: async () => AGENTS, listPage } } as never);
   await instance.ready();
   return instance;
 }
@@ -77,6 +92,22 @@ describe('GET /v1/agents', () => {
   it('still shows an agent only its own record and its live teammates\' names, on a page too', async () => {
     const body = (await get(await app(), '/v1/agents?limit=3', 'agent')).json() as { agents: Array<Record<string, unknown>> };
     expect(body.agents.map((agent) => Object.keys(agent).length)).toEqual([6, 2, 2]);
+  });
+
+  it('asks the store for one page (default 50) with the decoded position, never the whole list', async () => {
+    const instance = await app();
+    const first = (await get(instance, '/v1/agents?view=summary')).json() as { agents: unknown[]; next_cursor: string };
+    expect(first.agents).toHaveLength(50);
+    expect(pageCalls).toEqual([{ limit: 50, after: undefined, viewerAgentId: undefined }]);
+    await get(instance, `/v1/agents?limit=200&after=${first.next_cursor}`, 'agent');
+    expect(pageCalls[1]).toEqual({ limit: 200, after: { name: 'agent-049', id: 'agt_049' }, viewerAgentId: 'agt_000' });
+    // The last page exactly full: no cursor after it.
+    const exact = (await get(instance, '/v1/agents?limit=120')).json() as { agents: unknown[]; next_cursor: string | null };
+    expect(exact.agents).toHaveLength(120);
+    expect(exact.next_cursor).toBeNull();
+    // A cursor past the end answers an empty page.
+    const past = Buffer.from(JSON.stringify(['zzz', 'agt_zzz']), 'utf8').toString('base64url');
+    expect((await get(instance, `/v1/agents?after=${past}`)).json()).toEqual({ agents: [], next_cursor: null });
   });
 
   it('refuses a limit or a cursor it cannot read, in words', async () => {

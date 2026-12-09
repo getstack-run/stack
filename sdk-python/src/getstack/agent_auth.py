@@ -48,6 +48,7 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 
+from ._atomic import write_text_atomic
 from .auth import AuthStrategy
 from .browser_bootstrap import should_run_browser_bootstrap
 
@@ -202,21 +203,7 @@ def _load_stored(agent_id: str) -> dict[str, Any] | None:
 
 
 def _persist_stored(agent_id: str, payload: dict[str, Any]) -> None:
-    import tempfile
-
-    path = _key_path(agent_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, pending = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf8") as stream:
-            json.dump(payload, stream, indent=2)
-        os.replace(pending, path)
-    finally:
-        if os.path.exists(pending):
-            os.unlink(pending)
-    # Windows / unsupported FS: ignore.
-    with contextlib.suppress(OSError):
-        os.chmod(path, 0o600)
+    write_text_atomic(_key_path(agent_id), json.dumps(payload, indent=2))
 
 
 def _generate_keypair() -> tuple[Ed25519PrivateKey, dict[str, Any], dict[str, Any]]:

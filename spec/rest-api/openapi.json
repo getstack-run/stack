@@ -7471,6 +7471,9 @@
         ],
         "summary": "POST /v1/inbound/:provider/:slug",
         "x-stack-oauth-scope": "none",
+        "x-stack-gates": [
+          "preParsing"
+        ],
         "security": [],
         "parameters": [
           {

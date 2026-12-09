@@ -32,7 +32,9 @@ docker compose exec api stack-engine doctor
 docker compose exec api stack-engine operator create --email you@example.com
 ```
 
-Kubernetes: the Helm chart in `deploy/helm/stack-engine/`. Postgres, Redis and the bucket are yours; the chart runs the API, the worker and the MCP server and applies migrations as a Job before each install and upgrade. Its secrets come from one existing Secret (keys listed in `values.yaml`).
+In the Compose install Postgres and Redis publish no port and Redis asks for a password (`secrets/redis-password`; the engine reads its URL, password included, from `secrets/redis-url` as `REDIS_URL_FILE`). The archive is on a network of its own that only the API, the worker and the bucket step join, so the MCP server cannot reach it. Every service has a memory and CPU limit, set in `.env` (`env.example`, "Limits").
+
+Kubernetes: the Helm chart in `deploy/helm/stack-engine/`. Postgres, Redis and the bucket are yours; the chart runs the API, the worker and the MCP server and applies migrations as a Job before each install and upgrade. Its secrets come from one existing Secret (keys listed in `values.yaml`); the API, the worker and the migration Job mount it whole, and the MCP server mounts only `mcp-attestation-key`.
 
 Images: one Dockerfile, three targets (`deploy/docker/Dockerfile`: `api`, `worker`, `mcp`). Each runs as an unprivileged user and holds only compiled output. Release images are built with an SBOM and build provenance and signed (see [operations](operations.md#supply-chain)).
 

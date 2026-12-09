@@ -25,6 +25,8 @@
 import { generateKeyPair, exportJWK, importJWK, SignJWT, type JWK } from 'jose';
 import { sign as cryptoSign, randomBytes } from 'node:crypto';
 import { shouldRunBrowserBootstrap } from './browser-bootstrap.js';
+import { writeFileAtomic } from './atomic-file.js';
+import { fetchWithTimeout } from './timeout.js';
 
 const AGENT_KEY_DIR = '.stack/agents';
 const AGENT_JWT_TTL = 60;
@@ -72,22 +74,9 @@ async function readStoredKey(agentId: string): Promise<StoredKey | null> {
 }
 
 async function writeStoredKey(key: StoredKey): Promise<void> {
-  const { writeFile, mkdir, chmod, rename, unlink } = await import('node:fs/promises');
-  const { randomUUID } = await import('node:crypto');
-  const { join, dirname } = await import('node:path');
+  const { join } = await import('node:path');
   const { homedir } = await import('node:os');
-  const path = join(homedir(), AGENT_KEY_DIR, `${key.agent_id}.json`);
-  await mkdir(dirname(path), { recursive: true });
-  const temporaryPath = `${path}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(temporaryPath, JSON.stringify(key, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-    await rename(temporaryPath, path);
-  } finally { await unlink(temporaryPath).catch(() => undefined); }
-  try {
-    await chmod(path, 0o600);
-  } catch {
-    /* Windows / unsupported FS */
-  }
+  await writeFileAtomic(join(homedir(), AGENT_KEY_DIR, `${key.agent_id}.json`), JSON.stringify(key, null, 2), { mode: 0o600 });
 }
 
 export async function prepareFleetEnrollmentKey(policyId: string, idempotencyKey: string) {
@@ -275,7 +264,7 @@ async function enroll(args: {
   }
 
   // Step 1: request challenge.
-  const challengeRes = await fetch(`${args.baseUrl}/v1/agents/${args.agentId}/enrollment-challenge`, {
+  const challengeRes = await fetchWithTimeout(`${args.baseUrl}/v1/agents/${args.agentId}/enrollment-challenge`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${bearer}`,
@@ -302,7 +291,7 @@ async function enroll(args: {
   const signed_challenge = signatureBytes.toString('base64url');
 
   // Step 4: POST /enroll.
-  const enrollRes = await fetch(`${args.baseUrl}/v1/agents/${args.agentId}/enroll`, {
+  const enrollRes = await fetchWithTimeout(`${args.baseUrl}/v1/agents/${args.agentId}/enroll`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${bearer}`,

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { flowSource } from '../routes/stage-flow/flow-source.js';
-import { classifyOutboundFetches, STALE_MESSAGE, UNCLASSIFIED_MESSAGE, type PinTable } from './egress-mediation.checks.js';
+import { classifyOutboundFetches, findOutboundCalls, STALE_MESSAGE, UNCLASSIFIED_MESSAGE, type AllowTable, type PinTable } from './egress-mediation.checks.js';
 
 /**
  * I11 — there is no second way out.
@@ -45,6 +45,7 @@ const OUTBOUND_ROOTS = [
   'packages/shared/src/llm',
   'packages/vault/src',
   'apps/api/src/routes',
+  'apps/api/src/config',
   'apps/worker/src',
 ];
 
@@ -66,12 +67,69 @@ const PINNED: PinTable = {
   'apps/api/src/routes/llm-gateway/openrouter/upstream.ts': "const OPENROUTER_HOST = 'openrouter.ai'",
 };
 
+/**
+ * Single call sites whose destination is neither guarded nor a literal in the file, each with the reason no caller can
+ * steer it. A URL that comes from the deployment's own environment, checked at boot, is the usual one.
+ */
+const ALLOWED: AllowTable = {
+  'apps/api/src/config/network-client.ts': [
+    {
+      call: '`${this.config.url}/v1/network/detection/rules`',
+      reason: 'STACK_NETWORK_URL, read and checked at boot (https); the path is a constant and no redirect is followed',
+    },
+    {
+      call: '`${this.config.url}/v1/network/detection/classify`',
+      reason: 'STACK_NETWORK_URL, read and checked at boot (https); the path is a constant and no redirect is followed',
+    },
+    {
+      call: '`${this.config.url}/v1/network/detection/intent-deviation`',
+      reason: 'STACK_NETWORK_URL, read and checked at boot (https); the path is a constant and no redirect is followed',
+    },
+  ],
+  'apps/api/src/config/intent-deviation-model.ts': [
+    {
+      call: '`${this.config.url}/chat/completions`',
+      reason: "STACK_INTENT_MODEL_URL, the install's own model endpoint, read and checked at boot (https, no credentials, query or fragment)",
+    },
+  ],
+};
+
+describe('what the check counts as an outbound call', () => {
+  it('finds the global, globalThis, an injected fetch on this and one that falls back to the global, never a comment or a string', () => {
+    const src = [
+      '// fetch(notACall)',
+      "const text = 'fetch(alsoNot)';",
+      'class C {',
+      '  async a(u: string) { return fetch(u); }',
+      '  async b(u: string) { return globalThis.fetch(u); }',
+      '  async c(u: string) { return this.fetchImpl(u); }',
+      '  async d(u: string) { return this.#fetch(u); }',
+      '  async e(u: string) { return (this.deps.fetch ?? fetch)(u); }',
+      '  async f(u: string) { return this.client.fetch(u); }',
+      '}',
+    ].join('\n');
+    expect(findOutboundCalls(src).map((site) => site.callee)).toEqual([
+      'fetch', 'globalThis.fetch', 'this.fetchImpl', 'this.#fetch', '(this.deps.fetch ?? fetch)',
+    ]);
+  });
+
+  it('counts a guard only in the calling function or one that encloses it, not elsewhere in the file', () => {
+    const src = [
+      'async function guarded(u: string) { await assertPublicUrl(u); return retry(() => fetch(u)); }',
+      'async function open(u: string) { return fetch(u); }',
+    ].join('\n');
+    expect(findOutboundCalls(src).map((site) => [site.line, site.guarded])).toEqual([[1, true], [2, false]]);
+  });
+});
+
 describe('egress mediation', { timeout: 30_000 }, () => {
-  it('classifies every outbound fetch as guarded or pinned', () => {
-    const { unclassified, stale, dead } = classifyOutboundFetches({ repo: REPO, roots: OUTBOUND_ROOTS, pinned: PINNED, skipHosted: true });
+  it('classifies every outbound fetch as guarded, pinned or allowed with a reason', () => {
+    const { unclassified, stale, dead } = classifyOutboundFetches({
+      repo: REPO, roots: OUTBOUND_ROOTS, pinned: PINNED, allowed: ALLOWED, skipHosted: true,
+    });
     expect(unclassified, UNCLASSIFIED_MESSAGE).toEqual([]);
     expect(stale, STALE_MESSAGE).toEqual([]);
-    expect(dead, 'PINNED entries for files that no longer make an outbound fetch').toEqual([]);
+    expect(dead, 'PINNED or ALLOWED entries for files that no longer make an outbound fetch').toEqual([]);
   });
 
   it('the LLM gateway runs the scope wall, before it decrypts a credential', () => {

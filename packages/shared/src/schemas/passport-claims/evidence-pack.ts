@@ -413,16 +413,42 @@ export const InlineJwks = z.object({
 export type InlineJwks = z.infer<typeof InlineJwks>;
 
 /**
- * Verification material — both URL pointers AND inline copies. The
- * verifier prefers inline by default; `--fresh-jwks` flag in 5.4.8
- * forces a re-fetch from the URL. `--air-gap` rejects packs missing
- * inline material. Per 5.4.0 ADR Design decision 11.
+ * The statement the STACK system key (the root a verifier pins) signs to
+ * vouch for one operator key: this kid, with this RFC 7638 thumbprint,
+ * belongs to this operator and may sign between `not_before_ms` and
+ * `not_after_ms`. `signature` is a raw Ed25519 signature (base64url) over
+ * the UTF-8 canonical JSON of `certificate`.
+ */
+export const OperatorKeyCertificate = z.object({
+  certificate: z.object({
+    type: z.literal('stack_operator_key_certificate'),
+    version: z.literal(1),
+    operator_id: z.string().min(1),
+    kid: z.string().min(1),
+    jwk_thumbprint: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    not_before_ms: z.number().int().nonnegative(),
+    not_after_ms: z.number().int().nonnegative(),
+    issued_at_ms: z.number().int().nonnegative(),
+  }),
+  signer_kid: z.string().min(1),
+  signature: z.string().regex(/^[A-Za-z0-9_-]+$/),
+});
+export type OperatorKeyCertificate = z.infer<typeof OperatorKeyCertificate>;
+
+/**
+ * Verification material — URL pointers and inline copies of the key
+ * sets, plus (from pack_version 2) the operator key certificates. The
+ * inline key sets are a lookup convenience: a verifier trusts a key only
+ * when it chains to a root it pins (or the caller's trust anchor), either
+ * directly or through an operator key certificate.
  */
 export const ManifestVerificationMaterial = z.object({
   operator_jwks_url: z.string().url(),
   operator_jwks_inline: InlineJwks,
   stack_system_jwks_url: z.string().url(),
   stack_system_jwks_inline: InlineJwks,
+  /** Required on pack_version 2; absent on version 1 packs. */
+  operator_key_certificates: z.array(OperatorKeyCertificate).optional(),
 });
 export type ManifestVerificationMaterial = z.infer<typeof ManifestVerificationMaterial>;
 
@@ -465,13 +491,14 @@ export type ManifestInlineSchemaEntry = z.infer<typeof ManifestInlineSchemaEntry
  */
 export const EvidencePackManifest = z.object({
   /**
-   * Format version of the manifest envelope itself. v1 is the only
-   * shipped version while the additive-only rule (mirror of
-   * envelope.ts:22) holds. New evidence types ship as new claim types
-   * — pack_version does NOT bump for content additions. See 5.4.0
-   * ADR Design decision 9.
+   * Format version of the manifest envelope itself. New evidence types
+   * ship as new claim types — pack_version does NOT bump for content
+   * additions (5.4.0 ADR Design decision 9). Version 2 bumped it for
+   * trust: operator key certificates signed by the STACK root, and a
+   * mandatory root co-signature. Producers write 2; version 1 packs
+   * already stored keep parsing.
    */
-  pack_version: z.literal(1),
+  pack_version: z.union([z.literal(1), z.literal(2)]),
 
   /**
    * The signed EvidencePackClaim envelope. base64url COSE_Sign1.
@@ -513,6 +540,14 @@ export const EvidencePackManifest = z.object({
    * runs only when an entry is missing.
    */
   schemas_inline: z.record(z.string(), ManifestInlineSchemaEntry),
+}).superRefine((manifest, ctx) => {
+  if (manifest.pack_version === 2 && manifest.verification_material.operator_key_certificates === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['verification_material', 'operator_key_certificates'],
+      message: 'a version 2 manifest carries operator_key_certificates',
+    });
+  }
 });
 export type EvidencePackManifest = z.infer<typeof EvidencePackManifest>;
 

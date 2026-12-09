@@ -9,6 +9,35 @@ import {
 } from '@stack/vault';
 import { chooseCmekKmsForWorker } from '../cmek-kms-selector.js';
 import type { WorkerDb, WorkerRedis } from '../redis.js';
+import { acquireTokenLock, type HeldLock, type TokenLockRedis } from '../redis-lock.js';
+
+/**
+ * The migration worker's per-store locks. Each is taken with a random token and renewed while held, and released only
+ * while it still holds that token (`LOCK_RELEASE_SCRIPT`): a lock that expired under a slow run and was taken by another
+ * machine is never deleted from under it.
+ */
+export function cmekMigrationLocks(redis: TokenLockRedis): {
+  acquireLock: (key: string, ttlSeconds: number) => Promise<boolean>;
+  releaseLock: (key: string) => Promise<void>;
+} {
+  const held = new Map<string, { lock: HeldLock; stop: () => void }>();
+  return {
+    acquireLock: async (key, ttlSeconds) => {
+      if (held.has(key)) return false;
+      const lock = await acquireTokenLock(redis, key, ttlSeconds * 1000);
+      if (!lock) return false;
+      held.set(key, { lock, stop: lock.keepAlive() });
+      return true;
+    },
+    releaseLock: async (key) => {
+      const entry = held.get(key);
+      if (!entry) return;
+      held.delete(key);
+      entry.stop();
+      await entry.lock.release();
+    },
+  };
+}
 
 /**
  * CMEK migration tick (the worker re-encrypts operator ciphertext page by page).
@@ -97,13 +126,7 @@ export async function startCmekMigration(deps: {
           console.warn('[CMEK] publish stack:cmek-updated failed', safeErrorSummary(err));
         }
       },
-      acquireLock: async (key, ttlSeconds) => {
-        const acquired = await redis.set(key, new Date().toISOString(), 'EX', ttlSeconds, 'NX');
-        return acquired === 'OK';
-      },
-      releaseLock: async (key) => {
-        await redis.del(key);
-      },
+      ...cmekMigrationLocks(redis),
     });
     console.log(`Worker: CMEK migration tick enabled (region=${cmekKmsSelection.config.region}).`);
   } else {

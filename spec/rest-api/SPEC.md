@@ -648,6 +648,8 @@ The codes of the engine's source are the table that ends this section, generated
 | `UPSTREAM_ANSWER_BROKE_OFF` | 502 |
 | `UPSTREAM_TIMEOUT` | 504 |
 | `VALIDATION_ERROR` | 400 |
+| `VERIFICATION_CODE_COOLDOWN` | 429 |
+| `VERIFICATION_CODE_DAILY_LIMIT` | 429 |
 | `WEBHOOK_HANDLER_FAILED` | 500 |
 | `WIMSE_ISSUER_EXISTS` | 409 |
 | `WORKLOAD_AUDIENCE_MISMATCH` | 401 |

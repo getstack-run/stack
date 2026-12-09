@@ -120,6 +120,9 @@ export {
   JsonSchemaPolicyError,
   assertSafeJsonSchema,
   assertBoundedJsonValue,
+  stripLegacySchemaIds,
+  SchemaCompileCache,
+  SCHEMA_VALIDATOR_CACHE_SIZE,
 } from './json-schema-policy.js';
 
 // direction classification for detector-config writes.

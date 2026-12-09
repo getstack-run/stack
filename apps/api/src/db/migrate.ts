@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { describeMigrationFailure, secretsOf, type MigrationFile } from './migration-failure.js';
+import { runSkippedMigrations, SkippedMigrationError } from './migration-order.js';
 
 // Resolve the migrations folder relative to this file, not process.cwd().
 // A release command invokes us from /app (repo root); pnpm --filter
@@ -64,6 +65,17 @@ async function runMigrations() {
 
   const client = postgres(DATABASE_URL!, { max: 1 });
   try {
+    try {
+      for (const tag of await runSkippedMigrations(client, MIGRATIONS_FOLDER)) console.log('[migrate] applied a migration drizzle had skipped:', tag);
+    } catch (error) {
+      if (!(error instanceof SkippedMigrationError)) throw error;
+      for (const tag of error.tags) console.error('[migrate] skipped migration that cannot run twice:', tag);
+      console.error(
+        '[migrate] Nothing was run.', 'Each is older than the newest migration this database ran, so drizzle would never apply it: apply it by hand, or make its file guarded, and redeploy.',
+      );
+      process.exitCode = 1;
+      return;
+    }
     await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
     console.log('Migrations complete.');
   } finally {

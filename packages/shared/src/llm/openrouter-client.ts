@@ -30,6 +30,13 @@ export interface OpenRouterPriceCeiling {
   image?: number;
 }
 
+/**
+ * The deadline of a call whose caller names none: ten minutes, response body included, the default of the providers'
+ * own SDKs for a call that is not streamed. A provider that never answers no longer holds the caller (a sealed skill
+ * step, for one) for ever.
+ */
+export const OPENROUTER_COMPLETION_DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
+
 export class OpenRouterService {
   private baseUrl = 'https://openrouter.ai/api/v1/chat/completions';
 
@@ -46,7 +53,8 @@ export class OpenRouterService {
       /**
        * Deadline for the WHOLE call, response body included. When it fires the
        * HTTP request is aborted, so a timed-out call stops instead of running
-       * on (and being billed) after the caller has given up on it.
+       * on (and being billed) after the caller has given up on it. Absent (or
+       * not positive), `OPENROUTER_COMPLETION_DEFAULT_TIMEOUT_MS` applies.
        */
       timeoutMs?: number;
       /** Caller cancellation. Aborts the in-flight HTTP request. */
@@ -69,12 +77,12 @@ export class OpenRouterService {
     // The deadline used to be cleared as soon as the response HEADERS arrived,
     // so a slow body was never cut off. It now spans the body read too, and a
     // caller's own signal cancels the same request.
-    const controller = options?.timeoutMs ? new AbortController() : null;
-    const timeout = controller
-      ? setTimeout(() => controller.abort(new DOMException('OpenRouter request timed out', 'TimeoutError')), options!.timeoutMs)
-      : null;
-    const signals = [controller?.signal, options?.signal].filter((s): s is AbortSignal => s !== undefined);
-    const signal = signals.length === 0 ? undefined : signals.length === 1 ? signals[0] : AbortSignal.any(signals);
+    const timeoutMs = options?.timeoutMs !== undefined && options.timeoutMs > 0
+      ? options.timeoutMs
+      : OPENROUTER_COMPLETION_DEFAULT_TIMEOUT_MS;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(new DOMException('OpenRouter request timed out', 'TimeoutError')), timeoutMs);
+    const signal = options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
     let result: {
       choices: { message: { content: string } }[];
       usage: {
@@ -95,7 +103,7 @@ export class OpenRouterService {
           'X-Title': 'STACK Skills',
         },
         body: JSON.stringify(body),
-        ...(signal ? { signal } : {}),
+        signal,
       });
 
       if (!response.ok) {
@@ -105,7 +113,7 @@ export class OpenRouterService {
 
       result = await response.json() as typeof result;
     } finally {
-      if (timeout) clearTimeout(timeout);
+      clearTimeout(timeout);
     }
 
     const reasoning = result.usage?.completion_tokens_details?.reasoning_tokens;

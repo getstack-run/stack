@@ -39,7 +39,7 @@ export interface ExportPackInput {
 // keep the type loose at the SDK boundary. Downstream verifier
 // carries the tight schema.
 export interface EvidencePackManifest {
-  pack_version: 1;
+  pack_version: 1 | 2;
   claim: string;
   co_signatures: Array<{ signer_kid: string; signer_role: string; cose_sign1: string }>;
   claims: Array<{
@@ -54,6 +54,8 @@ export interface EvidencePackManifest {
     operator_jwks_inline: { keys: Array<Record<string, unknown>> };
     stack_system_jwks_url: string;
     stack_system_jwks_inline: { keys: Array<Record<string, unknown>> };
+    /** Version 2: a root-signed certificate for each operator key (spec/record section 4.9). */
+    operator_key_certificates?: Array<{ certificate: Record<string, unknown>; signer_kid: string; signature: string }>;
   };
   schemas_inline: Record<string, { $schema: string; content_hash: string; json_schema: Record<string, unknown> }>;
 }

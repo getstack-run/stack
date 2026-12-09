@@ -88,6 +88,9 @@ export const identityClaims = pgTable(
     payload_encrypted: text('payload_encrypted'), // KMS-encrypted claim payload (PII for Layer 2)
     delegated_scopes: jsonb('delegated_scopes').$type<string[]>(), // Layer 3 only
     revoked_at: timestamp('revoked_at', { withTimezone: true }),
+    // Set with revoked_at by the worker's auto-revoke and cleared once the carried Passports are revoked, announced and
+    // audited; a claim still marked is picked up again, so a revocation that began is never lost (migration 0267).
+    auto_revoke_pending_at: timestamp('auto_revoke_pending_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     // FK back-reference to the paired
     // identity_claim envelope in passport_claims (operator-scoped).
@@ -102,6 +105,9 @@ export const identityClaims = pgTable(
     index('claim_layer_idx').on(table.layer),
     index('claim_expires_idx').on(table.expires_at),
     index('idc_claim_idx').on(table.claim_id),
+    index('identity_claims_auto_revoke_pending_idx')
+      .on(table.auto_revoke_pending_at)
+      .where(sql`${table.auto_revoke_pending_at} IS NOT NULL`),
   ],
 );
 

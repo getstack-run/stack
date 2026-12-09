@@ -57,9 +57,14 @@ export function pageAgentList(agents: ReadonlyArray<{ id: string; name: string }
     throw error;
   }
   return {
-    agents: query.view === 'full' ? page.items : page.items.map(summaryOf),
+    agents: projectAgentList(page.items, query.view),
     next_cursor: page.next_cursor,
   };
+}
+
+/** A page's agents as the view asks: the full records, or (the default) the summary of each. */
+export function projectAgentList(agents: ReadonlyArray<Record<string, unknown>>, view: AgentListView | undefined): Array<Record<string, unknown>> {
+  return view === 'full' ? [...agents] : agents.map(summaryOf);
 }
 
 function summaryOf(agent: Record<string, unknown>): Record<string, unknown> {

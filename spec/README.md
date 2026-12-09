@@ -13,7 +13,7 @@ The specifications are licensed under the Apache License 2.0 (see [LICENSING.md]
 | [STACK Passport](passport/SPEC.md) | 1.3.0 | [changelog](passport/CHANGELOG.md) |
 | [STACK Control Socket Protocol](control-socket/SPEC.md) | 1.4.1 | [changelog](control-socket/CHANGELOG.md) |
 | [STACK Provider Interface](provider-interface/SPEC.md) | 1.0.0 | [changelog](provider-interface/CHANGELOG.md) |
-| [STACK Record Format](record/SPEC.md) | 2.0.0 | [changelog](record/CHANGELOG.md) |
+| [STACK Record Format](record/SPEC.md) | 3.0.0 | [changelog](record/CHANGELOG.md) |
 | [STACK MCP Tool Definitions](mcp-tools/SPEC.md) | 3.2.0 | [changelog](mcp-tools/CHANGELOG.md) |
 | [STACK Catalogue](catalogue/SPEC.md) | 1.5.0 | [changelog](catalogue/CHANGELOG.md) |
 | [STACK Webhooks](webhooks/SPEC.md) | 2.0.0 | [changelog](webhooks/CHANGELOG.md) |

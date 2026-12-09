@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LLM_PROVIDER_IDS } from '@stack/shared';
 import type { ToolContext, ToolRegistrar } from './context.js';
 import { toolJson } from './shared.js';
 import { hint, type StackToolAnnotation } from '../tool-annotations.js';
@@ -27,7 +28,7 @@ export function registerLlmTools(server: ToolRegistrar, ctx: ToolContext): void 
         .describe('Page size (default 20, max 100)'),
       cursor: z.string().optional().describe('Pagination cursor from prior response next_cursor'),
       provider: z
-        .enum(['anthropic', 'openai', 'openrouter'])
+        .enum(LLM_PROVIDER_IDS)
         .optional()
         .describe('Filter by provider'),
       passport_jti: z.string().optional().describe('Filter to a single passport'),
@@ -56,7 +57,7 @@ export function registerLlmTools(server: ToolRegistrar, ctx: ToolContext): void 
     'stack_llm_usage_summary',
     'Aggregate LLM usage by product surface, payer, provider, optional model, and UTC day. Returns calls, tokens, provider cost and STACK fee as separate values for the calling account. group_by_model=false collapses models while keeping surface and payer separate.',
     {
-      provider: z.enum(['anthropic', 'openai', 'openrouter']).optional(),
+      provider: z.enum(LLM_PROVIDER_IDS).optional(),
       passport_jti: z.string().optional(),
       mission_id: z.string().optional(),
       agent_id: z.string().optional(),

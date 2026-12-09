@@ -856,6 +856,36 @@ export class KmsService {
   }
 
   /**
+   * Whether a stored ciphertext (an envelope, or a direct-encrypt blob given base64) is already under the key an
+   * operator's new writes go to, read from the key reference it carries. The CMEK migration worker's verification.
+   *
+   * A ciphertext with no key reference was sealed under a key the provider cannot route by (the platform default when it
+   * is a bare id). It counts as under the target only when the target is that same non-routable platform default. A
+   * target that is any other key with no routable reference cannot be told apart from the rest, so this throws rather
+   * than answer either way. An operator whose key is revoked throws `CmekRevokedError`, as a write would. An unreadable
+   * envelope is not under the target (re-encrypting it surfaces its own error).
+   */
+  async isUnderCurrentKey(operatorId: string, ciphertext: string, form: 'envelope' | 'direct'): Promise<boolean> {
+    const { keyId } = await this.resolveEncryptKey({ operator_id: operatorId });
+    const target = this.provider.routableKeyRef(keyId);
+    if (!target && keyId !== this.defaultKeyId) {
+      throw new Error('The key this operator writes under carries no key reference; a ciphertext under it cannot be verified.');
+    }
+    let carried: string | null;
+    if (form === 'direct') {
+      carried = unwrapDirectBlob(Buffer.from(ciphertext, 'base64')).keyRef;
+    } else {
+      try {
+        const envelope = JSON.parse(Buffer.from(ciphertext, 'base64').toString('utf8')) as Envelope;
+        carried = typeof envelope.keyRef === 'string' && envelope.keyRef.length > 0 ? envelope.keyRef : null;
+      } catch {
+        return false;
+      }
+    }
+    return carried === target;
+  }
+
+  /**
    * Smoke-test a customer's CMK ARN by encrypting + decrypting a probe value
    * under it directly. Used by CmekService.enable() to prove the IAM grant
    * works BEFORE we flip the operator into the migrating status — the worst

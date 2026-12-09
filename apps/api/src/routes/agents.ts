@@ -17,10 +17,14 @@ import {
   ServiceUnavailableError,
   StackError,
   InvalidRequestError,
+  AGENT_LIST_DEFAULT_LIMIT,
   AGENT_LIST_MAX_LIMIT,
   AgentCursorError,
+  ListCursorError,
   asksForAgentPage,
-  pageAgentList,
+  decodeListCursor,
+  encodeListCursor,
+  projectAgentList,
   approvalScopeLines,
   oneLine,
 } from '@stack/shared';
@@ -314,19 +318,37 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services) {
   }).strict();
   app.get('/v1/agents', { preHandler: auth }, async (request) => {
     const query = AgentListQueryInput.parse(request.query);
-    const all = await services.agent.list(request.operatorId);
-    const visible = !request.agentId
-      ? all
-      : all
-        .filter((agent) => agent.id === request.agentId || agent.status !== 'revoked')
-        .map((agent) => agent.id === request.agentId ? agent : { id: agent.id, name: agent.name });
-    if (!asksForAgentPage(query)) return visible;
-    try {
-      return pageAgentList(visible as Array<{ id: string; name: string } & Record<string, unknown>>, query);
-    } catch (error) {
-      if (error instanceof AgentCursorError) throw new InvalidRequestError(error.message);
-      throw error;
+    const teammateView = <T extends { id: string; name: string }>(agent: T) =>
+      agent.id === request.agentId ? agent : { id: agent.id, name: agent.name };
+    if (!asksForAgentPage(query)) {
+      const all = await services.agent.list(request.operatorId);
+      return !request.agentId
+        ? all
+        : all.filter((agent) => agent.id === request.agentId || agent.status !== 'revoked').map(teammateView);
     }
+    // A page is read from the database a page at a time, in the order and with the cursor the in-memory pager used:
+    // by name then id, the cursor the name and id of the page's last agent.
+    let after: { name: string; id: string } | undefined;
+    if (query.after !== undefined) {
+      try {
+        const [name, id] = decodeListCursor(query.after);
+        after = { name, id };
+      } catch (error) {
+        if (error instanceof ListCursorError) throw new InvalidRequestError(new AgentCursorError().message);
+        throw error;
+      }
+    }
+    const page = await services.agent.listPage(request.operatorId, {
+      limit: query.limit ?? AGENT_LIST_DEFAULT_LIMIT,
+      after,
+      viewerAgentId: request.agentId,
+    });
+    const last = page.agents[page.agents.length - 1];
+    const shown = (request.agentId ? page.agents.map(teammateView) : page.agents) as Array<Record<string, unknown>>;
+    return {
+      agents: projectAgentList(shown, query.view),
+      next_cursor: page.has_more && last ? encodeListCursor(last.name, last.id) : null,
+    };
   });
 
   app.get<{ Params: { id: string } }>('/v1/agents/:id', { preHandler: auth }, async (request) => {

@@ -3,6 +3,13 @@
  * against them. The accepted dialect is deliberately small: it contains the
  * structural and scalar constraints STACK needs, without references,
  * conditionals or combinators that can create unbounded compilation work.
+ *
+ * No schema may name itself (`$id`, `$anchor`, `$dynamicAnchor`): a compiler
+ * shared by the whole process registers a named schema globally, so one
+ * customer's `$id` would collide with another's (or be squatted by it), and the
+ * second compile of a name throws. Schemas stored before this rule may still
+ * carry an `$id`; `stripLegacySchemaIds` removes it before such a schema is
+ * checked and compiled, and only a new write is refused for it.
  */
 export const JSON_SCHEMA_LIMITS = Object.freeze({
   maxSchemaBytes: 32_768,
@@ -27,14 +34,17 @@ export class JsonSchemaPolicyError extends Error {
 }
 
 const ALLOWED_KEYWORDS = new Set([
-  '$schema', '$id', 'title', 'description', 'type', 'properties', 'required',
+  '$schema', 'title', 'description', 'type', 'properties', 'required',
   'additionalProperties', 'items', 'minProperties', 'maxProperties',
   'minItems', 'maxItems', 'uniqueItems', 'minLength', 'maxLength', 'pattern',
   'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum',
   'multipleOf', 'enum', 'const', 'default', 'examples', 'readOnly', 'writeOnly',
 ]);
 
-const STRING_KEYWORDS = new Set(['$schema', '$id', 'title', 'description']);
+const STRING_KEYWORDS = new Set(['$schema', 'title', 'description']);
+
+/** The keywords by which a schema names itself; never accepted on a new schema (see the header). */
+const SCHEMA_IDENTIFIER_KEYWORDS = new Set(['$id', '$anchor', '$dynamicAnchor']);
 const NON_NEGATIVE_INTEGER_KEYWORDS = new Set([
   'minProperties', 'maxProperties', 'minItems', 'maxItems', 'minLength', 'maxLength',
 ]);
@@ -139,6 +149,9 @@ export function assertSafeJsonSchema(schema: Record<string, unknown>): void {
     }
 
     for (const [keyword, value] of Object.entries(current.schema)) {
+      if (SCHEMA_IDENTIFIER_KEYWORDS.has(keyword)) {
+        throw new JsonSchemaPolicyError(`${current.path}.${keyword} is not accepted: a schema may not name itself`);
+      }
       if (!ALLOWED_KEYWORDS.has(keyword)) {
         throw new JsonSchemaPolicyError(`${current.path}.${keyword} is not in STACK's safe JSON Schema subset`);
       }
@@ -232,5 +245,82 @@ export function assertBoundedJsonValue(value: unknown): void {
   }
   if (jsonByteLength(value, 'JSON value') > JSON_SCHEMA_LIMITS.maxInstanceBytes) {
     throw new JsonSchemaPolicyError(`JSON value exceeds the ${JSON_SCHEMA_LIMITS.maxInstanceBytes}-byte limit`);
+  }
+}
+
+/**
+ * A copy of a stored schema without the `$id` an earlier policy accepted, at
+ * every place the policy reads a schema (the root, each property, `items`, an
+ * `additionalProperties` schema). Values (`enum`, `const`, `default`,
+ * `examples`) and property names are left as they are. Only for schemas that
+ * were stored before `$id` was refused: a new schema is checked as written.
+ * Anything that is not a schema object is returned untouched for
+ * `assertSafeJsonSchema` to refuse.
+ */
+export function stripLegacySchemaIds(schema: Record<string, unknown>): Record<string, unknown> {
+  if (!isPlainObject(schema)) return schema;
+  const copy: Record<string, unknown> = {};
+  for (const [keyword, value] of Object.entries(schema)) {
+    if (keyword === '$id') continue;
+    if (keyword === 'properties' && isPlainObject(value)) {
+      const properties: Record<string, unknown> = {};
+      for (const [name, child] of Object.entries(value)) {
+        properties[name] = isPlainObject(child) ? stripLegacySchemaIds(child) : child;
+      }
+      copy[keyword] = properties;
+    } else if ((keyword === 'items' || keyword === 'additionalProperties') && isPlainObject(value)) {
+      copy[keyword] = stripLegacySchemaIds(value);
+    } else {
+      copy[keyword] = value;
+    }
+  }
+  return copy;
+}
+
+/** Compiled validators kept in one process: the most recently used first, released when they leave. */
+export const SCHEMA_VALIDATOR_CACHE_SIZE = 256;
+
+/**
+ * A bounded, least-recently-used cache of compiled schemas. A compiler such as
+ * Ajv keeps its own reference to every schema object it compiled until it is
+ * told to forget it, so each entry keeps the exact object it was compiled from
+ * and `release` is called with that object when the entry is evicted (Ajv's
+ * `removeSchema`); the compiler's memory is then bounded by this cache's size.
+ */
+export class SchemaCompileCache<V> {
+  private readonly entries = new Map<string, { schema: Record<string, unknown>; value: V }>();
+
+  constructor(
+    private readonly release: (schema: Record<string, unknown>) => void,
+    private readonly max: number = SCHEMA_VALIDATOR_CACHE_SIZE,
+  ) {
+    if (!Number.isInteger(max) || max < 1) throw new RangeError('SchemaCompileCache size must be a positive integer');
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  /** The cached value for `key`, else `compile(schema)` stored under it; the oldest entry is released past the size. */
+  getOrCompile(key: string, schema: Record<string, unknown>, compile: (schema: Record<string, unknown>) => V): V {
+    const hit = this.entries.get(key);
+    if (hit) {
+      this.entries.delete(key);
+      this.entries.set(key, hit);
+      return hit.value;
+    }
+    const value = compile(schema);
+    this.entries.set(key, { schema, value });
+    while (this.entries.size > this.max) {
+      const oldestKey = this.entries.keys().next().value as string;
+      const oldest = this.entries.get(oldestKey)!;
+      this.entries.delete(oldestKey);
+      try {
+        this.release(oldest.schema);
+      } catch {
+        // A compiler that cannot forget a schema leaks only that one entry; the cache itself stays bounded.
+      }
+    }
+    return value;
   }
 }

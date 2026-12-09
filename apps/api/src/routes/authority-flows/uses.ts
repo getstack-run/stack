@@ -12,8 +12,11 @@ export async function listUses(services: Services, request: FastifyRequest) {
       query.binding_id ? { id: query.binding_id, version: query.binding_version! } : undefined,
     ));
   }
-  const uses = await services.authority.listAuthorityUses(request.operatorId);
-  return safeAuthorityResponse({ uses });
+  // The account-wide list pages like the per-agent one; a caller that sends no page gets the first, under the
+  // same `uses` key it always read, with the page fields beside it.
+  return safeAuthorityResponse(await services.authority.listAuthorityUses(
+    request.operatorId, query.page, query.limit,
+  ));
 }
 
 export async function getUse(

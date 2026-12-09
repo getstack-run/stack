@@ -1,8 +1,32 @@
 diff --git a/cf/src/connection.js b/cf/src/connection.js
-index 8e79170aeb13efe8c3c77ccede0cd3a115b5e1b5..ea4fce9e16da0cccf005b0dc95bcd0b5877c936d 100644
+index 8e79170aeb13efe8c3c77ccede0cd3a115b5e1b5..13debf7d0e782a553d84c1ccd13d7b07eb7d6555 100644
 --- a/cf/src/connection.js
 +++ b/cf/src/connection.js
-@@ -563,7 +563,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -254,6 +254,14 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   function nextWrite(fn) {
++    // STACK patch: an authentication step awaits (the password, a hash) and then writes. When the socket closed during that wait,
++    // the write found no socket and threw from a timer, which ended the process. Bytes meant for a closed connection are dropped:
++    // the close handler already failed the queries on it, and the next connection starts its handshake again.
++    if (!socket) {
++      nextWriteTimer !== null && clearImmediate(nextWriteTimer)
++      chunk = nextWriteTimer = null
++      return false
++    }
+     const x = socket.write(chunk, fn)
+     nextWriteTimer !== null && clearImmediate(nextWriteTimer)
+     chunk = nextWriteTimer = null
+@@ -440,6 +448,8 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     remaining = 0
+     incomings = null
+     clearImmediate(nextWriteTimer)
++    // STACK patch: bytes still waiting for the closed socket must never go out first on the next one, before its start-up message.
++    chunk = nextWriteTimer = null
+     socket.removeListener('data', data)
+     socket.removeListener('connect', connected)
+     idleTimer.cancel()
+@@ -563,7 +573,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
  
        if (needsTypes) {
          initial.reserve && (initial = null)
@@ -14,10 +38,34 @@ index 8e79170aeb13efe8c3c77ccede0cd3a115b5e1b5..ea4fce9e16da0cccf005b0dc95bcd0b5
  
        initial && !initial.reserve && execute(initial)
 diff --git a/cjs/src/connection.js b/cjs/src/connection.js
-index 07f6716702ac888215c86ad6e0071aaf55ae519c..5dee6046ec145bdeb614d7012ee22c28a560d949 100644
+index 07f6716702ac888215c86ad6e0071aaf55ae519c..726bedd15e5899880758c978146b38a39fc1af7f 100644
 --- a/cjs/src/connection.js
 +++ b/cjs/src/connection.js
-@@ -561,7 +561,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -252,6 +252,14 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   function nextWrite(fn) {
++    // STACK patch: an authentication step awaits (the password, a hash) and then writes. When the socket closed during that wait,
++    // the write found no socket and threw from a timer, which ended the process. Bytes meant for a closed connection are dropped:
++    // the close handler already failed the queries on it, and the next connection starts its handshake again.
++    if (!socket) {
++      nextWriteTimer !== null && clearImmediate(nextWriteTimer)
++      chunk = nextWriteTimer = null
++      return false
++    }
+     const x = socket.write(chunk, fn)
+     nextWriteTimer !== null && clearImmediate(nextWriteTimer)
+     chunk = nextWriteTimer = null
+@@ -438,6 +446,8 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     remaining = 0
+     incomings = null
+     clearImmediate(nextWriteTimer)
++    // STACK patch: bytes still waiting for the closed socket must never go out first on the next one, before its start-up message.
++    chunk = nextWriteTimer = null
+     socket.removeListener('data', data)
+     socket.removeListener('connect', connected)
+     idleTimer.cancel()
+@@ -561,7 +571,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
  
        if (needsTypes) {
          initial.reserve && (initial = null)
@@ -29,10 +77,34 @@ index 07f6716702ac888215c86ad6e0071aaf55ae519c..5dee6046ec145bdeb614d7012ee22c28
  
        initial && !initial.reserve && execute(initial)
 diff --git a/src/connection.js b/src/connection.js
-index 1b1cccde43b4570d5d071d6ffaab2669b3c2065a..7022a373090bb33fbf5409e2b1f33ba2f5ae2b17 100644
+index 1b1cccde43b4570d5d071d6ffaab2669b3c2065a..514c90d991ba545720f98de607f73eabdd67e23b 100644
 --- a/src/connection.js
 +++ b/src/connection.js
-@@ -561,7 +561,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -252,6 +252,14 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   function nextWrite(fn) {
++    // STACK patch: an authentication step awaits (the password, a hash) and then writes. When the socket closed during that wait,
++    // the write found no socket and threw from a timer, which ended the process. Bytes meant for a closed connection are dropped:
++    // the close handler already failed the queries on it, and the next connection starts its handshake again.
++    if (!socket) {
++      nextWriteTimer !== null && clearImmediate(nextWriteTimer)
++      chunk = nextWriteTimer = null
++      return false
++    }
+     const x = socket.write(chunk, fn)
+     nextWriteTimer !== null && clearImmediate(nextWriteTimer)
+     chunk = nextWriteTimer = null
+@@ -438,6 +446,8 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     remaining = 0
+     incomings = null
+     clearImmediate(nextWriteTimer)
++    // STACK patch: bytes still waiting for the closed socket must never go out first on the next one, before its start-up message.
++    chunk = nextWriteTimer = null
+     socket.removeListener('data', data)
+     socket.removeListener('connect', connected)
+     idleTimer.cancel()
+@@ -561,7 +571,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
  
        if (needsTypes) {
          initial.reserve && (initial = null)

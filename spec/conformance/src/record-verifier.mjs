@@ -7,10 +7,15 @@
 // A verifier is either
 //   - a function  verify(manifest, options) -> VerifyResult  (async or not), or
 //   - a program, wrapped with `commandRecordVerifier`: it is run as
-//       <program> [...args] <path to pack.json> [--strict] [--ignore-unknown] [--air-gap] --json
+//       <program> [...args] <path to pack.json> [--strict] [--ignore-unknown] [--air-gap]
+//         --trust-anchor <jwks.json> [--trust-roots <list.json> ...] --json
 //     and must print the VerifyResult as JSON on stdout (exit code 0 or 1).
 //
-// `options` is { strict?, ignoreUnknown?, airGap? }.
+// `options` is { strict?, ignoreUnknown?, airGap?, trustAnchors, trustRootLists? }:
+// `trustAnchors` is the array of root JWKs the fixture is checked against (they
+// replace any root built into the verifier) and `trustRootLists` the signed
+// trust root lists (spec/record section 4.9). A conforming verifier trusts no
+// key only because the pack carries it.
 
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,7 +28,16 @@ const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures',
 
 export function loadRecordFixtures(dir = FIXTURES) {
   const expected = JSON.parse(readFileSync(join(dir, 'expected.json'), 'utf8'));
-  return expected.fixtures.map((entry) => ({ ...entry, manifest: JSON.parse(readFileSync(join(dir, entry.file), 'utf8')) }));
+  const readJson = (file) => JSON.parse(readFileSync(join(dir, file), 'utf8'));
+  return expected.fixtures.map((entry) => {
+    const trustAnchors = entry.trust?.anchors ? readJson(entry.trust.anchors).keys : [];
+    const trustRootLists = (entry.trust?.lists ?? []).map(readJson);
+    return {
+      ...entry,
+      manifest: readJson(entry.file),
+      options: { ...entry.options, trustAnchors, ...(trustRootLists.length > 0 ? { trustRootLists } : {}) },
+    };
+  });
 }
 
 /**
@@ -63,7 +77,7 @@ export async function runRecordVerifierSuite(options) {
       assert(manifest, 'no fixtures loaded');
       let outcome = 'returned';
       try {
-        const result = await verify(structuredClone(manifest), { strict: true, ignoreUnknown: true });
+        const result = await verify(structuredClone(manifest), { ...fixtures[0].options, strict: true, ignoreUnknown: true });
         if (result && result.valid === false) outcome = 'invalid';
       } catch {
         outcome = 'threw';
@@ -81,7 +95,18 @@ export function commandRecordVerifier(command, args = []) {
       const dir = mkdtempSync(join(tmpdir(), 'stack-conformance-'));
       const path = join(dir, 'pack.json');
       writeFileSync(path, JSON.stringify(manifest));
-      const flags = [options.strict && '--strict', options.ignoreUnknown && '--ignore-unknown', options.airGap && '--air-gap', '--json'].filter(Boolean);
+      const trustFlags = [];
+      if (options.trustAnchors) {
+        const anchorPath = join(dir, 'trust-anchor.json');
+        writeFileSync(anchorPath, JSON.stringify({ keys: options.trustAnchors }));
+        trustFlags.push('--trust-anchor', anchorPath);
+      }
+      (options.trustRootLists ?? []).forEach((list, index) => {
+        const listPath = join(dir, `trust-roots-${index}.json`);
+        writeFileSync(listPath, JSON.stringify(list));
+        trustFlags.push('--trust-roots', listPath);
+      });
+      const flags = [options.strict && '--strict', options.ignoreUnknown && '--ignore-unknown', options.airGap && '--air-gap', ...trustFlags, '--json'].filter(Boolean);
       const child = spawn(command, [...args, path, ...flags], { stdio: ['ignore', 'pipe', 'pipe'], shell: false });
       let out = '';
       let err = '';

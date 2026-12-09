@@ -242,7 +242,7 @@ export const Agent = z.object({
   on_warning: EscalationAction,
   on_critical: EscalationAction,
   credential_access: CredentialAccess,
-  // Signing-key model — surfaced on the response (244 Finding 4) so
+  // Signing-key model — surfaced on the response so
   // an operator can see whether an agent is stack_managed (STACK holds the
   // key; the box authenticates with the operator credential) or
   // customer_managed (an on-box agent keypair) BEFORE building on it.

@@ -20,6 +20,7 @@
 
 import type { StoredCredentials } from './credentials-file.js';
 import { writeCredentialsFile, credentialsFilePath } from './credentials-file.js';
+import { fetchWithTimeout } from './timeout.js';
 
 const DEFAULT_AUTH_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes — matches the auth-code TTL
 
@@ -81,7 +82,7 @@ export async function browserBootstrap(
   // 1. DCR a public PKCE client. One per machine — keeps the per-client
   //    audit trail clean and avoids a shared client_id across the SDK
   //    user base.
-  const dcr = await fetch(`${url}/oauth/register`, {
+  const dcr = await fetchWithTimeout(`${url}/oauth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -109,7 +110,7 @@ export async function browserBootstrap(
   // 4. Re-register the client with the actual loopback URI now that we
   //    know the port. (DCR is open, the second register supersedes the
   //    first for redirect_uri matching.)
-  const reRegister = await fetch(`${url}/oauth/register`, {
+  const reRegister = await fetchWithTimeout(`${url}/oauth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -155,7 +156,7 @@ export async function browserBootstrap(
   server.close();
 
   // 6. Exchange the code for tokens.
-  const tok = await fetch(`${url}/oauth/token`, {
+  const tok = await fetchWithTimeout(`${url}/oauth/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({

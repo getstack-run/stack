@@ -8,6 +8,7 @@ import {
   publicFetch,
   UnsafeUrlError,
   ServiceUnavailableError,
+  StackError,
   notificationEmail,
   notificationVerificationEmail,
   deployment,
@@ -130,10 +131,54 @@ export interface NotificationSendMeter {
   ): Promise<{ allowed: boolean; reason?: string }>;
 }
 
+/** The least time between two sends of a verification code to one delivery method. */
+export const VERIFICATION_CODE_COOLDOWN_SECONDS = 60;
+/** The most verification codes sent to one delivery method in any 24 hours. */
+export const VERIFICATION_CODE_MAX_PER_DAY = 10;
+/** How long a verification code stays good. */
+const VERIFICATION_CODE_TTL_MS = 10 * 60 * 1000;
+
+/** A code was sent to this delivery method less than `VERIFICATION_CODE_COOLDOWN_SECONDS` ago. */
+export class VerificationCodeCooldownError extends StackError {
+  constructor(retryAfterSeconds: number) {
+    super(
+      'A verification code was just sent to this delivery method. Wait before asking for another.',
+      'VERIFICATION_CODE_COOLDOWN',
+      429,
+      { retry_after_seconds: retryAfterSeconds },
+    );
+  }
+}
+
+/** This delivery method was sent `VERIFICATION_CODE_MAX_PER_DAY` codes in the last 24 hours. */
+export class VerificationCodeDailyLimitError extends StackError {
+  constructor(retryAfterSeconds: number) {
+    super(
+      `This delivery method was sent ${VERIFICATION_CODE_MAX_PER_DAY} verification codes in the last 24 hours. Try again later.`,
+      'VERIFICATION_CODE_DAILY_LIMIT',
+      429,
+      { retry_after_seconds: retryAfterSeconds, limit: VERIFICATION_CODE_MAX_PER_DAY },
+    );
+  }
+}
+
+/**
+ * Counts the verification codes sent to each delivery method: at most one every `VERIFICATION_CODE_COOLDOWN_SECONDS`
+ * and `VERIFICATION_CODE_MAX_PER_DAY` in any rolling 24 hours. Implemented in the API layer (it needs Redis); `take`
+ * counts a send when it allows it, and throws when its store cannot answer, which refuses the send.
+ */
+export interface VerificationSendLimiter {
+  take(target: string): Promise<
+    | { allowed: true }
+    | { allowed: false; reason: 'cooldown' | 'daily_limit'; retryAfterSeconds: number }
+  >;
+}
+
 export class NotificationService {
   private emailService: EmailSender | null = null;
   private destinationRepo: NotificationDestinationRepository | null = null;
   private sendMeter: NotificationSendMeter | null = null;
+  private verificationLimiter: VerificationSendLimiter | null = null;
   private secretCrypto: NotificationSecretCrypto | null = null;
   /** Overridable only so tests can exercise the refusal path without DNS. */
   private urlGuard: typeof assertPublicUrl | null = null;
@@ -154,6 +199,31 @@ export class NotificationService {
 
   setSendMeter(meter: NotificationSendMeter): void {
     this.sendMeter = meter;
+  }
+
+  setVerificationSendLimiter(limiter: VerificationSendLimiter): void {
+    this.verificationLimiter = limiter;
+  }
+
+  /**
+   * Takes one verification-code send for a delivery method, or refuses it. Fails closed: with no limiter wired, or a
+   * limiter that cannot answer, no code is sent.
+   */
+  private async takeVerificationSend(target: string): Promise<void> {
+    if (!this.verificationLimiter) {
+      throw new ServiceUnavailableError('Verification codes are temporarily unavailable');
+    }
+    let verdict: Awaited<ReturnType<VerificationSendLimiter['take']>>;
+    try {
+      verdict = await this.verificationLimiter.take(target);
+    } catch {
+      console.error('[NOTIFICATION] verification send limiter unavailable');
+      throw new ServiceUnavailableError('Verification codes are temporarily unavailable');
+    }
+    if (verdict.allowed) return;
+    const wait = Math.max(1, Math.ceil(verdict.retryAfterSeconds));
+    if (verdict.reason === 'cooldown') throw new VerificationCodeCooldownError(wait);
+    throw new VerificationCodeDailyLimitError(wait);
   }
 
   /** Whether sends that cost vendor money are capped. A deployment that bills them refuses to boot without it. */
@@ -374,29 +444,16 @@ export class NotificationService {
     }
     this.requireDeliveryProvider(dest.channel_type);
 
+    // The cooldown and the day's cap come first, then the send meter; the code is rotated only once both allowed
+    // the send, so a refused request leaves the code that was sent before untouched.
+    await this.takeVerificationSend(`destination:${destinationId}`);
     const code = String(randomInt(100000, 1000000));
-    const codeHash = hashVerificationCode(code);
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-    await this.db
-      .insert(notificationChannelVerifications)
-      .values({
-        id: ids.verificationCode(),
-        destination_id: destinationId,
-        code_hash: codeHash,
-        attempts: 0,
-        expires_at: expiresAt,
-        created_at: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: notificationChannelVerifications.destination_id,
-        set: { code_hash: codeHash, attempts: 0, expires_at: expiresAt, created_at: new Date() },
-      });
-
     const destinationCodeText = `Your STACK verification code is: ${code}`;
     if (!(await this.authorizeSend(operatorId, dest.channel_type, { to: dest.destination, body: destinationCodeText }))) {
       return { sent: false };
     }
+    const expiresAt = new Date(Date.now() + VERIFICATION_CODE_TTL_MS);
+    await this.storeVerificationCode({ destination_id: destinationId }, ids.verificationCode(), code, expiresAt);
 
     if (dest.channel_type === 'sms') {
       await this.smsTransport!.sendSms(dest.destination, destinationCodeText);
@@ -419,6 +476,37 @@ export class NotificationService {
     }
 
     return { sent: true };
+  }
+
+  /**
+   * Stores a new code for a delivery method (a destination or a legacy channel). A resend does not reset the attempt
+   * counter: the wrong guesses made at a code that is still good carry over to the one that replaces it, so asking for
+   * a new code never buys more guesses. Only a code that has already expired starts its successor at zero, and the
+   * cooldown and the day's cap bound how often that can happen.
+   */
+  private async storeVerificationCode(
+    owner: { destination_id: string } | { channel_id: string },
+    id: string,
+    code: string,
+    expiresAt: Date,
+  ): Promise<void> {
+    const codeHash = hashVerificationCode(code);
+    const now = new Date();
+    const target = 'destination_id' in owner
+      ? notificationChannelVerifications.destination_id
+      : notificationChannelVerifications.channel_id;
+    await this.db
+      .insert(notificationChannelVerifications)
+      .values({ id, ...owner, code_hash: codeHash, attempts: 0, expires_at: expiresAt, created_at: now })
+      .onConflictDoUpdate({
+        target,
+        set: {
+          code_hash: codeHash,
+          attempts: sql`CASE WHEN ${notificationChannelVerifications.expires_at} > ${now.toISOString()}::timestamptz THEN ${notificationChannelVerifications.attempts} ELSE 0 END`,
+          expires_at: expiresAt,
+          created_at: now,
+        },
+      });
   }
 
   /**
@@ -562,29 +650,14 @@ export class NotificationService {
     }
     this.requireDeliveryProvider(channel.channel_type);
 
+    await this.takeVerificationSend(`channel:${channelId}`);
     const code = String(randomInt(100000, 1000000));
-    const codeHash = hashVerificationCode(code);
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-    await this.db
-      .insert(notificationChannelVerifications)
-      .values({
-        id: ids.notificationChannel() + '_v',
-        channel_id: channelId,
-        code_hash: codeHash,
-        attempts: 0,
-        expires_at: expiresAt,
-        created_at: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: notificationChannelVerifications.channel_id,
-        set: { code_hash: codeHash, attempts: 0, expires_at: expiresAt, created_at: new Date() },
-      });
-
     const channelCodeText = `Your STACK verification code is: ${code}`;
     if (!(await this.authorizeSend(operatorId, channel.channel_type, { to: channel.destination, body: channelCodeText }))) {
       return { sent: false };
     }
+    const expiresAt = new Date(Date.now() + VERIFICATION_CODE_TTL_MS);
+    await this.storeVerificationCode({ channel_id: channelId }, ids.notificationChannel() + '_v', code, expiresAt);
 
     if (channel.channel_type === 'sms') {
       await this.smsTransport!.sendSms(channel.destination, channelCodeText);

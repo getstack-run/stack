@@ -1,13 +1,13 @@
 # STACK Record Format
 
 **Specification:** STACK Record Format
-**Version:** 2.0.0
+**Version:** 3.0.0
 **Status:** Stable
 **Licence:** Apache-2.0
 
 The record is how STACK writes down what an AI agent did, in a form that anyone can check without asking STACK. It has three parts: signed claims (one signed statement per recorded fact), a hash-chained audit log (an ordered, tamper-evident list of what happened), and the evidence pack (one JSON file that carries a set of claims, the keys and schemas needed to check them, and a signed summary of the whole). This document defines the byte-level formats of all three and the algorithm a verifier follows to check an evidence pack offline.
 
-Contents: 1 Conventions, 2 Scope and threat model, 3 Canonical JSON and encodings, 4 Signed claims, 5 Audit hash chain, 6 Merkle rule, 7 Evidence packs, 8 Verification procedure, 9 Activity reconstruction, 10 Conformance, 11 Machine-readable schemas, 12 Worked example, 13 Versioning and compatibility, Appendix A Example manifest.
+Contents: 1 Conventions, 2 Scope and threat model, 3 Canonical JSON and encodings, 4 Signed claims (4.9 Trust anchoring), 5 Audit hash chain, 6 Merkle rule, 7 Evidence packs, 8 Verification procedure, 9 Activity reconstruction, 10 Conformance, 11 Machine-readable schemas, 12 Worked example, 13 Versioning and compatibility, Appendix A Example manifest.
 
 ## 1. Conventions
 
@@ -42,13 +42,13 @@ It does not define how claims are authorised, how Passports are issued (see the 
 
 ### 2.2 What a successful verification establishes
 
-If a verifier returns `valid: true` for a pack, then, relative to the key sets and schemas inside that pack:
+If a verifier returns `valid: true` for a pack, then, relative to the trusted roots the verifier was given (4.9) and the schemas inside that pack:
 
 1. **Integrity.** Every signed claim envelope, and the pack claim, is exactly the byte string its signer signed. Each `claim_hash` is the SHA-256 of those bytes.
 2. **Internal consistency.** The set of claims in the pack is the set the pack claim commits to: its count, its Merkle root, and the hash over the rest of the manifest (including the keys and schemas) match. A claim cannot be added, removed, reordered or edited without breaking a signed value.
-3. **Signer binding.** Each signature verifies under a key that appears in the pack's own key sets, under the rules of Section 4.5. Every inner claim names the same issuer as the pack claim.
+3. **Signer binding.** Each signature verifies under a key that chains to a trusted root: the root itself, or an operator key that a root certified for the pack's issuer at the time of the signature (4.9). A key that appears only in the pack's own key sets is never enough. Every inner claim names the same issuer as the pack claim.
 4. **Schema pinning.** For every inline schema, the pack claim pins its hash, so a reader can tell which schema a claim was written against.
-5. **Head signature.** The audit chain head hash and time named in the pack claim carry a valid signature by a key in the pack.
+5. **Head signature.** The audit chain head hash and time named in the pack claim carry a valid signature by a key that chains to a trusted root.
 6. **Exact review links.** Where the pack contains operator decisions, checkpoints, detector alerts and reviews, the references between them resolve to claims inside the pack and agree on mission and operator.
 
 ### 2.3 What it does not establish
@@ -56,12 +56,12 @@ If a verifier returns `valid: true` for a pack, then, relative to the key sets a
 A relying party MUST read the following as limits of the format, not as defects of a particular verifier.
 
 - **Internal integrity, not independent truth.** A claim records what the operator's runtime stated and signed. The record shows that the statements were made, by whom, in what order and that they were not altered afterwards. It does not show that the statements are true of the outside world.
-- **Key authenticity.** The key sets are carried inside the pack. A verifier that trusts only the pack proves the pack agrees with itself; anyone who holds a signing key can build a pack that does. To establish that a key belongs to a given operator or to STACK, the relying party MUST obtain the key set independently, either from the two locations in Section 4.5 at a time it trusts or from a copy pinned in advance, and compare it with the pack's inline copy. This document defines no offline mechanism for that comparison; verifiers are encouraged to let the user supply trusted key thumbprints.
+- **Root authenticity.** Key authenticity rests on the trusted roots (4.9): roots built into the verifier, roots the relying party supplies as a trust anchor, and roots added by a trust root list that one of those signed. The pack's own key sets are never trusted for what they are. A relying party that supplies its own trust anchor is responsible for having obtained it independently, and a root that was compromised can certify any operator key until the verifier stops trusting it. A root built into a verifier stops being trusted only with a new release of that verifier.
 - **Collusion of the operator and STACK.** The pack claim is signed by the operator key and, when present, co-signed by the STACK system key. A party that controls both keys can produce a self-consistent false pack. The two signatures defend against one party acting alone, not against both.
 - **Omission.** The Merkle root commits to the claims the producer put in the pack. It does not prove that the producer included every claim that exists for the scope. Detecting later omission relies on the audit chain, the signed head and external anchors, and an omission made shortly before an anchor is published may not be detectable.
 - **Revocation freshness.** Each claim entry carries `revoked_at_ms` as of `revocation_snapshot_at_ms`. A verifier reports the count and does not treat revoked claims as invalid. Whether a claim or Passport is revoked now is a live question that a pack cannot answer.
 - **Key compromise.** If a signing key was compromised, claims forged under it before revocation verify normally.
-- **Placeholder or missing anchors.** A pack with no external chain anchor, a synthetic (`noop://`) anchor, no usable audit inclusion proofs or no STACK co-signature is still `valid` if everything that is present checks out, but it is not `complete`. Section 8.3 defines the distinction.
+- **Placeholder or missing anchors.** A pack with no external chain anchor, a synthetic (`noop://`) anchor, no usable audit inclusion proofs or (at `pack_version` 1 only) no STACK co-signature is still `valid` if everything that is present checks out, but it is not `complete`. Section 8.3 defines the distinction.
 - **Payload semantics.** This version defines no result code for a claim payload that violates its claim type's schema. Section 7.5 explains how schemas are pinned.
 
 ## 3. Canonical JSON and encodings
@@ -220,7 +220,7 @@ A verifier MUST NOT infer trust from the shape of a `kid`.
 
 The operator key set lists the operator's active and retired (not revoked) claim keys. Each entry has `kty` `OKP`, `crv` `Ed25519`, `x` (base64url public key), `kid`, `alg` `EdDSA`, `use` `sig`, and the informational members `not_before` and `not_after` (milliseconds; `not_after` is `null` for the active key).
 
-A pack carries copies of both sets inline (Section 7.1) together with the URLs. A verifier MUST resolve keys from the inline copies. It MUST NOT depend on network access to do so. A verifier MAY offer to refresh a key set from the URL on request, but the results of such a refresh are outside this specification.
+A pack carries copies of both sets inline (Section 7.1) together with the URLs. A verifier MUST take candidate keys from the inline copies and MUST NOT depend on network access to do so, but a candidate is used only when it chains to a trusted root (4.9). A key set fetched from a URL, over TLS or otherwise, is never trusted for having been fetched.
 
 **Resolving a `kid` against a key set.** Given a `kid` and a key set:
 
@@ -229,17 +229,17 @@ A pack carries copies of both sets inline (Section 7.1) together with the URLs. 
 3. Candidates are de-duplicated by RFC 7638 thumbprint: the SHA-256 of the UTF-8 string `{"crv":"Ed25519","kty":"OKP","x":"<x>"}`, base64url. Several entries may share a `kid` when a deployment key was reused across rotations.
 4. The signature is checked against each distinct candidate. Exactly one distinct key MUST verify. If none verifies the signature fails. If more than one distinct key verifies the result is ambiguous and the signature fails.
 
-**Which key sets may sign what.** Different signatures are accepted from different key sets. "Operator set" is `verification_material.operator_jwks_inline` and "system set" is `verification_material.stack_system_jwks_inline`.
+**Which keys may sign what.** Different signatures are accepted from different keys. "Anchored operator keys at time T" are the keys of `verification_material.operator_jwks_inline` that chain to a trusted root for a signature made at T (4.9.4). "Roots" are the trusted roots of 4.9.1; the system set `verification_material.stack_system_jwks_inline` is informational and contributes no key.
 
 | Signature | Accepted when it verifies under |
 |---|---|
-| Pack claim (primary) | the operator set, or else the system set |
-| Co-signature on the pack claim | the system set only |
-| Inner claim of type `operator_decision` or `operator_review` | the operator set only |
-| Any other inner claim | the operator set, or else the system set |
-| `audit_chain_anchor.head_signature` | any key in either set (Section 5.5) |
+| Pack claim (primary) | anchored operator keys at the export time, or else a root |
+| Co-signature on the pack claim | a root only |
+| Inner claim of type `operator_decision` or `operator_review` | anchored operator keys at the claim's `issued_at` only |
+| Any other inner claim | anchored operator keys at the claim's `issued_at`, or else a root |
+| `audit_chain_anchor.head_signature` | any anchored operator key at the export time, or any root (Section 5.5) |
 
-The operator set is tried first where two sets are allowed. An ambiguous result in the first set ends the attempt as failed. Older deployments signed some claims with the system key while naming the operator as issuer, which is why the system set is accepted for them. Decisions and reviews are acts of the operator organisation, so a system-key signature on them is never accepted.
+The export time is the pack claim's `revocation_snapshot_at_ms`. Operator keys are tried first where both are allowed. An ambiguous result in the first group ends the attempt as failed. Older deployments signed some claims with the system key while naming the operator as issuer, which is why a root is accepted for them. Decisions and reviews are acts of the operator organisation, so a root signature on them is never accepted.
 
 ### 4.6 `claim_hash` and `claim_id`
 
@@ -265,12 +265,12 @@ The three roles state why the signer signed:
 | `agent_self` | An agent attests an envelope originally signed on its behalf. Reserved. |
 | `witness` | An independent third party attests that it observed the envelope. Reserved. |
 
-In this version a verifier accepts only `operator_attestation` co-signatures, and only under the system set. A co-signature that verifies under the system set with another role is reported as `COSIG_ROLE_INVALID`; one that does not verify is `COSIG_SIG_INVALID`.
+In this version a verifier accepts only `operator_attestation` co-signatures, and only under a trusted root (4.9). A co-signature that verifies under a root with another role is reported as `COSIG_ROLE_INVALID`; one made with a key of the pack's system set that is not a root is `KEY_NOT_ANCHORED`; any other that does not verify is `COSIG_SIG_INVALID`.
 
 Effects on verification:
 
-- **Stripping.** The primary signature does not cover co-signatures, so removing them leaves the primary valid. Because the manifest hash (Section 7.2) also excludes them, a stripped pack still verifies. The only consequence is that when no co-signature remains the verifier reports the warning `STACK_COSIGNATURE_MISSING` and the result is not complete. Removing one of several co-signatures is not detectable by this format.
-- **Appending.** A co-signature that an attacker adds must verify under a key in the system set. A forged one fails with `KID_MISMATCH`, `COSIG_PAYLOAD_MISMATCH`, `COSIG_ROLE_INVALID`, `COSIG_SIG_INVALID` or `COSIG_DECODE_FAILED` and makes the pack invalid.
+- **Stripping.** The primary signature does not cover co-signatures, and the manifest hash (Section 7.2) excludes them. At `pack_version` 2 a valid root co-signature is required, because it is what attests the export time that operator key certificates are checked against (4.9.4): a pack stripped of it fails with `COSIGNATURE_REQUIRED`. At `pack_version` 1 a stripped pack still verifies, with the warning `STACK_COSIGNATURE_MISSING`, and the result is not complete. Removing one of several co-signatures is not detectable by this format.
+- **Appending.** A co-signature that an attacker adds must verify under a trusted root. A forged one fails with `KID_MISMATCH`, `COSIG_PAYLOAD_MISMATCH`, `COSIG_ROLE_INVALID`, `COSIG_SIG_INVALID`, `KEY_NOT_ANCHORED` or `COSIG_DECODE_FAILED` and makes the pack invalid.
 
 Only the pack claim carries co-signatures in a manifest. Inner claim entries have no co-signature slot.
 
@@ -278,7 +278,7 @@ Only the pack claim carries co-signatures in a manifest. Inner claim entries hav
 
 `claim_type` is a lowercase identifier. A payload's JSON Schema is selected by `claim_type` and `claim_version`. The claim types defined by this version are listed, with their schema files, in Section 11. A claim type name that is reserved but has no schema MUST NOT be produced.
 
-**Additive-only rule.** For every wire version defined here (`envelope_version` 1, `claim_version` 1 of each claim type, `pack_version` 1, audit hash versions 1, 2 and 3), for at least 24 months from the first release of that version:
+**Additive-only rule.** For every wire version defined here (`envelope_version` 1, `claim_version` 1 of each claim type, `pack_version` 1 and 2, audit hash versions 1, 2 and 3), for at least 24 months from the first release of that version:
 
 - only optional members may be added;
 - no member may be removed, renamed, retyped or given a different meaning;
@@ -287,6 +287,62 @@ Only the pack claim carries co-signatures in a manifest. Inner claim entries hav
 A breaking change after that period requires a new version number, a published migration window and the re-signing of affected historical claims. Verifiers MUST ignore members they do not recognise (subject to the hashing rules, which cover whole values). Because the signed bytes are immutable, a claim signed under a version stays verifiable under that version indefinitely; the definitions of audit hash versions 1, 2 and 3 are frozen permanently.
 
 New kinds of evidence are introduced as new claim types, never as changes to the pack format (Section 13).
+
+### 4.9 Trust anchoring
+
+A pack carries the keys that signed it, so a pack alone proves only that it agrees with itself: anyone can make a key, sign a pack with it and put the key in the pack. A verifier therefore accepts a signature only when its key **chains to a trusted root**. This section defines the roots, the operator key certificates that bind an operator's keys to a root, and the signed trust root list through which roots rotate.
+
+**4.9.1 Trusted roots.** A trusted root is an Ed25519 public key in JWK form: `kty` `OKP`, `crv` `Ed25519`, an `x` that decodes to 32 bytes, a non-empty `kid`, no `d` member, `alg` absent or `EdDSA`, `use` absent or `sig`. A root is identified by its `kid` together with its RFC 7638 thumbprint (4.5); a key that reuses a root's `kid` with another `x` is not that root. A verifier builds its set of roots for one verification from:
+
+1. **Pinned roots**, built into the verifier. The reference verifier pins STACK's production deployment signing key (the key whose `kid` is the deployment's system key `kid`, published in the system key set of 4.5). A build that pins none reports `NO_TRUST_ROOT` unless the caller supplies a trust anchor.
+2. **Trust anchors**, supplied by the caller. When the caller supplies any, they replace the pinned roots, unless the caller asks for both. A trust anchor that is not a usable root under the rule above is `TRUST_ANCHOR_INVALID`.
+3. **Trust root lists** (4.9.3), each adding its keys when it is signed by a root from 1 or 2.
+
+If the set is empty the verifier reports `NO_TRUST_ROOT`. No key is ever a root because the pack carries it, and no key is ever a root because it was fetched over TLS.
+
+**4.9.2 Operator key certificates.** At `pack_version` 2, `verification_material.operator_key_certificates` is an array with one entry per operator key the pack carries:
+
+| Member | Type | Constraint |
+|---|---|---|
+| `certificate` | object | The certificate body, below. |
+| `signer_kid` | string | The `kid` of the root that signed it. |
+| `signature` | string | base64url of the 64-byte raw Ed25519 signature over the UTF-8 bytes of the canonical JSON (3.1) of `certificate`. |
+
+The certificate body:
+
+| Member | Type | Constraint |
+|---|---|---|
+| `type` | string | Exactly `stack_operator_key_certificate`. |
+| `version` | integer | Exactly `1`. |
+| `operator_id` | string | The operator the key belongs to. MUST equal the pack issuer. |
+| `kid` | string | Non-empty. The operator key's `kid`. |
+| `jwk_thumbprint` | string | The RFC 7638 thumbprint (4.5) of the operator key. |
+| `not_before_ms` | integer | Start of the key's validity, inclusive (milliseconds). |
+| `not_after_ms` | integer | End of the key's validity, inclusive, at least `not_before_ms`. |
+| `issued_at_ms` | integer | When the certificate was made. |
+
+A certificate is valid when `signer_kid` names a trusted root, the signature verifies under that root, and every member above is present with its constraint. A certificate that is not valid is `KEY_CERTIFICATE_INVALID`; it certifies nothing, and the verifier continues. The reference producer issues a certificate at export for each key of the operator set, signed by the root that co-signs the pack, with `not_before_ms` the key's `not_before` and `not_after_ms` the earlier of the key's `not_after` and the export time; a key with no validity window is a producer error, never a certificate without one. The certificates sit inside `verification_material`, so the content hash (7.2) covers them.
+
+**4.9.3 Signed trust root lists.** A trust root list lets a root introduce other roots, so a root can rotate without a new verifier release. It is a JSON object:
+
+| Member | Type | Constraint |
+|---|---|---|
+| `list` | object | The list body, below. |
+| `signer_kid` | string | The `kid` of the root that signed it. |
+| `signature` | string | base64url of the raw Ed25519 signature over the UTF-8 bytes of the canonical JSON of `list`. |
+
+The list body has `type` exactly `stack_trust_root_list`, `version` exactly `1`, `issued_at_ms` and `not_after_ms` (integers, `not_after_ms` later than `issued_at_ms`) and `keys`, a non-empty array of roots in the form of 4.9.1. A list is accepted only when its signer is a pinned root or a trust anchor (a key added by one list cannot sign another), its signature verifies, it has not expired (the verification time is not later than `not_after_ms`), its `issued_at_ms` is not more than five minutes in the future, and every key is a usable root. An expired list is `TRUST_ROOT_LIST_EXPIRED`; any other refusal is `TRUST_ROOT_LIST_INVALID`. A refused list adds no root. A list MAY be loaded from a file or fetched over HTTPS; the transport adds no trust, the root's signature is what makes it trusted.
+
+**4.9.4 When an operator key chains to a root.** An operator key (an entry of the operator set) chains to a trusted root for a signature made at time T when either:
+
+- its `kid` and thumbprint are those of a trusted root (the root used directly, as when the deployment key signs for an operator); or
+- a valid certificate (4.9.2) names its `kid` and thumbprint, and `not_before_ms <= T <= not_after_ms`.
+
+T is the pack claim's `revocation_snapshot_at_ms` for the pack claim and the audit anchor, and the claim's own envelope `issued_at` for an inner claim. A signature with no such time does not chain. The export time is trusted because a root co-signs the pack claim, which `pack_version` 2 requires (`COSIGNATURE_REQUIRED` otherwise).
+
+**4.9.5 Version 1 packs.** A `pack_version` 1 pack carries no certificates. Its operator keys chain to a root only when a trusted root has the same `kid` and thumbprint, in practice when the caller supplies the operator key itself as a trust anchor. A version 1 pack whose every signature is by a trusted root verifies; any other reports `KEY_NOT_ANCHORED`.
+
+**4.9.6 Fail closed.** A signature made with a key of the pack that does not chain to a trusted root is reported as `KEY_NOT_ANCHORED` (in place of the step's own signature code) and makes the pack invalid. A verifier MUST NOT report `valid: true` unless every signature it accepted chains to a trusted root.
 
 ## 5. Audit hash chain
 
@@ -430,7 +486,7 @@ A pack names the head it was exported against in `audit_chain_anchor` (Section 7
 {"head_at_ms":<integer>,"head_hash":"<64 hex>"}
 ```
 
-The member order is `head_at_ms` first, then `head_hash`, and it is fixed by canonicalisation. A verifier accepts the signature if any key in the pack's operator set or system set verifies it. The `kid`, `alg` and `use` members are not consulted for this signature, but the key MUST be an Ed25519 OKP key and a verifier SHOULD reject a key that carries a `d` member.
+The member order is `head_at_ms` first, then `head_hash`, and it is fixed by canonicalisation. A verifier accepts the signature if it verifies under an operator key that chains to a trusted root at the export time, or under a trusted root (4.9.4). The `kid`, `alg` and `use` members are not consulted for this signature, but the key MUST be an Ed25519 OKP key and a verifier SHOULD reject a key that carries a `d` member.
 
 ### 5.6 Inclusion proofs
 
@@ -488,7 +544,7 @@ An evidence pack is one JSON file, the **manifest**. It carries the signed pack 
 
 | Member | Type | Constraint |
 |---|---|---|
-| `pack_version` | integer | Exactly `1`. Anything else is `INVALID_MANIFEST`. |
+| `pack_version` | integer | `1` or `2`. Anything else is `INVALID_MANIFEST`. Version 2 carries operator key certificates and requires a root co-signature (4.9); producers write version 2. |
 | `claim` | string | Non-empty. The pack claim as base64url COSE_Sign1 (4.4), signed by the operator claim key (or, in older deployments, the system key). |
 | `co_signatures` | array | Co-signatures (4.7) over the pack claim's payload. May be absent, which means empty. |
 | `claims` | array | Claim entries (below), in producer order. |
@@ -523,8 +579,9 @@ A verifier ignores other top-level members. They are not covered by any hash, so
 | `operator_jwks_inline` | object `{"keys": [...]}`, copy of that key set |
 | `stack_system_jwks_url` | string, URL of the system key set |
 | `stack_system_jwks_inline` | object `{"keys": [...]}`, copy of that key set |
+| `operator_key_certificates` | array of operator key certificates (4.9.2). Required at `pack_version` 2 (its absence is `INVALID_MANIFEST`), absent at version 1 |
 
-An absent inline set is treated as a set with no keys. The URLs are informational and are never required to resolve.
+An absent inline set is treated as a set with no keys. The URLs and the system set are informational: no key is trusted for being in them (4.9), and the URLs are never required to resolve.
 
 **Inline schema entry.**
 
@@ -655,13 +712,14 @@ Strict and ignore-unknown are mutually exclusive; a verifier MUST refuse a reque
 
 ### 8.1 Inputs, options and result
 
-A verifier takes a manifest (parsed JSON) and these options, all default off: `air_gap`, `strict`, `ignore_unknown`, `activity` (alias `replay`). A fifth option, `fresh_jwks`, is reserved and has no effect in this version.
+A verifier takes a manifest (parsed JSON) and these options, all default off: `air_gap`, `strict`, `ignore_unknown`, `activity` (alias `replay`). It also takes its trust inputs (4.9): `trust_anchors` (an array of root JWKs that replace the pinned roots), `include_pinned_roots` (keep the pinned roots beside the anchors), `trust_root_lists` (signed trust root lists) and the verification time against which lists expire (default: now). The option `fresh_jwks` of earlier versions is removed: a key set fetched at verification time adds no trust, and a verifier MUST NOT accept it as a way to trust a key.
 
 A verifier produces a **VerifyResult**:
 
 | Member | Type | Meaning |
 |---|---|---|
-| `valid` | boolean | `true` if and only if `errors` is empty. |
+| `valid` | boolean | `true` if and only if `errors` is empty and `anchored` is `true`. |
+| `anchored` | boolean | `true` if and only if there was at least one trusted root, no trust error (`NO_TRUST_ROOT`, `TRUST_ANCHOR_INVALID`, `TRUST_ROOT_LIST_INVALID`, `TRUST_ROOT_LIST_EXPIRED`, `KEY_CERTIFICATE_INVALID`, `KEY_NOT_ANCHORED`, `COSIGNATURE_REQUIRED`) was reported, and check `key-anchoring` passed. |
 | `complete` | boolean | `true` if and only if `valid` is `true` and every entry of `checks` has outcome `pass`. |
 | `pack_id` | string or null | From the pack claim, or `null` if it could not be read. |
 | `scope` | object or null | The pack claim's `scope`, or `null`. |
@@ -683,18 +741,22 @@ A verifier MUST produce the same `valid`, `complete` and set of error codes as t
 
 Notation: "the pack issuer" is the `issuer` of the pack claim's envelope if it is a string, otherwise unset. "The decoded claims" is defined in step 9.
 
-**1. Manifest shape.** Check `manifest-shape`. Fail with `INVALID_MANIFEST` if `pack_version` is not the integer `1`, or if `claim` is not a non-empty string (and see the extra rule at the end of 7.1). On failure return immediately, with `pack_id` and `scope` null and zero counts. On success record `pass`.
+**1. Manifest shape.** Check `manifest-shape`. Fail with `INVALID_MANIFEST` if `pack_version` is not the integer `1` or `2`, if it is `2` and `verification_material.operator_key_certificates` is not an array, or if `claim` is not a non-empty string (and see the extra rule at the end of 7.1). On failure return immediately, with `pack_id` and `scope` null and zero counts. On success record `pass`.
+
+**1a. Trusted roots.** Check `trust-roots`. Build the set of trusted roots (4.9.1). Record one `fail` for each problem: `TRUST_ANCHOR_INVALID` per unusable trust anchor, `TRUST_ROOT_LIST_INVALID` or `TRUST_ROOT_LIST_EXPIRED` per refused list, and `NO_TRUST_ROOT` when the set is empty. Otherwise record `pass`. Continue after a failure.
 
 **2. Decode the pack claim.** Check `pack-claim-decode`. Decode `claim` as a COSE_Sign1 (4.4). If it cannot be decoded, fail with `COSE_DECODE_FAILED` and return. If the envelope's `payload` is missing or its `type` is not `evidence_pack`, fail with `NOT_EVIDENCE_PACK` and return. Nothing is recorded on success. The remaining steps read the pack claim's payload as `pack`.
 
-**3. Primary signature.** Check `pack-claim-signature`. Verify the signature under the operator set, then the system set (4.5). Pass, or fail with `PRIMARY_SIG_INVALID`. Continue after a failure.
+**2a. Operator key certificates.** At `pack_version` 2 only, check `operator-key-certificates`. Check each certificate (4.9.2) against the trusted roots and the pack issuer. Record one `fail` `KEY_CERTIFICATE_INVALID` per invalid certificate; if none failed, record `pass`. The valid certificates are used by the steps below.
 
-**4. Co-signatures.** Check `co-signature`. If `co_signatures` is empty or absent, record `warn` with `STACK_COSIGNATURE_MISSING`. Otherwise, for each entry in order, in this order of tests:
+**3. Primary signature.** Check `pack-claim-signature`. Verify the signature under the anchored operator keys at the export time, then the trusted roots (4.5, 4.9.4). Pass; or, if the `kid` names a key of the pack that does not chain to a root, fail with `KEY_NOT_ANCHORED`; or else fail with `PRIMARY_SIG_INVALID`. Continue after a failure.
+
+**4. Co-signatures.** Check `co-signature`. If `co_signatures` is empty or absent and `pack_version` is `1`, record `warn` with `STACK_COSIGNATURE_MISSING`. For each entry in order, in this order of tests:
 - decode `cose_sign1`; on failure `COSIG_DECODE_FAILED`;
 - if the decoded `kid` differs from `signer_kid`, `KID_MISMATCH`;
 - if the decoded payload bytes are not byte-identical to the pack claim's payload bytes, `COSIG_PAYLOAD_MISMATCH`;
-- verify under the system set only. If it verifies and `signer_role` is `operator_attestation`, record `pass`. If it verifies with any other role, `COSIG_ROLE_INVALID`. If it does not verify, `COSIG_SIG_INVALID`.
-The first failing test for an entry is the one reported for it.
+- verify under the trusted roots only. If it verifies and `signer_role` is `operator_attestation`, record `pass`. If it verifies with any other role, `COSIG_ROLE_INVALID`. If it does not verify and its `kid` is in the pack's system set but names no trusted root, `KEY_NOT_ANCHORED`; otherwise `COSIG_SIG_INVALID`.
+The first failing test for an entry is the one reported for it. After the entries, if `pack_version` is `2` and no entry passed, fail with `COSIGNATURE_REQUIRED`.
 
 **5. Content hash.** Check `content-hash`. Compute `sha256:` plus SHA-256 of the canonical JSON of the skeleton (7.2). If it differs from `pack.content_hash`, fail with `CONTENT_HASH_MISMATCH`.
 
@@ -707,10 +769,10 @@ The first failing test for an entry is the one reported for it.
 **9. Per-claim hashes and signatures.** For each entry in order:
 - decode `envelope_cose` from base64url and compute its SHA-256. If it differs from `claim_hash`, count a hash failure and go to the next entry (the entry is not examined further and is not among the decoded claims);
 - otherwise decode the message. If it cannot be decoded, count a signature failure and go to the next entry;
-- verify the signature under the key sets that 4.5 allows for the entry's `claim_type`; if it does not verify, count a signature failure;
+- verify the signature under the keys that 4.5 allows for the entry's `claim_type`, operator keys anchored at the claim's `issued_at`; if it does not verify because its `kid` names a key of the pack that does not chain to a root, count an anchoring failure, and if it does not verify for any other reason, count a signature failure;
 - if the pack issuer is set and the entry's `issuer` is not equal to it, count a signature failure;
 - add the entry to the **decoded claims**, with its `claim_id`, `claim_hash`, `issuer`, `claim_type` (a string or null), `issued_at` (a number or null) and `payload` (an object, or null if it is not a non-array object). An entry whose signature failed is still added.
-After the loop, record `fail` `CLAIM_HASH_MISMATCH` if there were hash failures (once, whatever their number), and `fail` `CLAIM_SIG_INVALID` if there were signature failures (once). When the manifest has at least one claim, each of the two checks `per-claim-hashes` and `per-claim-signatures` records `pass` if it did not fail.
+After the loop, record `fail` `CLAIM_HASH_MISMATCH` if there were hash failures (once, whatever their number), `fail` `KEY_NOT_ANCHORED` if there were anchoring failures (once), and `fail` `CLAIM_SIG_INVALID` if there were signature failures (once). When the manifest has at least one claim, each of the two checks `per-claim-hashes` and `per-claim-signatures` records `pass` if it did not fail.
 
 **10. Review relationships.** Check `review-relationships`. Let `reviews` be true if any decoded claim has type `dossier` or `operator_review`. If `reviews` is true and any manifest entry lacks a `claim_id`, record `warn` `REVIEW_RELATIONSHIPS_UNVERIFIABLE` and apply no rules. Otherwise apply the rules of 8.3 to the decoded claims. Any violation is reported as a single `fail` `REVIEW_REFERENCE_INVALID`. If there is no violation and `reviews` is true, record `pass`. If there is no violation and `reviews` is false, nothing is recorded.
 
@@ -727,7 +789,9 @@ If none of these failed, record `pass` for check `schemas-inline`, even when the
 
 **15. Unknown claim types.** Check `unknown-claim-type`. Collect the distinct `claim_type` strings of all manifest entries that decode (including entries that failed step 9). For each that has no key in `schemas_inline`: in strict mode or air-gap mode, fail with `UNKNOWN_CLAIM_TYPE`; in ignore-unknown mode count it; otherwise record `warn` `UNKNOWN_CLAIM_TYPE`. In ignore-unknown mode, if any were counted, record one `warn` `UNKNOWN_CLAIM_TYPE`. If none were unknown and at least one claim type is present, record `pass`.
 
-**16. Audit chain anchor.** Check `audit-chain-anchor`. Let the keys be every key in the operator set followed by every key in the system set. If there are none, fail with `NO_ANCHOR_JWK`. Otherwise verify `head_signature` (5.5) under each key in turn; if none verifies, fail with `ANCHOR_SIG_INVALID`; else `pass`.
+**16. Audit chain anchor.** Check `audit-chain-anchor`. Let the keys be every operator key anchored at the export time followed by every trusted root. If there are none, fail with `NO_ANCHOR_JWK`. Otherwise verify `head_signature` (5.5) under each key in turn; if one verifies, `pass`. If none verifies but a key of the pack that does not chain to a root does, fail with `KEY_NOT_ANCHORED`; otherwise fail with `ANCHOR_SIG_INVALID`.
+
+**16a. Key anchoring.** Check `key-anchoring`. If any earlier step refused a key of the pack because it does not chain to a root, fail with `KEY_NOT_ANCHORED`, naming each such key once. Otherwise, if there is no trusted root or the primary signature did not verify, record `skip`. Otherwise record `pass`.
 
 **17. External anchors.** Check `external-anchor`. If `external_chain_anchors` is empty or absent, record `warn` `EXTERNAL_ANCHORS_MISSING`. For each anchor: if its permalink begins `noop://`, record `warn` `NOOP_ANCHOR`; otherwise record `skip` (the reference does not fetch anchors, with or without air-gap). No anchor yields `pass` in this version.
 
@@ -776,7 +840,14 @@ An error code makes `valid` false.
 
 | Code | Step | Meaning |
 |---|---|---|
-| `INVALID_MANIFEST` | 1 | `pack_version` is not `1`, `claim` is missing or empty, or a required manifest member is absent or ill-typed. |
+| `INVALID_MANIFEST` | 1 | `pack_version` is not `1` or `2`, a version 2 pack has no `operator_key_certificates` array, `claim` is missing or empty, or a required manifest member is absent or ill-typed. |
+| `NO_TRUST_ROOT` | 1a | The verifier has no trusted root: none pinned in its build and no usable trust anchor given. |
+| `TRUST_ANCHOR_INVALID` | 1a | A trust anchor is not a usable root (4.9.1), for example it carries a private key. |
+| `TRUST_ROOT_LIST_INVALID` | 1a | A trust root list is malformed, issued in the future, holds an unusable key, or is not signed by a pinned root or trust anchor. |
+| `TRUST_ROOT_LIST_EXPIRED` | 1a | A correctly signed trust root list is past its `not_after_ms`. |
+| `KEY_CERTIFICATE_INVALID` | 2a | An operator key certificate is not signed by a trusted root, does not verify, names another operator, or is malformed. |
+| `COSIGNATURE_REQUIRED` | 4 | A version 2 pack has no co-signature that verifies under a trusted root. |
+| `KEY_NOT_ANCHORED` | 3, 4, 9, 16, 16a | A signature was made with a key of the pack that does not chain to a trusted root: an uncertified operator key, an operator key used outside its certificate's window, a version 1 operator key the trust anchor does not hold, or a system-set key that is not a root. |
 | `COSE_DECODE_FAILED` | 2 | The pack claim is not a decodable COSE_Sign1 under 4.4. |
 | `NOT_EVIDENCE_PACK` | 2 | The pack claim's payload is missing or its `type` is not `evidence_pack`. |
 | `PRIMARY_SIG_INVALID` | 3 | The pack claim's signature does not verify under an allowed key set (including: no key for the `kid`, an unusable key, an ambiguous result). |
@@ -784,7 +855,7 @@ An error code makes `valid` false.
 | `KID_MISMATCH` | 4 | A co-signature's `signer_kid` differs from the `kid` in its header. |
 | `COSIG_PAYLOAD_MISMATCH` | 4 | A co-signature's payload bytes are not those of the pack claim. |
 | `COSIG_ROLE_INVALID` | 4 | A co-signature verifies but its role is not `operator_attestation`. |
-| `COSIG_SIG_INVALID` | 4 | A co-signature does not verify under the system set. |
+| `COSIG_SIG_INVALID` | 4 | A co-signature does not verify under a trusted root. |
 | `CONTENT_HASH_MISMATCH` | 5 | The skeleton hash differs from the signed `content_hash`. |
 | `CLAIM_COUNT_MISMATCH` | 6 | `claim_count` differs from the number of claim entries. |
 | `CLAIM_ID_INVALID` | 7 | A `claim_id` is malformed. |
@@ -809,7 +880,7 @@ A warning code never changes `valid`. Every warning makes `complete` false.
 
 | Code | Step | Meaning |
 |---|---|---|
-| `STACK_COSIGNATURE_MISSING` | 4 | The pack has no co-signature. |
+| `STACK_COSIGNATURE_MISSING` | 4 | A version 1 pack has no co-signature. |
 | `CLAIM_IDS_MISSING` | 7 | Some claim entries have no `claim_id` (an older pack). |
 | `REVIEW_RELATIONSHIPS_UNVERIFIABLE` | 10 | Review claims exist but not every entry has a `claim_id`, so the links cannot be checked. |
 | `INCLUDED_REVIEW_IDS_MISSING` | 11 | The pack claim does not list its review revisions (an older pack). |
@@ -834,13 +905,22 @@ stack-verify <pack.json> [flags]
 stack-verify - < pack.json
 ```
 
-The path argument is the first argument that does not start with `--`; `-` reads standard input. Flags: `--air-gap`, `--strict`, `--ignore-unknown`, `--fresh-jwks` (accepted, no effect), `--activity`, `--replay` (alias of `--activity`), `--json` (print the VerifyResult as JSON), `--help`.
+The path argument is the first argument that does not start with `--` and is not the value of a flag; `-` reads standard input. Flags: `--air-gap`, `--strict`, `--ignore-unknown`, `--activity`, `--replay` (alias of `--activity`), `--json` (print the VerifyResult as JSON), `--help`, and the trust flags (4.9):
+
+| Flag | Meaning |
+|---|---|
+| `--trust-anchor <file>` | A JWKS file, an array of JWKs or one JWK whose keys are trusted roots. Repeatable. Replaces the pinned roots. |
+| `--include-pinned-roots` | Keep the pinned roots beside the trust anchors. |
+| `--trust-roots <file>` | A signed trust root list. Repeatable. |
+| `--fetch-trust-roots <url>` | Fetch a signed trust root list over HTTPS (no redirects, a size and time limit). Refused with `--air-gap`. The list is trusted only through its signature. |
+
+The flag `--fresh-jwks` of earlier versions is removed; the reference command line refuses it with exit code `2`.
 
 | Exit code | Meaning |
 |---|---|
 | `0` | The result is `valid: true`, or `--help` was given. |
-| `1` | The result is `valid: false`, or the verifier failed abnormally (including `--strict` with `--ignore-unknown`). |
-| `2` | Usage error: no arguments, no path, the file cannot be read, or the content is not JSON. |
+| `1` | The result is `valid: false` (including any signature that does not chain to a trusted root), or the verifier failed abnormally (including `--strict` with `--ignore-unknown`). |
+| `2` | Usage error: no arguments, no path, the file cannot be read, the content is not JSON, a trust file or list cannot be read, or a removed flag was given. |
 
 `complete` does not affect the exit code.
 
@@ -897,7 +977,7 @@ A verifier is evaluated at one of three levels. A higher level includes every re
 
 | Level | Name | Requires |
 |---|---|---|
-| 1 | Internal integrity | Steps 1 to 9, 13, 14 and 15 of Section 8.2: manifest shape, pack claim decoding and signature, co-signatures, content hash, claim count, claim identifiers, Merkle root, per-claim hashes and signatures, schema content hashes and pins, schema attestation, unknown claim types and the three modes. The COSE profile (4.4), the key resolution rules (4.5), canonical JSON (3.1) and the Merkle rule (Section 6). |
+| 1 | Internal integrity | Steps 1 to 9, 13, 14, 15 and 16a of Section 8.2: manifest shape, trusted roots and trust root lists, operator key certificates, pack claim decoding and signature, co-signatures, content hash, claim count, claim identifiers, Merkle root, per-claim hashes and signatures, schema content hashes and pins, schema attestation, unknown claim types and the three modes. The COSE profile (4.4), the key resolution rules (4.5), trust anchoring (4.9), canonical JSON (3.1) and the Merkle rule (Section 6). |
 | 2 | Audit anchor and relationships | Level 1, plus steps 10, 11, 12, 16, 17 and 18: review relationships, included review identifiers, audit proof reporting, the signed chain head, external anchor reporting and the revocation snapshot count. |
 | 3 | Activity | Level 2, plus step 19 and Section 9. |
 
@@ -906,9 +986,10 @@ A conforming implementation at any level MUST:
 - compute `valid` and `complete` as in 8.1 and report error codes only for the conditions in 8.4;
 - report warning codes for the conditions in 8.5 (warning codes are not compared by the kit but MUST be reported);
 - support the default, strict, ignore-unknown and air-gap modes at Level 1, and refuse strict together with ignore-unknown;
-- not require network access in any mode.
+- not require network access in any mode;
+- never report `valid: true` for a pack any of whose accepted signatures does not chain to a trusted root (4.9.6), and accept the trust anchors and trust root lists a fixture names.
 
-**The conformance kit.** The kit in `spec/conformance/` feeds each fixture pack in `spec/conformance/fixtures/record/` to the verifier under test and compares three things with the fixture's expected outcome: `valid`, `complete`, and the set of error codes (as a set, ignoring order and repetition). The fixtures are one valid pack and a number of tampered variants, each of which is expected to produce a named error code. A verifier passes a level if it matches the expected outcome on every fixture of that level and the levels below. Because of 8.5, the expected `complete` is `false` for every fixture in this version. How the kit invokes a verifier is described in the kit.
+**The conformance kit.** The kit in `spec/conformance/` feeds each fixture pack in `spec/conformance/fixtures/record/` to the verifier under test and compares three things with the fixture's expected outcome: `valid`, `complete`, and the set of error codes (as a set, ignoring order and repetition). The fixtures are a few valid packs and a number of tampered or forged variants, each of which is expected to produce a named error code. Each fixture names the trust anchors and trust root lists it is checked against (files beside it); a verifier is given exactly those, and never its own pinned roots. A verifier passes a level if it matches the expected outcome on every fixture of that level and the levels below. Because of 8.5, the expected `complete` is `false` for every fixture in this version. How the kit invokes a verifier is described in the kit.
 
 The reference implementation is published as `@getstackrun/verify`.
 
@@ -1018,7 +1099,7 @@ giving `head_signature` = `OEZO75LvXW8Ru_RyUy-z_EcxnGe_NUNTaqAX2_OCbzlkD_srSDUc3
 
 **10. The co-signature.** The system key signs the same payload bytes as the pack claim, with its own `kid`, producing a second COSE_Sign1. It is added as `{"signer_kid":"stack-passport-v1","signer_role":"operator_attestation","cose_sign1":"..."}`.
 
-**11. Verification.** A verifier following Section 8.2 records, in order: `manifest-shape` pass; `pack-claim-signature` pass (`kid=op_example:claim:v1`); `co-signature` pass (role `operator_attestation`); `content-hash` pass; `claim-count` pass; `claim-ids` pass; `merkle-root` pass; `per-claim-hashes` pass; `per-claim-signatures` pass; `included-review-ids` pass; `audit-chain-proofs` warn (`AUDIT_PROOFS_INCOMPLETE`, because the proof is the placeholder); `schemas-inline` pass; `schema-hash-attestation` pass; `unknown-claim-type` pass; `audit-chain-anchor` pass; `external-anchor` warn (`EXTERNAL_ANCHORS_MISSING`); `revocation-snapshot` pass.
+**11. Verification.** The example is a `pack_version` 1 pack, so it carries no operator key certificates and is checked against a trust anchor that holds both keys of step 1 (4.9.5); a version 2 pack differs only in its certificates and in requiring the co-signature. A verifier following Section 8.2 records, in order: `manifest-shape` pass; `trust-roots` pass; `pack-claim-signature` pass (`kid=op_example:claim:v1`); `co-signature` pass (role `operator_attestation`); `content-hash` pass; `claim-count` pass; `claim-ids` pass; `merkle-root` pass; `per-claim-hashes` pass; `per-claim-signatures` pass; `included-review-ids` pass; `audit-chain-proofs` warn (`AUDIT_PROOFS_INCOMPLETE`, because the proof is the placeholder); `schemas-inline` pass; `schema-hash-attestation` pass; `unknown-claim-type` pass; `audit-chain-anchor` pass; `key-anchoring` pass; `external-anchor` warn (`EXTERNAL_ANCHORS_MISSING`); `revocation-snapshot` pass.
 
 The result is `valid: true`, `complete: false`, with the two warnings above and no errors. The pack is internally sound; it is not complete because it carries no inclusion proof that can be evaluated and no external anchor.
 
@@ -1037,7 +1118,7 @@ This specification uses semantic versioning. A change to a byte-level definition
 The wire versions are named in the data: `envelope_version`, `claim_version`, `pack_version` and the audit `hash_version`. Each stays additive-only for at least 24 months from the first release of that wire version (4.8). Within that period:
 
 - a verifier MUST ignore claim types, members and enumerated values it does not recognise, except where a hash covers them;
-- a verifier MUST reject a `pack_version` other than `1`;
+- a verifier MUST reject a `pack_version` other than `1` or `2`;
 - a producer MUST NOT change the meaning of an existing member.
 
 Adding a new kind of evidence (for example a hardware attestation) adds a claim type, a schema and a pin. It does not change the manifest, and it does not require a verifier upgrade to check the pack's hashes and signatures; under 7.10 a verifier that lacks the schema reports the type as unknown.
@@ -1046,7 +1127,7 @@ Everything in this specification that a verifier does not evaluate in this versi
 
 ## Appendix A. Example manifest
 
-The complete manifest of Section 12, formatted for reading. It verifies with `valid: true` and `complete: false`.
+The complete manifest of Section 12, formatted for reading. It is a `pack_version` 1 pack and verifies with `valid: true` and `complete: false` against a trust anchor holding both keys of Section 12, step 1 (4.9.5).
 
 ```json
 {

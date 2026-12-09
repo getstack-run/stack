@@ -34,6 +34,7 @@ import { StackError } from '../errors.js';
 // Types stay inline so the SDK doesn't take a peer-dep on
 // @stack/shared schemas (same convention as missions.ts).
 
+/** A copy of `LLM_PROVIDER_IDS` in `@stack/shared`; `llm-providers.test.ts` holds the two equal. */
 export type LlmProvider = 'anthropic' | 'openai' | 'openrouter';
 type LlmUsageSurface =
   | 'gateway'

@@ -81,7 +81,7 @@ jobs:
             find . -name .git -prune -o -type d -path '*/src/hosted' -print
           } | sort -u | while IFS= read -r dir; do
             case "${dir}" in
-              ./.github|./LICENSES|./apps|./deploy|./docs|./examples|./packages|./scripts|./sdk-python|./spec|./tooling) ;;
+              ./.github|./LICENSES|./apps|./deploy|./docs|./examples|./packages|./patches|./scripts|./sdk-python|./spec|./tooling) ;;
               ./apps/api|./apps/mcp-server|./apps/worker) ;;
               ./packages/cli|./packages/dropoff|./packages/mcp-server|./packages/sdk|./packages/shared|./packages/vault|./packages/verifier) ;;
               ./docs/self-managed) ;;

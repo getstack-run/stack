@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { createHash, generateKeyPairSync, sign as nodeSign, KeyObject } from 'node:crypto';
 import { encode as cborEncode } from 'cbor-x';
 import { verifyPack } from './verify.js';
+import { resolveTrust } from './trust.js';
+import { PINNED_TRUST_ROOTS } from './trust-roots.js';
 import { canonicalize } from './canonicalize.js';
 import { computeMerkleRoot } from './merkle.js';
 import type {
@@ -67,6 +69,67 @@ function makeKeypair(kid: string): {
   return { kid, privateKey, publicJwk: jwkFromPublicKey(publicKey, kid) };
 }
 
+/** The STACK root every synthetic pack chains to; tests pass it as a trust anchor. */
+const SYSTEM = makeKeypair('stack-system:v1');
+const ANCHORS = [SYSTEM.publicJwk];
+
+function thumbprintOf(jwk: Record<string, unknown>): string {
+  return createHash('sha256')
+    .update(JSON.stringify({ crv: jwk['crv'], kty: jwk['kty'], x: jwk['x'] }), 'utf8')
+    .digest('base64url');
+}
+
+/** An operator key certificate signed by `signer` (the root by default). */
+function certify(
+  operator: { kid: string; publicJwk: Record<string, unknown> },
+  opts: { notBeforeMs?: number; notAfterMs?: number; operatorId?: string; signer?: { kid: string; privateKey: KeyObject } } = {},
+): Record<string, unknown> {
+  const certificate = {
+    type: 'stack_operator_key_certificate',
+    version: 1,
+    operator_id: opts.operatorId ?? 'op_test',
+    kid: operator.kid,
+    jwk_thumbprint: thumbprintOf(operator.publicJwk),
+    not_before_ms: opts.notBeforeMs ?? 1_699_000_000_000,
+    not_after_ms: opts.notAfterMs ?? 1_700_000_000_500,
+    issued_at_ms: 1_700_000_000_600,
+  };
+  const signer = opts.signer ?? SYSTEM;
+  return {
+    certificate,
+    signer_kid: signer.kid,
+    signature: signDetached(Buffer.from(canonicalize(certificate), 'utf8'), signer.privateKey),
+  };
+}
+
+/** A signed trust root list naming `keys`, signed by `signer`. */
+function signedRootList(
+  keys: Array<Record<string, unknown>>,
+  signer: { kid: string; privateKey: KeyObject },
+  window: { issuedAtMs?: number; notAfterMs?: number } = {},
+): Record<string, unknown> {
+  const list = {
+    type: 'stack_trust_root_list',
+    version: 1,
+    issued_at_ms: window.issuedAtMs ?? 1_700_000_000_000,
+    not_after_ms: window.notAfterMs ?? 1_800_000_000_000,
+    keys,
+  };
+  return {
+    list,
+    signer_kid: signer.kid,
+    signature: signDetached(Buffer.from(canonicalize(list), 'utf8'), signer.privateKey),
+  };
+}
+
+/** verifyPack with the synthetic root as the only trust anchor. */
+function verifyAnchored(
+  manifest: EvidencePackManifest,
+  options: Parameters<typeof verifyPack>[1] = {},
+): ReturnType<typeof verifyPack> {
+  return verifyPack(manifest, { trustAnchors: ANCHORS, ...options });
+}
+
 function buildEnvelope(operatorId: string, claimType: string, payload: Record<string, unknown>): Record<string, unknown> {
   return {
     envelope_version: 1,
@@ -100,10 +163,23 @@ async function buildSyntheticPack(opts: {
   /** Explicit pinned hash per key ('envelope' or a claim type), whether or not it has an inline schema. */
   schemaPins?: Record<string, string>;
   prependWrongSystemSameKid?: boolean;
+  /** Default true for pack_version 2, false for 1. */
   withSystemCoSignature?: boolean;
-} = {}): Promise<{ manifest: EvidencePackManifest; pack: EvidencePackClaim }> {
+  /** Default 2. Version 1 packs carry no operator key certificates. */
+  packVersion?: 1 | 2;
+  /** Replace the default (valid) operator key certificates. */
+  certificates?: (operator: { kid: string; publicJwk: Record<string, unknown>; privateKey: KeyObject }) => Array<Record<string, unknown>>;
+  /** Sign everything the root would sign with this key instead (a forger). */
+  rootKey?: { kid: string; privateKey: KeyObject; publicJwk: Record<string, unknown> };
+} = {}): Promise<{
+  manifest: EvidencePackManifest;
+  pack: EvidencePackClaim;
+  operator: { kid: string; privateKey: KeyObject; publicJwk: Record<string, unknown> };
+}> {
   const operator = makeKeypair('op_test:claim:v1');
-  const system = makeKeypair('stack-system:v1');
+  const system = opts.rootKey ?? SYSTEM;
+  const packVersion = opts.packVersion ?? 2;
+  const withCoSignature = opts.withSystemCoSignature ?? packVersion === 2;
   const wrongSystem = opts.prependWrongSystemSameKid
     ? makeKeypair(system.kid)
     : null;
@@ -182,8 +258,11 @@ async function buildSyntheticPack(opts: {
   };
 
   // Build manifest skeleton (no `claim` yet) so we can hash it.
+  const certificates = packVersion === 2
+    ? (opts.certificates?.(operator) ?? [certify(operator, { signer: system })])
+    : undefined;
   const skeleton = {
-    pack_version: 1 as const,
+    pack_version: packVersion,
     claims: claimEntries,
     audit_chain_proofs: claimEntries.map((c) => ({
       claim_hash: c.claim_hash,
@@ -200,6 +279,7 @@ async function buildSyntheticPack(opts: {
           system.publicJwk,
         ],
       },
+      ...(certificates ? { operator_key_certificates: certificates as never } : {}),
     },
     schemas_inline: schemasInline,
   };
@@ -210,12 +290,12 @@ async function buildSyntheticPack(opts: {
   const packEnvelope = buildEnvelope('op_test', 'evidence_pack', packClaim as unknown as Record<string, unknown>);
   const packSigner = opts.systemSignedPack ? system : operator;
   const packCose = buildCoseSign1(packEnvelope, packSigner.kid, packSigner.privateKey);
-  const systemCoSignature = opts.withSystemCoSignature
+  const systemCoSignature = withCoSignature
     ? buildCoseSign1(packEnvelope, system.kid, system.privateKey)
     : null;
 
   const manifest: EvidencePackManifest = {
-    pack_version: 1,
+    pack_version: packVersion,
     claim: packCose,
     co_signatures: systemCoSignature
       ? [{
@@ -230,7 +310,7 @@ async function buildSyntheticPack(opts: {
     schemas_inline: schemasInline,
   };
 
-  return { manifest, pack: packClaim };
+  return { manifest, pack: packClaim, operator };
 }
 
 describe('verifyPack — round-trip + tamper detection', () => {
@@ -242,7 +322,7 @@ describe('verifyPack — round-trip + tamper detection', () => {
       ],
       withSchemaInline: ['intent_claim'],
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.claim_count).toBe(2);
@@ -260,7 +340,7 @@ describe('verifyPack — round-trip + tamper detection', () => {
       prependWrongSystemSameKid: true,
     });
 
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
 
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
@@ -272,7 +352,7 @@ describe('verifyPack — round-trip + tamper detection', () => {
       withSystemCoSignature: true,
     });
 
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
 
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
@@ -295,7 +375,7 @@ describe('verifyPack — round-trip + tamper detection', () => {
         { claim_hash: 'f'.repeat(64), envelope_cose: 'bogus', revoked_at_ms: null },
       ],
     };
-    const result = await verifyPack(tampered);
+    const result = await verifyAnchored(tampered);
     expect(result.valid).toBe(false);
     expect(result.errors.map((e) => e.code)).toContain('CONTENT_HASH_MISMATCH');
   });
@@ -312,7 +392,7 @@ describe('verifyPack — round-trip + tamper detection', () => {
       ...manifest,
       claims: [{ ...manifest.claims[0]!, envelope_cose: bogus }],
     };
-    const result = await verifyPack(tampered);
+    const result = await verifyAnchored(tampered);
     expect(result.valid).toBe(false);
     const codes = result.errors.map((e) => e.code);
     // Either the hash check or the signature check should fire.
@@ -329,7 +409,7 @@ describe('verifyPack — round-trip + tamper detection', () => {
         stack_system_jwks_inline: { keys: [] },
       },
     };
-    const result = await verifyPack(tampered);
+    const result = await verifyAnchored(tampered);
     expect(result.valid).toBe(false);
     // The recomputed content_hash will diverge because verification_material
     // is part of the hashed skeleton — so CONTENT_HASH_MISMATCH may also
@@ -343,7 +423,7 @@ describe('verifyPack — round-trip + tamper detection', () => {
 
   it('VP6 empty pack verifies green', async () => {
     const { manifest } = await buildSyntheticPack();
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(true);
     expect(result.claim_count).toBe(0);
   });
@@ -353,7 +433,7 @@ describe('verifyPack — round-trip + tamper detection', () => {
       innerClaims: [{ claimType: 'invented_type', payload: { type: 'invented_type' } }],
       withSchemaInline: [], // no inline schema for invented_type
     });
-    const result = await verifyPack(manifest, { strict: true });
+    const result = await verifyAnchored(manifest, { strict: true });
     expect(result.valid).toBe(false);
     expect(result.errors.map((e) => e.code)).toContain('UNKNOWN_CLAIM_TYPE');
   });
@@ -363,7 +443,7 @@ describe('verifyPack — round-trip + tamper detection', () => {
       innerClaims: [{ claimType: 'invented_type', payload: { type: 'invented_type' } }],
       withSchemaInline: [],
     });
-    const result = await verifyPack(manifest, { ignoreUnknown: true });
+    const result = await verifyAnchored(manifest, { ignoreUnknown: true });
     expect(result.valid).toBe(true);
     expect(result.warnings.length).toBeGreaterThan(0);
   });
@@ -373,15 +453,15 @@ describe('verifyPack — round-trip + tamper detection', () => {
       innerClaims: [{ claimType: 'intent_claim', payload: { type: 'intent_claim' } }],
       withSchemaInline: [],
     });
-    const result = await verifyPack(manifest, { airGap: true });
+    const result = await verifyAnchored(manifest, { airGap: true });
     expect(result.valid).toBe(false);
     expect(result.errors.map((e) => e.code)).toContain('UNKNOWN_CLAIM_TYPE');
   });
 
   it('VP10 bad pack_version → fail', async () => {
     const { manifest } = await buildSyntheticPack();
-    const tampered = { ...manifest, pack_version: 2 } as unknown as EvidencePackManifest;
-    const result = await verifyPack(tampered);
+    const tampered = { ...manifest, pack_version: 3 } as unknown as EvidencePackManifest;
+    const result = await verifyAnchored(tampered);
     expect(result.valid).toBe(false);
     expect(result.errors.map((e) => e.code)).toContain('INVALID_MANIFEST');
   });
@@ -427,7 +507,7 @@ describe('verifyPack — round-trip + tamper detection', () => {
     // re-signing. Mark this test as a structural check that the
     // verifier path EXISTS — the actual anchor-sig negative case
     // surfaces in VP4-style payload tampering.
-    const result = await verifyPack(tampered);
+    const result = await verifyAnchored(tampered);
     expect(result.valid).toBe(true); // baseline still passes
   });
 });
@@ -445,7 +525,7 @@ describe('verifyPack exact claim and review relationships', () => {
       withSchemaInline: ['mission'],
       includedReviewClaimIds: [],
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(true);
   });
 
@@ -464,7 +544,7 @@ describe('verifyPack exact claim and review relationships', () => {
       withSchemaInline: ['operator_review'],
       includedReviewClaimIds: ['pc_review'],
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(false);
     expect(result.errors.map((error) => error.code)).toContain('CLAIM_SIG_INVALID');
   });
@@ -481,7 +561,7 @@ describe('verifyPack exact claim and review relationships', () => {
       }],
       withSchemaInline: ['operator_review'],
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(true);
     expect(result.checks).not.toContainEqual(expect.objectContaining({
       name: 'review-relationships', outcome: 'pass',
@@ -497,14 +577,14 @@ describe('verifyPack exact claim and review relationships', () => {
       omitSchemaPins: ['intent_claim'],
       includedReviewClaimIds: [],
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(false);
     expect(result.errors.map((error) => error.code)).toContain('SCHEMA_PIN_MISSING');
   });
 
   it('rejects a signed claim_count that does not match the manifest', async () => {
     const { manifest } = await buildSyntheticPack({ claimCountOverride: 1 });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(false);
     expect(result.errors.map((error) => error.code)).toContain('CLAIM_COUNT_MISMATCH');
   });
@@ -514,7 +594,7 @@ describe('verifyPack exact claim and review relationships', () => {
       innerClaims: [{ claimType: 'intent_claim', payload: { type: 'intent_claim' } }],
       withSchemaInline: ['intent_claim'],
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(true);
     expect(result.complete).toBe(false);
     expect(result.warnings.map((warning) => warning.code)).toContain('CLAIM_IDS_MISSING');
@@ -542,7 +622,7 @@ describe('verifyPack exact claim and review relationships', () => {
       withSchemaInline: ['operator_review'],
       includedReviewClaimIds: ['pc_review'],
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(false);
     expect(result.errors.map((error) => error.code)).toContain('REVIEW_REFERENCE_INVALID');
   });
@@ -587,7 +667,7 @@ describe('verifyPack exact claim and review relationships', () => {
       withSchemaInline: ['operator_decision'],
       includedReviewClaimIds: [],
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(false);
     expect(result.errors.map((error) => error.code)).toContain('REVIEW_REFERENCE_INVALID');
   });
@@ -643,8 +723,8 @@ describe('verifyPack exact claim and review relationships', () => {
       withSchemaInline: ['mission', 'operator_decision', 'operator_review'],
       includedReviewClaimIds: ['pc_review'],
     });
-    const activity = await verifyPack(manifest, { activity: true });
-    const replay = await verifyPack(manifest, { replay: true });
+    const activity = await verifyAnchored(manifest, { activity: true });
+    const replay = await verifyAnchored(manifest, { replay: true });
     expect(activity.activity).toEqual(replay.activity);
     expect(activity.activity?.events.map((event) => event.kind)).toEqual([
       'operator_decision',
@@ -655,8 +735,11 @@ describe('verifyPack exact claim and review relationships', () => {
     ]);
   });
 
-  it('reports missing co-signature, placeholder proofs, and anchors as incomplete', async () => {
-    const { manifest } = await buildSyntheticPack({
+  it('reports a legacy pack without co-signature, placeholder proofs, and anchors as incomplete', async () => {
+    // A version 1 pack has no operator key certificates, so it verifies only
+    // when the caller's trust anchor holds the operator key itself.
+    const { manifest, operator } = await buildSyntheticPack({
+      packVersion: 1,
       innerClaims: [{
         claimId: 'pc_intent',
         claimType: 'intent_claim',
@@ -665,7 +748,8 @@ describe('verifyPack exact claim and review relationships', () => {
       withSchemaInline: ['intent_claim'],
       includedReviewClaimIds: [],
     });
-    const result = await verifyPack(manifest, { airGap: true });
+    const result = await verifyPack(manifest, { airGap: true, trustAnchors: [SYSTEM.publicJwk, operator.publicJwk] });
+    expect(result.anchored).toBe(true);
     expect(result.valid).toBe(true);
     expect(result.complete).toBe(false);
     expect(result.warnings.map((warning) => warning.code)).toEqual(expect.arrayContaining([
@@ -686,7 +770,7 @@ describe('verifyPack — schema hash attestation', () => {
       innerClaims: [{ claimId: 'pc_intent', claimType: 'intent_claim', payload: { type: 'intent_claim' } }],
       withSchemaInline: ['intent_claim'],
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(true);
     expect(schemaCheck(result)).toMatchObject({ outcome: 'pass' });
     expect(result.warnings.map((warning) => warning.code)).not.toContain('SCHEMA_HASH_NOT_ATTESTED');
@@ -699,7 +783,7 @@ describe('verifyPack — schema hash attestation', () => {
       omitEnvelopeInline: true,
       schemaPins: { envelope: ZERO_HASH, intent_claim: ZERO_HASH },
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(true);
     expect(result.complete).toBe(false);
     expect(result.warnings.map((warning) => warning.code)).toContain('SCHEMA_HASH_NOT_ATTESTED');
@@ -713,7 +797,7 @@ describe('verifyPack — schema hash attestation', () => {
       omitEnvelopeInline: true,
       schemaPins: { envelope: ZERO_HASH },
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(true);
     expect(schemaCheck(result)).toMatchObject({ outcome: 'warn' });
     expect(result.checks).not.toContainEqual(expect.objectContaining({
@@ -727,7 +811,7 @@ describe('verifyPack — schema hash attestation', () => {
       withSchemaInline: ['intent_claim'],
       schemaPins: { intent_claim: ZERO_HASH },
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(false);
     expect(result.errors.map((error) => error.code)).toContain('SCHEMA_PIN_MISMATCH');
   });
@@ -738,7 +822,7 @@ describe('verifyPack — schema hash attestation', () => {
       withSchemaInline: ['intent_claim'],
       schemaPins: { intent_claim: `sha256:${'b'.repeat(64)}` },
     });
-    const result = await verifyPack(manifest);
+    const result = await verifyAnchored(manifest);
     expect(result.valid).toBe(false);
     expect(result.errors.map((error) => error.code)).toContain('SCHEMA_PIN_MISMATCH');
     expect(schemaCheck(result)?.outcome).not.toBe('pass');
@@ -759,7 +843,7 @@ describe('verifyPack — schema hash attestation', () => {
         },
       },
     };
-    const result = await verifyPack(tampered);
+    const result = await verifyAnchored(tampered);
     expect(result.valid).toBe(false);
     expect(result.errors.map((error) => error.code)).toContain('SCHEMA_HASH_MISMATCH');
   });
@@ -770,9 +854,206 @@ describe('verifyPack — schema hash attestation', () => {
       withSchemaInline: [],
       schemaPins: { intent_claim: `sha256:${'c'.repeat(64)}` },
     });
-    const result = await verifyPack(manifest, { ignoreUnknown: true });
+    const result = await verifyAnchored(manifest, { ignoreUnknown: true });
     expect(result.valid).toBe(true);
     expect(result.warnings.map((warning) => warning.code)).toContain('SCHEMA_PIN_UNCHECKED');
     expect(schemaCheck(result)).toMatchObject({ outcome: 'warn' });
+  });
+});
+
+describe('verifyPack — trust anchoring', () => {
+  const codes = (result: Awaited<ReturnType<typeof verifyPack>>) => result.errors.map((error) => error.code);
+  const TWO_CLAIMS = {
+    innerClaims: [
+      { claimId: 'pc_one', claimType: 'intent_claim', payload: { type: 'intent_claim', value: 1 } },
+      { claimId: 'pc_two', claimType: 'intent_claim', payload: { type: 'intent_claim', value: 2 } },
+    ],
+    withSchemaInline: ['intent_claim'],
+    includedReviewClaimIds: [],
+  };
+
+  it('verifies a genuine chain: root-certified operator key, root co-signature', async () => {
+    const { manifest } = await buildSyntheticPack(TWO_CLAIMS);
+    const result = await verifyAnchored(manifest);
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+    expect(result.anchored).toBe(true);
+    expect(result.checks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'trust-roots', outcome: 'pass' }),
+      expect.objectContaining({ name: 'operator-key-certificates', outcome: 'pass' }),
+      expect.objectContaining({ name: 'key-anchoring', outcome: 'pass' }),
+    ]));
+  });
+
+  it('refuses a forged pack whose keys are self-made and embedded in the pack', async () => {
+    const forger = makeKeypair('forger-root:v1');
+    const { manifest } = await buildSyntheticPack({ ...TWO_CLAIMS, rootKey: forger });
+    const result = await verifyAnchored(manifest);
+    expect(result.valid).toBe(false);
+    expect(result.anchored).toBe(false);
+    expect(codes(result)).toEqual(expect.arrayContaining([
+      'KEY_CERTIFICATE_INVALID',
+      'KEY_NOT_ANCHORED',
+      'COSIGNATURE_REQUIRED',
+    ]));
+  });
+
+  it('refuses a forged pack that reuses the real root kid with its own key', async () => {
+    const impostor = makeKeypair(SYSTEM.kid);
+    const { manifest } = await buildSyntheticPack({ ...TWO_CLAIMS, rootKey: impostor });
+    const result = await verifyAnchored(manifest);
+    expect(result.valid).toBe(false);
+    expect(codes(result)).toEqual(expect.arrayContaining(['KEY_CERTIFICATE_INVALID', 'COSIG_SIG_INVALID']));
+  });
+
+  it('fails closed on a pack no pinned root signed when no anchor is given', async () => {
+    const { manifest } = await buildSyntheticPack(TWO_CLAIMS);
+    const result = await verifyPack(manifest);
+    expect(result.valid).toBe(false);
+    expect(codes(result)).not.toContain('NO_TRUST_ROOT');
+    expect(codes(result)).toContain('KEY_NOT_ANCHORED');
+  });
+
+  it('fails closed with NO_TRUST_ROOT when a build pins no root and no anchor is given', () => {
+    const trust = resolveTrust({}, []);
+    expect(trust.roots).toHaveLength(0);
+    expect(trust.problems.map((p) => p.code)).toContain('NO_TRUST_ROOT');
+  });
+
+  it('pins exactly the production deployment key, public only', () => {
+    expect(PINNED_TRUST_ROOTS).toEqual([
+      { kty: 'OKP', crv: 'Ed25519', x: 'mA_GrR0ztc3eQ-kuZP_DpUQ0NwmR5mCvEjr6oqE0zvA', kid: 'stack-passport-v1' },
+    ]);
+    const trust = resolveTrust({});
+    expect(trust.problems).toEqual([]);
+    expect(trust.roots.map((r) => [r.kid, r.thumbprint, r.source])).toEqual([
+      ['stack-passport-v1', 'qS4dK8blaV5aGSFgtAVjIsQb5Kqjwe6aqnXpji3cpt8', 'pinned'],
+    ]);
+  });
+
+  it('refuses an operator key whose certificate expired before the export', async () => {
+    const { manifest } = await buildSyntheticPack({
+      ...TWO_CLAIMS,
+      certificates: (operator) => [certify(operator, { notAfterMs: 1_700_000_000_400 })],
+    });
+    const result = await verifyAnchored(manifest);
+    expect(result.valid).toBe(false);
+    expect(codes(result)).toContain('KEY_NOT_ANCHORED');
+    expect(codes(result)).not.toContain('PRIMARY_SIG_INVALID');
+  });
+
+  it('refuses claims signed before the certificate starts', async () => {
+    const { manifest } = await buildSyntheticPack({
+      ...TWO_CLAIMS,
+      certificates: (operator) => [certify(operator, { notBeforeMs: 1_700_000_000_100 })],
+    });
+    const result = await verifyAnchored(manifest);
+    expect(result.valid).toBe(false);
+    expect(result.checks).toContainEqual(expect.objectContaining({ name: 'per-claim-signatures', outcome: 'fail' }));
+    expect(codes(result)).toContain('KEY_NOT_ANCHORED');
+  });
+
+  it('refuses a certificate for another operator', async () => {
+    const { manifest } = await buildSyntheticPack({
+      ...TWO_CLAIMS,
+      certificates: (operator) => [certify(operator, { operatorId: 'op_someone_else' })],
+    });
+    const result = await verifyAnchored(manifest);
+    expect(result.valid).toBe(false);
+    expect(codes(result)).toEqual(expect.arrayContaining(['KEY_CERTIFICATE_INVALID', 'KEY_NOT_ANCHORED']));
+  });
+
+  it('refuses a version 2 pack without a root co-signature', async () => {
+    const { manifest } = await buildSyntheticPack({ ...TWO_CLAIMS, withSystemCoSignature: false });
+    const result = await verifyAnchored(manifest);
+    expect(result.valid).toBe(false);
+    expect(codes(result)).toEqual(['COSIGNATURE_REQUIRED']);
+  });
+
+  it('reports an old-format pack signed by an operator key as unanchored, not valid', async () => {
+    const { manifest } = await buildSyntheticPack({ ...TWO_CLAIMS, packVersion: 1 });
+    const result = await verifyAnchored(manifest);
+    expect(result.valid).toBe(false);
+    expect(result.anchored).toBe(false);
+    expect(codes(result)).toContain('KEY_NOT_ANCHORED');
+    expect(result.errors.find((error) => error.code === 'KEY_NOT_ANCHORED')?.message).toMatch(/version 1/);
+  });
+
+  it('refuses a version 2 pack with no certificate array', async () => {
+    const { manifest } = await buildSyntheticPack(TWO_CLAIMS);
+    const material = { ...manifest.verification_material };
+    delete material.operator_key_certificates;
+    const result = await verifyAnchored({ ...manifest, verification_material: material });
+    expect(codes(result)).toEqual(['INVALID_MANIFEST']);
+  });
+
+  it('refuses a trust anchor that carries private key material', async () => {
+    const { manifest } = await buildSyntheticPack(TWO_CLAIMS);
+    const result = await verifyPack(manifest, { trustAnchors: [{ ...SYSTEM.publicJwk, d: 'AAAA' }] });
+    expect(result.valid).toBe(false);
+    expect(codes(result)).toContain('TRUST_ANCHOR_INVALID');
+  });
+
+  it('rejects the removed freshJwks option instead of ignoring it', async () => {
+    const { manifest } = await buildSyntheticPack();
+    await expect(verifyPack(manifest, { freshJwks: true } as never)).rejects.toThrow(/freshJwks was removed/);
+  });
+
+  describe('signed trust root lists', () => {
+    const OLD_ROOT = makeKeypair('stack-root:old');
+    const NEW_ROOT = makeKeypair('stack-root:new');
+
+    it('accepts a pack rooted in a new key that the trusted old root signed into a list', async () => {
+      const { manifest } = await buildSyntheticPack({ ...TWO_CLAIMS, rootKey: NEW_ROOT });
+      const without = await verifyPack(manifest, { trustAnchors: [OLD_ROOT.publicJwk] });
+      expect(without.valid).toBe(false);
+
+      const list = signedRootList([NEW_ROOT.publicJwk], OLD_ROOT);
+      const result = await verifyPack(manifest, {
+        trustAnchors: [OLD_ROOT.publicJwk],
+        trustRootLists: [list],
+        now: 1_750_000_000_000,
+      });
+      expect(result.errors).toEqual([]);
+      expect(result.valid).toBe(true);
+      expect(result.anchored).toBe(true);
+    });
+
+    it('refuses a tampered list', async () => {
+      const { manifest } = await buildSyntheticPack({ ...TWO_CLAIMS, rootKey: NEW_ROOT });
+      const list = signedRootList([OLD_ROOT.publicJwk], OLD_ROOT) as { list: { keys: unknown[] } };
+      list.list.keys = [NEW_ROOT.publicJwk];
+      const result = await verifyPack(manifest, {
+        trustAnchors: [OLD_ROOT.publicJwk],
+        trustRootLists: [list],
+        now: 1_750_000_000_000,
+      });
+      expect(result.valid).toBe(false);
+      expect(codes(result)).toContain('TRUST_ROOT_LIST_INVALID');
+    });
+
+    it('refuses an expired list', async () => {
+      const { manifest } = await buildSyntheticPack({ ...TWO_CLAIMS, rootKey: NEW_ROOT });
+      const list = signedRootList([NEW_ROOT.publicJwk], OLD_ROOT, { notAfterMs: 1_740_000_000_000 });
+      const result = await verifyPack(manifest, {
+        trustAnchors: [OLD_ROOT.publicJwk],
+        trustRootLists: [list],
+        now: 1_750_000_000_000,
+      });
+      expect(result.valid).toBe(false);
+      expect(codes(result)).toContain('TRUST_ROOT_LIST_EXPIRED');
+    });
+
+    it('refuses a list signed by a key that is not already trusted', async () => {
+      const { manifest } = await buildSyntheticPack({ ...TWO_CLAIMS, rootKey: NEW_ROOT });
+      const list = signedRootList([NEW_ROOT.publicJwk], NEW_ROOT);
+      const result = await verifyPack(manifest, {
+        trustAnchors: [OLD_ROOT.publicJwk],
+        trustRootLists: [list],
+        now: 1_750_000_000_000,
+      });
+      expect(result.valid).toBe(false);
+      expect(codes(result)).toContain('TRUST_ROOT_LIST_INVALID');
+    });
   });
 });

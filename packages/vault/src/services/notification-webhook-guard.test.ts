@@ -206,6 +206,7 @@ describe('NotificationService - webhook verification challenge', () => {
     svc.setDestinationRepo(destinationRepo as never);
     svc.setSecretCrypto(secretCrypto());
     svc.setUrlGuard(guard as never);
+    svc.setVerificationSendLimiter({ take: async () => ({ allowed: true }) });
     return svc;
   }
 

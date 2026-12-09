@@ -16,6 +16,7 @@ import {
   createProxyServices,
 } from './wiring/credentials-and-proxy.js';
 import { createNotifications } from './wiring/notifications.js';
+import { redisVerificationSendLimiter } from '../lib/verification-send-limiter.js';
 import {
   bridgeAuditToNotifications,
   createReconnectNotifier,
@@ -273,6 +274,9 @@ export async function createServices<H extends object = object>(
     sendMeter: notificationSeams.sendMeter,
   });
   const { notification } = notifications;
+  // Every deployment caps verification codes per delivery method (a cooldown and a day's count, on Redis), whether or
+  // not its sends are metered: without it a code could be resent without end and its guesses reset with each one.
+  notification.setVerificationSendLimiter(redisVerificationSendLimiter(redis));
   reconnectNotifier = createReconnectNotifier(notification);
   for (const event of heldReconnectEvents.splice(0)) await reconnectNotifier(event);
 

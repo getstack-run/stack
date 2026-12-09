@@ -120,3 +120,18 @@ app.kubernetes.io/component: {{ .component }}
     secretName: {{ include "stack-engine.secretName" . }}
     defaultMode: 0440
 {{- end -}}
+
+{{/*
+The MCP server's secrets volume: only the keys it reads (the elicitation attestation key, as
+MCP_ELICITATION_ATTESTATION_KEY_FILE), never the whole Secret. It is the internet-facing pod, and it has no use for
+the database URL, the key-encryption key or anything else the Secret holds. A new secret the MCP server reads is
+added here by key.
+*/}}
+{{- define "stack-engine.mcpSecretVolume" -}}
+- name: secrets
+  secret:
+    secretName: {{ include "stack-engine.secretName" . }}
+    defaultMode: 0440
+    items:
+      - { key: mcp-attestation-key, path: mcp-attestation-key }
+{{- end -}}

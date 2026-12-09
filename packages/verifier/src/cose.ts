@@ -53,9 +53,9 @@ export interface CoseDecodeResult {
 
 export interface CoseVerifyOptions {
   /**
-   * Resolver that maps a kid to its JWK. Verifier orchestrator wires
-   * inline JWKS first; only falls back to URL fetch when explicitly
-   * opted in via the `--fresh-jwks` flag.
+   * Resolver that maps a kid to its JWK. The verifier orchestrator
+   * returns only keys that chain to a trusted root (trust.ts); it never
+   * fetches a key set.
    */
   resolveJwk: (kid: string) => Promise<JwkLike | readonly JwkLike[] | null>;
 }

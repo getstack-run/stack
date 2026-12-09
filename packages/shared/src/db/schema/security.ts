@@ -11,6 +11,7 @@ import {
   doublePrecision,
   foreignKey,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { missions } from './missions.js';
 import { operators } from './operators.js';
 import { passportClaims } from './signed-records.js';
@@ -130,6 +131,9 @@ export const securityEvents = pgTable(
     // producer-migration dual-write. NULL for operator-scope events
     // (no passport_jti, no claim emitted by design).
     claim_id: text('claim_id').references(() => passportClaims.claim_id, { onDelete: 'set null' }),
+    // The one event a signal may have (the worker's Passport signals: `<signal>:<jti>`); unique where set, so the insert
+    // is ON CONFLICT DO NOTHING across worker machines (migration 0268). Null for every other event.
+    dedupe_key: text('dedupe_key'),
   },
   (table) => [
     index('idx_secevt_operator').on(table.operator_id),
@@ -138,6 +142,7 @@ export const securityEvents = pgTable(
     index('idx_secevt_type').on(table.signal_type),
     index('idx_secevt_claim').on(table.claim_id),
     index('security_events_mission_idx').on(table.operator_id, table.mission_id),
+    uniqueIndex('security_events_dedupe_key_idx').on(table.dedupe_key).where(sql`${table.dedupe_key} IS NOT NULL`),
     foreignKey({
       columns: [table.mission_id, table.operator_id],
       foreignColumns: [missions.mission_id, missions.operator_id],

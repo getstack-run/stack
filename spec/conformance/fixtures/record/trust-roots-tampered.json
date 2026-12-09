@@ -1,0 +1,18 @@
+{
+  "list": {
+    "type": "stack_trust_root_list",
+    "version": 1,
+    "issued_at_ms": 1700000000000,
+    "not_after_ms": 4102444800000,
+    "keys": [
+      {
+        "crv": "Ed25519",
+        "x": "TmAIsBt05J442LETkr-szHtb_4bKIEjLsPeDYzph4t0",
+        "kty": "OKP",
+        "kid": "stack-system:v2"
+      }
+    ]
+  },
+  "signer_kid": "stack-system:v1",
+  "signature": "G3BUMO_LgLmWrbldaf5VBwbwXWeME8b6nh_aCjVY5D1Dflod3VFJQ9aS06yLB2j1DPhuDeM_gIHXmL4pY2a_DA"
+}

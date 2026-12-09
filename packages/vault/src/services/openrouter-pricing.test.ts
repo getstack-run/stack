@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OpenRouterPricingResolver } from './openrouter-pricing.js';
+import { OPENROUTER_CATALOG_TIMEOUT_MS, OpenRouterPricingResolver } from './openrouter-pricing.js';
 
 let fetchSpy: ReturnType<typeof vi.fn>;
 
@@ -30,6 +30,23 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 describe('OpenRouterPricingResolver', () => {
+  it('reads the catalogue under a deadline, and a catalogue that never comes prices nothing', async () => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    fetchSpy.mockImplementation((_url: string, init: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
+      }));
+    const pending = new OpenRouterPricingResolver(fakeRedis() as never).get('anthropic/claude');
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    expect(timeout).toHaveBeenCalledWith(OPENROUTER_CATALOG_TIMEOUT_MS);
+    expect((fetchSpy.mock.calls[0]![1] as RequestInit).signal).toBe(deadline.signal);
+    // Run the deadline out now rather than waiting ten seconds.
+    deadline.abort(new DOMException('timed out', 'TimeoutError'));
+    await expect(pending).resolves.toBeNull();
+    timeout.mockRestore();
+  });
+
   it('fetches and caches a model price', async () => {
     const redis = fakeRedis();
     fetchSpy.mockResolvedValue(jsonResponse(200, {

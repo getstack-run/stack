@@ -169,6 +169,27 @@
       "when": 1790681100000,
       "tag": "0023_connect_link_replaces_connection",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1790971000000,
+      "tag": "0024_identity_claim_auto_revoke_pending",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1790972000000,
+      "tag": "0025_security_signal_scan",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1790973000000,
+      "tag": "0026_cmek_migration_retry_resume",
+      "breakpoints": true
     }
   ]
 }

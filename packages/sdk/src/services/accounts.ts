@@ -1238,6 +1238,18 @@ export class AccountMessagesService {
   }
 }
 
+/** A page of the do-not-contact or blocked-callers list. */
+export interface ContactListQuery {
+  /** 1 to 200, default 50. */
+  limit?: number;
+  /** `next_cursor` of the previous page. */
+  cursor?: string;
+}
+
+function contactListParams(query: ContactListQuery): Record<string, string | undefined> {
+  return { limit: query.limit !== undefined ? String(query.limit) : undefined, cursor: query.cursor };
+}
+
 /**
  * The customer's do-not-contact list: numbers that texted STOP and numbers the customer or an agent added. Texts and calls
  * to a listed number are refused (`RecipientOptedOutError`). The owner, an admin or an agent's credential may list and add;
@@ -1246,9 +1258,12 @@ export class AccountMessagesService {
 export class AccountOptOutsService {
   constructor(private readonly client: HttpClient) {}
 
-  /** Every number that asked not to be contacted. An agent may read it. */
-  async list(): Promise<{ opt_outs: OptOut[] }> {
-    return this.client.get<{ opt_outs: OptOut[] }>('/v1/opt-outs');
+  /**
+   * One page of the numbers that asked not to be contacted, oldest first (50 by default, `limit` up to 200). Pass
+   * `next_cursor` back as `cursor` for the next page; it is null on the last. An agent may read it.
+   */
+  async list(query: ContactListQuery = {}): Promise<{ opt_outs: OptOut[]; next_cursor: string | null }> {
+    return this.client.get<{ opt_outs: OptOut[]; next_cursor: string | null }>('/v1/opt-outs', contactListParams(query));
   }
 
   /**
@@ -1273,9 +1288,15 @@ export class AccountOptOutsService {
 export class AccountBlockedCallersService {
   constructor(private readonly client: HttpClient) {}
 
-  /** Every blocked number. An agent may read it. */
-  async list(): Promise<{ blocked_callers: BlockedCaller[] }> {
-    return this.client.get<{ blocked_callers: BlockedCaller[] }>('/v1/blocked-callers');
+  /**
+   * One page of the blocked numbers, oldest first (50 by default, `limit` up to 200). Pass `next_cursor` back as `cursor`
+   * for the next page; it is null on the last. An agent may read it.
+   */
+  async list(query: ContactListQuery = {}): Promise<{ blocked_callers: BlockedCaller[]; next_cursor: string | null }> {
+    return this.client.get<{ blocked_callers: BlockedCaller[]; next_cursor: string | null }>(
+      '/v1/blocked-callers',
+      contactListParams(query),
+    );
   }
 
   /**

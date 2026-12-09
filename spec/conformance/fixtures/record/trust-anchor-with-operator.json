@@ -1,0 +1,16 @@
+{
+  "keys": [
+    {
+      "crv": "Ed25519",
+      "x": "VRVPQgZepaG-oFRjgmviaE65LfksEAAnqrquV8pVQgc",
+      "kty": "OKP",
+      "kid": "stack-system:v1"
+    },
+    {
+      "crv": "Ed25519",
+      "x": "vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
+      "kty": "OKP",
+      "kid": "op_conformance:claim:v1"
+    }
+  ]
+}

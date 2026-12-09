@@ -116,6 +116,13 @@ export interface RecordEventInput {
   dedupKey?: string;
   dedupWindowSeconds?: number;
   /**
+   * The one event this signal may ever have (stored as `security_events.dedupe_key`, unique). When set, the row is
+   * inserted first with ON CONFLICT DO NOTHING: an event that already exists makes no claim, no row, no block and no
+   * notification, and `record` returns null. The detector_signal claim is signed after the row and linked to it (best
+   * effort, as `linkClaim` always was), so a lost race leaves no claim behind.
+   */
+  uniqueKey?: string;
+  /**
    * The signal is about content a third party sent to the agent (inbound
    * mail, SMS, a transcript), not about anything the agent did. A critical
    * signal is still recorded and notified, but the agent's on_critical
@@ -282,6 +289,7 @@ export class SecurityEventService {
     // This is evidence only. Admission producers use the strict resolver.
     const evidenceMissionIds = [...new Set(input.missionIds ?? [])];
     const missionRef = evidenceMissionIds.length === 1 ? resolveMissionRef(evidenceMissionIds) : null;
+    if (input.uniqueKey) return this.recordOnce(input, input.uniqueKey, missionRef);
     const claimId = input.passportJti
       ? await signDetectorSignalClaim(this.claimRegistry, {
           operatorId: input.operatorId,
@@ -361,6 +369,81 @@ export class SecurityEventService {
         })
         .catch((err) => {
           // Notification failures must never break detector flow.
+          console.error('[SECURITY_EVENT] Notification dispatch failed:', safeErrorSummary(err));
+        });
+    }
+
+    return event;
+  }
+
+  /**
+   * The `uniqueKey` path of `record`: the row first (ON CONFLICT DO NOTHING), then the claim linked to it, then the
+   * block and the notification, exactly as `record` does them. A row that already exists ends it with null.
+   */
+  private async recordOnce(input: RecordEventInput, uniqueKey: string, missionRef: string | null) {
+    let evalAgent: Awaited<ReturnType<typeof this.agentRepo.findById>> | null = null;
+    try {
+      evalAgent = await this.agentRepo.findById(input.agentId);
+    } catch (err) {
+      console.error('[SECURITY_EVENT] agent lookup failed - recording un-quieted:', safeErrorSummary(err));
+    }
+    const autoResolveEval = evalAgent?.eval_traffic === true && input.severity !== 'critical';
+
+    const event = await this.securityEventRepo.createOnce({
+      id: ids.securityEvent(),
+      operator_id: input.operatorId,
+      agent_id: input.agentId,
+      passport_jti: input.passportJti ?? null,
+      mission_id: missionRef,
+      signal_type: input.signalType,
+      severity: input.severity,
+      message: input.message,
+      metadata: input.metadata ?? null,
+      claim_id: null,
+      dedupe_key: uniqueKey,
+      ...(autoResolveEval
+        ? { resolved: true, resolved_by: 'auto:eval_traffic', resolved_at: new Date() }
+        : {}),
+    });
+    if (!event) return null;
+
+    if (input.passportJti) {
+      const claimId = await signDetectorSignalClaim(this.claimRegistry, {
+        operatorId: input.operatorId,
+        passportJti: input.passportJti,
+        agentId: input.agentId,
+        signalType: input.signalType,
+        severity: input.severity,
+        pipeline: input.pipeline,
+        intentClaimRef: input.intentClaimRef,
+        metadata: input.metadata,
+        missionRef,
+      });
+      if (claimId) {
+        await this.securityEventRepo.linkClaim(event.id, claimId).catch((err: unknown) => {
+          console.error('[SECURITY_EVENT] claim link failed - event kept without it:', safeErrorSummary(err));
+        });
+      }
+    }
+
+    await this.autoBlockIfConfigured(input, evalAgent);
+
+    if (this.notification && !autoResolveEval && input.quiet !== true) {
+      this.notification
+        .publishEvent({
+          operatorId: input.operatorId,
+          eventType: `security.${input.signalType}`,
+          severity: input.severity,
+          payload: {
+            event_id: event.id,
+            signal_type: input.signalType,
+            agent_id: input.agentId,
+            passport_jti: input.passportJti ?? undefined,
+            occurred_at: event.created_at.toISOString(),
+            message: input.message,
+          },
+        })
+        .catch((err) => {
           console.error('[SECURITY_EVENT] Notification dispatch failed:', safeErrorSummary(err));
         });
     }

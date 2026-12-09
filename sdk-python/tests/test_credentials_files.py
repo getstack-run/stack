@@ -60,9 +60,10 @@ def test_the_rotated_refresh_token_is_written_back_for_the_owner_only(
     path.chmod(0o644)
     auth = CredentialsFileAuth(credentials_path=path, api_base_url="https://api.example.test")
 
-    def fake_post(url: str, data: dict[str, str]) -> httpx.Response:
+    def fake_post(url: str, data: dict[str, str], timeout: float | None = None) -> httpx.Response:
         assert url == "https://api.example.test/oauth/token"
         assert data == {"grant_type": "refresh_token", "refresh_token": "refresh-one", "client_id": "oclient_example"}
+        assert timeout == 30.0  # a renewal is limited like every other request
         return httpx.Response(
             200,
             json={"access_token": "access", "refresh_token": "refresh-two", "expires_in": 300},
@@ -99,7 +100,7 @@ def test_a_renewal_reads_the_file_again_after_it_holds_the_lock_and_releases_it(
     _write(path, {**CREDENTIALS, "refresh_token": "refresh-from-another-process"})
     seen: list[str] = []
 
-    def fake_post(url: str, data: dict[str, str]) -> httpx.Response:
+    def fake_post(url: str, data: dict[str, str], timeout: float | None = None) -> httpx.Response:
         seen.append(data["refresh_token"])
         assert (tmp_path / "credentials.lock").read_text(encoding="utf8") == str(os.getpid())
         return httpx.Response(
@@ -148,7 +149,7 @@ def test_no_renewal_is_made_when_the_lock_stays_held_and_the_file_is_left_as_it_
     lock.write_text("999", encoding="utf8")
     posted: list[str] = []
 
-    def fake_post(url: str, data: dict[str, str]) -> httpx.Response:
+    def fake_post(url: str, data: dict[str, str], timeout: float | None = None) -> httpx.Response:
         posted.append(data["refresh_token"])
         raise AssertionError("a renewal was made without the lock")
 

@@ -446,7 +446,7 @@ export class ProxyService {
       const res = await publicFetch(finalUrl, {
         method: input.method,
         headers,
-        // 244 Finding 5: `body` may arrive as a native object OR as
+        // `body` may arrive as a native object OR as
         // an already-serialized JSON string (some MCP arg-encoding paths
         // pre-stringify nested JSON). Stringify an object once; pass a
         // string through untouched. Mirrors the guard the audit path already

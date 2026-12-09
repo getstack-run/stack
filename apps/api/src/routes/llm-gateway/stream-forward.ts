@@ -181,7 +181,14 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
       emitStreamChunk(event.bytes);
     }
   } catch (err) {
-    if (bufferUntilAuthorityFinalized) throw err;
+    if (bufferUntilAuthorityFinalized) {
+      // Nothing was sent and nothing will be settled below (a stalled provider's `UPSTREAM_TIMEOUT` lands here too):
+      // the hold goes back before the call fails.
+      await releaseBillingHold(services, operatorId, hold).catch(() => {});
+      throw err;
+    }
+    // A stream cut off midway (the provider failed or a clock ran out) carries on below: the hold is settled on the
+    // usage seen so far, or released when there was none.
     request.log.error({ err: safeErrorSummary(err) }, '[LLM] stream forward error');
   }
 

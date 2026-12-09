@@ -9,9 +9,23 @@
  * quoting/encoding rules. Output is a single-line string with no
  * whitespace.
  *
- * Symbol keys, `undefined` values, and functions are filtered out by
- * `JSON.stringify` semantics — same behaviour as `JSON.stringify`
- * itself.
+ * Values JSON has no form for are NOT handled as `JSON.stringify` handles
+ * them, and the output is hashed and signed (passport claim hashes,
+ * evidence-pack content hashes, authority proofs, governance payload
+ * hashes), so the differences are kept exactly as they are; changing one
+ * would change a stored hash:
+ *   - an object property whose value is `undefined` is left out (as JSON);
+ *   - symbol keys are left out (as JSON);
+ *   - `undefined` in an array is written as nothing (JSON writes `null`):
+ *     `[1, undefined]` becomes `[1,]` and `[undefined]` becomes `[]`, so the
+ *     output is not always valid JSON and can equal that of another value;
+ *   - a function or symbol value is written `null`, in an array and also as
+ *     an object property (JSON leaves the property out);
+ *   - a top-level `undefined` returns `undefined`, not a string (as
+ *     `JSON.stringify` does), despite the declared return type.
+ * Callers must not pass those values. The copy in
+ * `packages/verifier/src/canonicalize.ts` must behave identically;
+ * `json-canonicalize.parity.test.ts` runs both over the same inputs.
  *
  * Used by:
  *   - `computePassportClaimHash` (`./passport-claim-hash.ts`) — claim

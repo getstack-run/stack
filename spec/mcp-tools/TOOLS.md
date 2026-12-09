@@ -2884,9 +2884,12 @@ List the governance approvals of this account, newest first, up to 100 held by t
 
 **List blocked callers**
 
-List the numbers on the customer's blocked-callers list. An incoming call from a listed number is turned away before it rings: it wakes no agent, takes no voicemail and costs nothing. Each entry has id (abk_*), number in full and created_at. An agent session may list it and add to it (stack_add_blocked_caller), and may ask to remove an entry (stack_remove_blocked_caller). Returns blocked_callers.
+List the numbers on the customer's blocked-callers list. An incoming call from a listed number is turned away before it rings: it wakes no agent, takes no voicemail and costs nothing. Each entry has id (abk_*), number in full and created_at. An agent session may list it and add to it (stack_add_blocked_caller), and may ask to remove an entry (stack_remove_blocked_caller). Returns blocked_callers, oldest first, a page at a time (50 by default, limit up to 200), and next_cursor: pass it back as cursor for the next page; null on the last.
 
-No parameters.
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `cursor` | string | no | next_cursor from the previous page; left out for the first page |
+| `limit` | integer | no | Entries on the page, 1 to 200 (50 when left out) |
 
 ## stack_list_calendar_events
 
@@ -3083,7 +3086,7 @@ List the named intents accepted by stack_grant_agent_access and by Passport issu
 
 **List sent letters**
 
-List the letters and postcards an agent account sent, newest first, with next_cursor for the next page. Each has its state (submitting, sent, in_transit, delivered, returned, failed or cancelled), the credit held and charged in US cents, and the content hash.
+List the letters and postcards an agent account sent, newest first, with next_cursor for the next page. Each has its state (submitting; pending, which the print provider has and the post office has not scanned yet; in_transit, delivered, returned, failed, cancelled or tracking_stopped; sent on a letter from before pending existed), the credit held and charged in US cents, and the content hash.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -3184,9 +3187,12 @@ No parameters.
 
 **List do-not-contact numbers**
 
-List the numbers on the customer's do-not-contact list: every number that texted STOP or another opt-out word, and every number the customer or an agent added (stack_add_opt_out). Each entry has id (aoo_*), number in full, texts_blocked, calls_blocked, source (text_stop, or customer for a number added by the customer or an agent) and created_at. Texts and calls to a listed number are refused (RECIPIENT_OPTED_OUT); a STOP is not a complaint, and nothing said on a call adds a number. An agent session may list it and add to it, and may ask to remove an entry (stack_remove_opt_out), which a person always approves. Returns opt_outs.
+List the numbers on the customer's do-not-contact list: every number that texted STOP or another opt-out word, and every number the customer or an agent added (stack_add_opt_out). Each entry has id (aoo_*), number in full, texts_blocked, calls_blocked, source (text_stop, or customer for a number added by the customer or an agent) and created_at. Texts and calls to a listed number are refused (RECIPIENT_OPTED_OUT); a STOP is not a complaint, and nothing said on a call adds a number. An agent session may list it and add to it, and may ask to remove an entry (stack_remove_opt_out), which a person always approves. Returns opt_outs, oldest first, a page at a time (50 by default, limit up to 200), and next_cursor: pass it back as cursor for the next page; null on the last.
 
-No parameters.
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `cursor` | string | no | next_cursor from the previous page; left out for the first page |
+| `limit` | integer | no | Entries on the page, 1 to 200 (50 when left out) |
 
 ## stack_list_pending_intents
 

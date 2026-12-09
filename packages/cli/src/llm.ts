@@ -21,6 +21,18 @@ import { api, takeFlag, requireToken, API_URL, CONTROL_REF_HEADER, currentContro
 import { invokeHint } from './auth.js';
 import { printJson, printTable, printRecord, fmt, fmtTs } from './format.js';
 import { readSecretFromStdin } from './secret-input.js';
+import type { LlmProvider } from '@getstackrun/sdk';
+import { fetchWithTimeout, LONG_REQUEST_TIMEOUT_MS } from '@getstackrun/sdk/timeout';
+
+/**
+ * The providers the gateway forwards to. The CLI does not import `@stack/shared` at run time, so this is a copy of its
+ * `LLM_PROVIDER_IDS`; `llm-providers.test.ts` holds the two equal.
+ */
+export const LLM_PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const satisfies readonly LlmProvider[];
+
+export function isLlmProvider(value: string): value is LlmProvider {
+  return (LLM_PROVIDERS as readonly string[]).includes(value);
+}
 
 function takeBoolFlag(args: string[], name: string): boolean {
   const v = takeFlag(args, name);
@@ -87,7 +99,7 @@ export async function cmdLlm(args: string[]): Promise<void> {
     exit(2);
   }
 
-  if (sub === 'anthropic' || sub === 'openai' || sub === 'openrouter') {
+  if (sub !== undefined && isLlmProvider(sub)) {
     await cmdProviderCall(sub, args.slice(1), json);
     return;
   }
@@ -183,7 +195,7 @@ async function cmdUsageSummary(args: string[], json: boolean): Promise<void> {
 }
 
 async function cmdProviderCall(
-  provider: 'anthropic' | 'openai' | 'openrouter',
+  provider: LlmProvider,
   args: string[],
   json: boolean,
 ): Promise<void> {
@@ -227,7 +239,7 @@ async function cmdProviderCall(
     // since api.ts's helper is JSON-only. Bearer resolution via
     // requireToken() — same auth path as api().
     const token = await requireToken();
-    const res = await fetch(`${API_URL}${path}`, {
+    const res = await fetchWithTimeout(`${API_URL}${path}`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${token}`,
@@ -237,7 +249,8 @@ async function cmdProviderCall(
         ...(currentControlRef() !== undefined ? { [CONTROL_REF_HEADER]: currentControlRef() as string } : {}),
       },
       body: JSON.stringify(body),
-    });
+      // The limit covers the wait for the answer's headers; the stream itself runs as long as the model writes.
+    }, LONG_REQUEST_TIMEOUT_MS);
     if (!res.ok) {
       stderr.write(`HTTP ${res.status}: ${await res.text()}\n`);
       exit(1);

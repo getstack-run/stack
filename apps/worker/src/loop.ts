@@ -34,6 +34,89 @@ export function startGuardedInterval(
   return () => clearInterval(timer);
 }
 
+/**
+ * How long a stopping worker waits for the tick in flight before it exits anyway: under the 30 seconds a deployment's
+ * supervisor gives a stopping process before SIGKILL, so the process ends on its own terms and says so.
+ */
+export const SHUTDOWN_DRAIN_MS = 25_000;
+
+export interface GracefulShutdown {
+  /** Run one tick, unless the worker is stopping; a tick it ran is waited for on shutdown. */
+  track(task: () => Promise<void>): Promise<void>;
+  /** Called on shutdown, before the wait: stop every timer that would start more work. */
+  onStop(stop: () => void): void;
+  readonly stopping: boolean;
+  /** Stop scheduling, wait for the ticks in flight up to the deadline, then exit. A second call exits at once. */
+  shutdown(signal?: string): Promise<void>;
+}
+
+/**
+ * The worker's shutdown on SIGTERM or SIGINT. Exiting at once used to cut a tick in the middle of a job; now nothing new
+ * starts, the tick in flight is given `deadlineMs` to finish, and the process exits when it has, or at the deadline. Jobs
+ * stay safe to re-run, because a tick past the deadline, a SIGKILL or a crash still ends one part-way.
+ */
+export function createGracefulShutdown(opts: {
+  deadlineMs?: number;
+  exit: (code: number) => void;
+  log?: (line: string) => void;
+}): GracefulShutdown {
+  const deadlineMs = opts.deadlineMs ?? SHUTDOWN_DRAIN_MS;
+  const log = opts.log ?? ((line: string) => console.log(line));
+  const inFlight = new Set<Promise<void>>();
+  const stops: Array<() => void> = [];
+  let stopping = false;
+
+  return {
+    get stopping() {
+      return stopping;
+    },
+    track(task) {
+      if (stopping) return Promise.resolve();
+      const run = task();
+      const settled = run.then(() => undefined, () => undefined);
+      inFlight.add(settled);
+      void settled.finally(() => inFlight.delete(settled));
+      return run;
+    },
+    onStop(stop) {
+      if (stopping) {
+        stop();
+        return;
+      }
+      stops.push(stop);
+    },
+    async shutdown(signal) {
+      if (stopping) {
+        log('[worker] Second stop signal: exiting without waiting for the tick in flight.');
+        opts.exit(0);
+        return;
+      }
+      stopping = true;
+      log(`Worker shutting down${signal ? ` (${signal})` : ''}...`);
+      for (const stop of stops.splice(0)) {
+        try {
+          stop();
+        } catch {
+          // A timer that cannot be cleared only means one more tick is skipped by `track`.
+        }
+      }
+      if (inFlight.size > 0) {
+        log(`[worker] Waiting up to ${Math.round(deadlineMs / 1000)}s for the tick in flight.`);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const drained = await Promise.race([
+          Promise.all([...inFlight]).then(() => true),
+          new Promise<boolean>((resolve) => {
+            timer = setTimeout(() => resolve(false), deadlineMs);
+          }),
+        ]);
+        if (timer) clearTimeout(timer);
+        log(drained ? '[worker] The tick in flight finished.' : '[worker] The tick in flight did not finish in time; exiting anyway.');
+      }
+      opts.exit(0);
+    },
+  };
+}
+
 /** How one tick ended, for whatever records the worker's own state (its heartbeat, the Systems page). */
 export type TickOutcome =
   | { ok: true }

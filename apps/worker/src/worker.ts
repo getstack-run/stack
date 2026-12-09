@@ -20,7 +20,7 @@ if (sentryDsn) {
 }
 
 import { sql } from 'drizzle-orm';
-import { StartupReasonError, createDb, startProcessWatchdog, startProviderProbe, waitForDatabase } from '@stack/shared';
+import { StartupReasonError, createDb, engineSchema, startProcessWatchdog, startProviderProbe, waitForDatabase } from '@stack/shared';
 import { DropoffRepository, DropoffService } from '@stack/dropoff';
 import {
   AgentRepository,
@@ -54,7 +54,7 @@ import { createDeploymentKms } from './deployment-kms.js';
 import type { EngineWorkerRuntime, ProxyAnalytics, WorkerCore, WorkerExtension, WorkerOverrides } from './extension.js';
 import { maybeRunArchiveStoreProbe } from './jobs/archive-store-probe.js';
 import { createEmailChangeDeliveryRetryGate } from './email-change-delivery-retry.js';
-import { createPoll, POLL_INTERVAL_MS, startGuardedInterval } from './loop.js';
+import { createGracefulShutdown, createPoll, POLL_INTERVAL_MS, startGuardedInterval } from './loop.js';
 import { createTickObserver } from './tick-observer.js';
 import { createOAuthRefreshPruneGate, createOAuthRetryCleanupGate } from './oauth-retry-cleanup.js';
 import { createOperatorErasureRetryGate } from './operator-erasure-retry.js';
@@ -79,6 +79,9 @@ const NO_ANALYTICS: ProxyAnalytics = {
   capture() {},
 };
 
+/** The worker's statement and idle-in-transaction clocks: ten minutes (a request's are `DEFAULT_DB_TIMEOUTS`). */
+const WORKER_TRANSACTION_CLOCK_MS = 10 * 60 * 1000;
+
 /**
  * Builds the worker and runs one `poll()` immediately and every
  * `POLL_INTERVAL_MS` after that. With no extension it runs the engine's jobs
@@ -93,7 +96,14 @@ async function startWorker<Parts extends object = object>(ext: WorkerExtension<P
 
   // A deployment's tables are merged into the one handle, so its relational queries can read them; the
   // engine alone never reads a table outside its own, whatever the handle's type says.
-  const db = (ext ? createDb(DATABASE_URL, ext.dbSchema) : createDb(DATABASE_URL)) as unknown as WorkerDb;
+  // The worker's jobs include whole-table passes (the daily retention prunes of the audit log, security events and
+  // claims are one DELETE each, and a backlog can take minutes) and transactions that wait on the object store with
+  // nothing running (the cold archive writes and reads back a day's segment under the operator lock), so its statement
+  // and idle-in-transaction clocks are longer than a request's; the lock clock stays the default. The
+  // STACK_DB_*_TIMEOUT_MS variables still override them.
+  const db = createDb(DATABASE_URL, ext ? ext.dbSchema : engineSchema, {
+    timeouts: { statementTimeoutMs: WORKER_TRANSACTION_CLOCK_MS, idleInTransactionTimeoutMs: WORKER_TRANSACTION_CLOCK_MS },
+  }) as unknown as WorkerDb;
   // Up before anything can wait on the database or Redis, so a provider that is away keeps the worker alive (and visible to the
   // platform, with the provider named in /health) while it waits, instead of exiting it and using up its restarts.
   startHealthServer(bootState);
@@ -279,18 +289,18 @@ async function startWorker<Parts extends object = object>(ext: WorkerExtension<P
   };
   tickWatchdog.feed();
 
-  // Run immediately, then on interval
-  await watchedPoll();
-  startGuardedInterval(watchedPoll, POLL_INTERVAL_MS);
-
-  // Graceful shutdown
-  const shutdown = () => {
-    console.log('Worker shutting down...');
-    process.exit(0);
-  };
-
+  // Graceful shutdown: on SIGTERM or SIGINT nothing new is scheduled and the tick in flight is waited for, up to a
+  // deadline under the deployment's kill timeout, before the process exits. Registered before the first tick, so a stop during it
+  // waits for it too.
+  const lifecycle = createGracefulShutdown({ exit: (code) => process.exit(code) });
+  const shutdown = (signal: NodeJS.Signals) => void lifecycle.shutdown(signal);
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  const trackedPoll = () => lifecycle.track(watchedPoll);
+
+  // Run immediately, then on interval
+  await trackedPoll();
+  lifecycle.onStop(startGuardedInterval(trackedPoll, POLL_INTERVAL_MS));
 }
 
 /** Runs the worker. A Redis outage during startup waits and retries; any other failure stops the worker. */

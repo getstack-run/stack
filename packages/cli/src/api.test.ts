@@ -59,6 +59,34 @@ describe('requestApi() bearer option', () => {
   });
 });
 
+describe('the time limit of an API call', () => {
+  /** A server that never answers: the call ends only when its signal aborts it. */
+  const silent = () => vi.fn((_url: string, init: RequestInit = {}) => new Promise<Response>((_resolve, reject) => {
+    init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+  }));
+
+  it('is set on every call without being asked for', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { requestApi } = await import('./api.js');
+    await requestApi('GET', '/v1/agents');
+    expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('ends a call that gets no answer with an error naming the method and path', async () => {
+    vi.stubGlobal('fetch', silent());
+    const { requestApi } = await import('./api.js');
+    await expect(requestApi('GET', '/v1/agents', { timeoutMs: 30 })).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT', method: 'GET', path: '/v1/agents' });
+  });
+
+  it('prints the timeout plainly and exits 1 through api()', async () => {
+    vi.stubGlobal('fetch', silent());
+    const { api } = await import('./api.js');
+    await expect(api('POST', '/v1/agents', { body: {}, timeoutMs: 30 })).rejects.toThrow('__exit__:1');
+    expect(stderrChunks.join('')).toMatch(/did not answer POST \/v1\/agents within 0\.03 s/);
+  });
+});
+
 describe('api() 403 handling', () => {
   it('prints a read-only-token hint on 403 and exits 1', async () => {
     vi.stubGlobal(

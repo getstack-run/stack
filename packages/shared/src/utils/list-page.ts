@@ -29,9 +29,11 @@ export interface SortedPage<T> {
   next_cursor: string | null;
 }
 
-const encodeCursor = (key: string, id: string): string => Buffer.from(JSON.stringify([key, id]), 'utf8').toString('base64url');
+/** The cursor of a list position: the key and id of the last item of a page. A store that pages in SQL makes the same one. */
+export const encodeListCursor = (key: string, id: string): string => Buffer.from(JSON.stringify([key, id]), 'utf8').toString('base64url');
 
-function decodeCursor(cursor: string): [string, string] {
+/** The key and id a cursor names; `ListCursorError` for anything `encodeListCursor` did not make. */
+export function decodeListCursor(cursor: string): [string, string] {
   try {
     const parsed: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
     if (Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === 'string' && typeof parsed[1] === 'string') return [parsed[0], parsed[1]];
@@ -50,7 +52,7 @@ export function pageSorted<T>(items: readonly T[], spec: ListPageSpec<T>): Sorte
   const sorted = [...items].sort(order);
   let from = 0;
   if (spec.after !== undefined) {
-    const [key, id] = decodeCursor(spec.after);
+    const [key, id] = decodeListCursor(spec.after);
     from = sorted.findIndex((item) => direction * (compare(spec.key(item), key) || compare(spec.id(item), id)) > 0);
     if (from === -1) from = sorted.length;
   }
@@ -58,7 +60,7 @@ export function pageSorted<T>(items: readonly T[], spec: ListPageSpec<T>): Sorte
   const last = page[page.length - 1];
   return {
     items: page,
-    next_cursor: from + limit < sorted.length && last ? encodeCursor(spec.key(last), spec.id(last)) : null,
+    next_cursor: from + limit < sorted.length && last ? encodeListCursor(spec.key(last), spec.id(last)) : null,
   };
 }
 

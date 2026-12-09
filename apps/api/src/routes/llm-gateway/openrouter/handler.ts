@@ -46,6 +46,7 @@ import { beginAgentRuntime } from '../../../lib/agent-runtime.js';
 import { decideControl } from '../../../lib/control-decision.js';
 import { controlTargets, usdAmount } from '../../../lib/control-socket/targets.js';
 import { llmResponseText, recordLlmResponseProvenance } from '../../../lib/provenance.js';
+import type { UpstreamOutage } from '../../../lib/model-access-policy.js';
 import {
   completeRuntimeAuthorityUse,
   isEnforcedRuntimeAuthority,
@@ -160,22 +161,23 @@ async function keyRefusal(answer: UpstreamAnswer): Promise<{ keyRefused: boolean
  * insufficient credits and `error.metadata.limit_source` that tells the cases apart (https://openrouter.ai/docs/api_reference/errors-and-debugging and
  * https://openrouter.ai/docs/api_reference/limits, read 1 Dec 2026); what each source means is the deployment's to decide.
  */
-function tellOfFundsRefusal(services: Pick<Services, 'modelAccessPolicy'>, status: number, limitSource: string | null): void {
+function tellOfFundsRefusal(services: Pick<Services, 'modelAccessPolicy'>, status: number, limitSource: string | null): UpstreamOutage | null {
   try {
-    services.modelAccessPolicy.onUpstreamFundsRefusal?.({ status, limitSource });
+    return services.modelAccessPolicy.onUpstreamFundsRefusal?.({ status, limitSource }) ?? null;
   } catch {
     // A failing hook is no reason to change the answer.
+    return null;
   }
 }
 
 /** An answer of STACK's own key's account (no credit, a revoked key, a limit) is STACK's to carry, never the agent's to read. */
-function providerUnavailable(): StackError {
+function providerUnavailable(outage: UpstreamOutage | null = null): StackError {
   return new StackError(
-    "This service is briefly unavailable on STACK's side. Nothing was charged and your budget is unchanged; retry in a few minutes.",
+    outage?.message ?? "This service is briefly unavailable on STACK's side. Nothing was charged and your budget is unchanged; retry in a few minutes.",
     'PROVIDER_CAPACITY_UNAVAILABLE',
     503,
     { provider: 'openrouter' },
-    { stackSide: true },
+    { stackSide: true, ...(outage ? { refusedBy: outage.refusedBy } : {}) },
   );
 }
 
@@ -314,23 +316,24 @@ export function makeOpenRouterHandler(services: Services, deps: OpenRouterHandle
           const peeked = await keyRefusal(answer);
           answer = peeked.answer;
           if (peeked.keyRefused) {
-            tellOfFundsRefusal(services, answer.status, peeked.limitSource);
+            const outage = tellOfFundsRefusal(services, answer.status, peeked.limitSource);
             answer.cancel();
             request.log.error({ status: answer.status }, '[openrouter] STACK key limit reached at OpenRouter');
-            throw providerUnavailable();
+            throw providerUnavailable(outage);
           }
         }
         if (account && (answer.status === 401 || answer.status === 402)) {
           // A 402 says in its body whether the credits or the key's own limit ran out (or a transient in-flight budget): the deployment is told.
+          let outage: UpstreamOutage | null = null;
           if (answer.status === 402) {
             const peeked = await keyRefusal(answer);
             answer = peeked.answer;
-            tellOfFundsRefusal(services, answer.status, peeked.limitSource);
+            outage = tellOfFundsRefusal(services, answer.status, peeked.limitSource);
           }
           // STACK's own key was refused or is out of credit: the agent is told it is STACK's to carry, nothing of the key's state.
           answer.cancel();
           request.log.error({ status: answer.status }, '[openrouter] STACK key refused by OpenRouter');
-          throw providerUnavailable();
+          throw providerUnavailable(outage);
         }
       } catch (err) {
         // The call never ran: the hold is given back. Once it has run, settling it is what gives back or charges the hold.

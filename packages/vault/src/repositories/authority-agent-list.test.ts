@@ -42,4 +42,14 @@ describe('agent authority database query', () => {
     expect(query.sql).not.toMatch(/"passports"|"expires_at" [<>]|"revoked_at" is null/);
     expect(query.params).toEqual(['op_one', 'op_one', 'agt_one', 11, 20]);
   });
+  it('pages the account-wide use list in SQL, newest first with a stable tie-break', async () => {
+    const queries: Array<{ sql: string; params: unknown[] }> = [];
+    const db = drizzle(async (sql, params) => { queries.push({ sql, params }); return { rows: [] }; });
+    const repo = new AuthorityRepository(db as unknown as Database);
+    const result = await repo.listAuthorityUses('op_one', 3, 20);
+    expect(result).toEqual({ uses: [], has_more: false });
+    expect(queries).toHaveLength(1);
+    expect(queries[0]!.sql).toMatch(/where .*operator_id.*order by .*created_at.* desc.*id.* asc.*limit .*offset /);
+    expect(queries[0]!.params).toEqual(['op_one', 21, 40]);
+  });
 });

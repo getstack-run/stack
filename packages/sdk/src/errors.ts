@@ -805,3 +805,26 @@ export function apiError(message: string, code: string, status: number, details?
       return new StackError(message, code, status, details);
   }
 }
+
+/**
+ * A request to STACK got no answer within its time limit (`ClientOptions.timeoutMs`, or the call's own `timeoutMs`), so the
+ * SDK stopped waiting. `REQUEST_TIMEOUT`, status 0. STACK may still have received and carried out a request that changes
+ * something: read the state back, or retry with the same idempotency key or authority request id, before doing it again.
+ */
+export class RequestTimeoutError extends StackError {
+  constructor(
+    readonly method: string,
+    readonly path: string,
+    readonly timeoutMs: number,
+    details?: unknown,
+    message?: string,
+  ) {
+    super(
+      message ?? `STACK did not answer ${method} ${path} within ${timeoutMs / 1000} s, so the request was abandoned. A request that changes something may still have been carried out: check before you repeat it, or raise timeoutMs for a call that takes longer.`,
+      'REQUEST_TIMEOUT',
+      0,
+      details,
+    );
+    this.name = 'RequestTimeoutError';
+  }
+}

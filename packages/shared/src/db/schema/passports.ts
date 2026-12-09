@@ -66,5 +66,9 @@ export const passports = pgTable(
     index('passport_session_idx').on(table.session_id),
     uniqueIndex('passports_jti_operator_idx').on(table.jti, table.operator_id),
     check('passports_checkout_status_check', sql`${table.checkout_status} IN ('clean', 'flagged', 'blocked')`),
+    // The worker's checkpoint_silence and expired_no_checkout scan (migration 0268).
+    index('passports_checkpoint_scan_idx')
+      .on(table.expires_at)
+      .where(sql`${table.revoked_at} IS NULL AND ${table.checked_out_at} IS NULL AND ${table.checkpoint_interval_seconds} > 0`),
   ],
 );

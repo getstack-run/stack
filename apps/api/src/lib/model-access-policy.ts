@@ -58,9 +58,10 @@ export interface ModelAccessPolicy {
   /**
    * OpenRouter refused a call that ran on the deployment's own key with a 402, or a 403 that names a limit (`limitSource` is
    * `error.metadata.limit_source`, or null when the body names none). Called for the deployment's own key only, never a customer's.
-   * A deployment with someone to tell implements it; it must not throw and the caller's answer does not change.
+   * A deployment with someone to tell implements it; it must not throw. When it counts the refusal as its own outage it answers the
+   * name and the words the caller is answered with (`UpstreamOutage`); otherwise the caller's answer does not change.
    */
-  onUpstreamFundsRefusal?(refusal: { status: number; limitSource: string | null }): void;
+  onUpstreamFundsRefusal?(refusal: { status: number; limitSource: string | null }): UpstreamOutage | void;
 }
 
 /** Every call runs on the customer's own connection; there is no key of the deployment's to lend. */
@@ -82,3 +83,12 @@ export const CUSTOMER_KEY_ONLY: ModelAccessPolicy = {
     return false;
   },
 };
+
+/**
+ * The deployment's answer to an upstream refusal it counts as its own outage (its account there cannot pay): the outside service's
+ * name for `StackError.refusedBy` and the words the caller is answered with. No answer: the refusal is answered as before.
+ */
+export interface UpstreamOutage {
+  refusedBy: string;
+  message: string;
+}

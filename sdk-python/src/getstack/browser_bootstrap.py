@@ -33,6 +33,8 @@ from typing import Any
 
 import httpx
 
+from ._atomic import write_text_atomic
+
 DEFAULT_AUTH_TIMEOUT_S = 5 * 60  # matches the auth-code TTL
 
 
@@ -205,12 +207,8 @@ def browser_bootstrap(base_url: str) -> dict[str, Any]:
             "refresh_expires_at": int(time.time()) + 90 * 24 * 60 * 60,
             "scope": scope,
         }
-        # Created readable by the owner only: the refresh token is a bearer secret.
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf8") as stream:
-            stream.write(json.dumps(stored, indent=2))
-        with contextlib.suppress(OSError):
-            os.chmod(path, 0o600)
+        # Readable by the owner only (the refresh token is a bearer secret) and written whole through a rename.
+        write_text_atomic(path, json.dumps(stored, indent=2))
 
         sys.stderr.write(f"  Signed in. Credentials saved to {path}\n\n")
 

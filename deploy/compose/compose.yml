@@ -9,7 +9,11 @@
 #
 # Everything an operator sets is in .env (see env.example); every secret is a
 # file under ./secrets, mounted read-only and read through NAME_FILE settings.
-# Postgres and Redis are on a private network and publish no port. For a real
+# Postgres and Redis are on a private network and publish no port; Redis asks
+# for a password (secrets/redis-password, in the URL of secrets/redis-url). The
+# archive is on a network of its own that only the API, the worker and the
+# bucket step join. Every service has a memory and CPU limit, each one a .env
+# setting (env.example, "Limits"). For a real
 # deployment, point DATABASE_URL and the archive at managed services instead
 # and delete the services you replace; nothing else changes.
 
@@ -23,7 +27,8 @@ x-engine-env: &engine-env
   STACK_MCP_BASE_URL: ${STACK_MCP_BASE_URL:-}
   STACK_ISSUER: ${STACK_ISSUER:-}
   STACK_SECURITY_CONTACT: ${STACK_SECURITY_CONTACT:-}
-  REDIS_URL: redis://redis:6379
+  # redis://:<password>@redis:6379, written by init-secrets.sh from secrets/redis-password.
+  REDIS_URL_FILE: /run/secrets/redis-url
   DATABASE_URL_FILE: /run/secrets/database-url
   API_KEY_PEPPER_FILE: /run/secrets/api-key-pepper
   STACK_KEY_FILE: /run/secrets/stack-kek
@@ -53,6 +58,7 @@ x-engine-env: &engine-env
 
 x-engine-secrets: &engine-secrets
   - database-url
+  - redis-url
   - api-key-pepper
   - stack-kek
   - session-signing-key
@@ -81,6 +87,8 @@ services:
     secrets: [postgres-password]
     volumes: [postgres-data:/var/lib/postgresql/data]
     networks: [backend]
+    mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
+    cpus: ${POSTGRES_CPUS:-1.0}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U stack -d stack"]
       interval: 5s
@@ -89,27 +97,46 @@ services:
 
   # Valkey (BSD-3-Clause) speaks the Redis protocol the engine uses and puts no limit on how it is used. The
   # service keeps the name `redis` because that is the address in REDIS_URL.
+  # It asks for the password in secrets/redis-password. The password goes into a config file on a tmpfs, readable
+  # by the server's own user only, never onto a command line; the image's entrypoint then starts the server as
+  # that user, as it does without a password. With no password file the container does not start.
   redis:
     image: valkey/valkey:8.1.10-alpine
     restart: unless-stopped
-    command: ["valkey-server", "--appendonly", "yes"]
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 &&
+        test -s /run/secrets/redis-password &&
+        printf 'requirepass %s\n' "$$(cat /run/secrets/redis-password)" > /tmp/valkey.conf &&
+        chown valkey /tmp/valkey.conf &&
+        exec docker-entrypoint.sh valkey-server /tmp/valkey.conf --appendonly yes
+    secrets: [redis-password]
+    tmpfs: [/tmp]
     volumes: [redis-data:/data]
     networks: [backend]
+    mem_limit: ${REDIS_MEM_LIMIT:-512m}
+    cpus: ${REDIS_CPUS:-0.5}
     healthcheck:
-      test: ["CMD", "valkey-cli", "ping"]
+      test: ["CMD-SHELL", "VALKEYCLI_AUTH=\"$$(cat /run/secrets/redis-password)\" REDISCLI_AUTH=\"$$(cat /run/secrets/redis-password)\" valkey-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 20
 
   # S3-compatible store for the audit archive (SeaweedFS, Apache-2.0). Any
   # S3 store works: point AUDIT_ARCHIVE_* at it and delete these two services.
+  # It is on the `archive` network alone, which only the API, the worker and the
+  # bucket step join: the MCP server, migrations, Postgres and Redis cannot reach it.
   archive:
     image: ${ARCHIVE_IMAGE:-chrislusf/seaweedfs:4.48}
     restart: unless-stopped
     command: ["server", "-dir=/data", "-s3", "-s3.config=/run/secrets/archive-s3-config"]
     secrets: [archive-s3-config]
     volumes: [archive-data:/data]
-    networks: [backend]
+    networks: [archive]
+    mem_limit: ${ARCHIVE_MEM_LIMIT:-512m}
+    cpus: ${ARCHIVE_CPUS:-0.5}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9333/cluster/status"]
       interval: 5s
@@ -123,6 +150,10 @@ services:
     command: ["stack-engine", "archive", "init"]
     environment: *engine-env
     secrets: *engine-secrets
+    # It talks to the archive and nothing else.
+    networks: [archive]
+    mem_limit: ${ENGINE_JOB_MEM_LIMIT:-512m}
+    cpus: ${ENGINE_JOB_CPUS:-0.5}
     depends_on:
       archive: { condition: service_healthy }
 
@@ -134,6 +165,8 @@ services:
     command: ["node", "apps/api/dist/db/migrate.js"]
     environment: *engine-env
     secrets: *engine-secrets
+    mem_limit: ${ENGINE_JOB_MEM_LIMIT:-512m}
+    cpus: ${ENGINE_JOB_CPUS:-0.5}
     depends_on:
       postgres: { condition: service_healthy }
 
@@ -142,6 +175,9 @@ services:
     image: ${STACK_ENGINE_API_IMAGE:-ghcr.io/getstack-run/stack-engine-api}:${STACK_ENGINE_VERSION:-0.1.0}
     environment: *engine-env
     secrets: *engine-secrets
+    networks: [backend, archive]
+    mem_limit: ${API_MEM_LIMIT:-1g}
+    cpus: ${API_CPUS:-1.0}
     ports: ["${STACK_BIND:-127.0.0.1}:8080:8080"]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -159,6 +195,11 @@ services:
     image: ${STACK_ENGINE_WORKER_IMAGE:-ghcr.io/getstack-run/stack-engine-worker}:${STACK_ENGINE_VERSION:-0.1.0}
     environment: *engine-env
     secrets: *engine-secrets
+    networks: [backend, archive]
+    mem_limit: ${WORKER_MEM_LIMIT:-1g}
+    cpus: ${WORKER_CPUS:-1.0}
+    # On a stop the worker waits up to 25 seconds for the tick in flight; this gives it that before the kill.
+    stop_grace_period: 30s
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -183,6 +224,8 @@ services:
       OAUTH_ENABLED: ${OAUTH_ENABLED:-false}
       MCP_ELICITATION_ATTESTATION_KEY_FILE: /run/secrets/mcp-attestation-key
     secrets: [mcp-attestation-key]
+    mem_limit: ${MCP_MEM_LIMIT:-512m}
+    cpus: ${MCP_CPUS:-0.5}
     ports: ["${STACK_BIND:-127.0.0.1}:3001:3001"]
     depends_on:
       api: { condition: service_healthy }
@@ -194,6 +237,8 @@ services:
 
 networks:
   backend: {}
+  # The archive's own network (see the archive service).
+  archive: {}
 
 volumes:
   postgres-data: {}
@@ -203,6 +248,8 @@ volumes:
 secrets:
   database-url: { file: ./secrets/database-url }
   postgres-password: { file: ./secrets/postgres-password }
+  redis-password: { file: ./secrets/redis-password }
+  redis-url: { file: ./secrets/redis-url }
   api-key-pepper: { file: ./secrets/api-key-pepper }
   stack-kek: { file: ./secrets/stack-kek }
   session-signing-key: { file: ./secrets/session-signing-key.pem }

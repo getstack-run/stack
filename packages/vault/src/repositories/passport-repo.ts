@@ -5,6 +5,7 @@ import {
   agents,
   NotFoundError,
   passports,
+  securityEvents,
 } from '@stack/shared';
 
 type DbTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -292,35 +293,62 @@ export class PassportRepository {
     });
   }
 
-  /** Find enforced/logged passports that are overdue for checkpoints */
-  async findCheckpointOverdue() {
-    const now = new Date();
-    // Active passports with checkpoint_interval set (enforced mode)
-    return this.db.query.passports.findMany({
-      where: and(
+  /**
+   * Passports overdue for a checkpoint that have no `checkpoint_silence` event yet: not revoked, not checked out, not
+   * expired, with a checkpoint interval, and silent (since the last checkpoint, else since issue) for more than twice
+   * that interval. The overdue test, the anti-join on the events already raised and the bound are all in SQL, and only
+   * the columns the signal needs are read; the oldest silence comes first, so a backlog drains over several ticks.
+   */
+  async findCheckpointSilent(opts: { limit: number; now?: Date }) {
+    const now = opts.now ?? new Date();
+    const lastActivity = sql`COALESCE(${passports.last_checkpoint_at}, ${passports.issued_at})`;
+    return this.db
+      .select({
+        jti: passports.jti,
+        operator_id: passports.operator_id,
+        agent_id: passports.agent_id,
+        checkpoint_interval_seconds: passports.checkpoint_interval_seconds,
+        last_activity_at: sql<Date>`${lastActivity}`.mapWith(passports.issued_at),
+      })
+      .from(passports)
+      .where(and(
         isNull(passports.revoked_at),
         isNull(passports.checked_out_at),
         gt(passports.expires_at, now),
-        // has a checkpoint interval set (enforced agents)
         gt(passports.checkpoint_interval_seconds, 0),
-      ),
-    });
+        sql`${lastActivity} < ${now.toISOString()}::timestamptz - make_interval(secs => ${passports.checkpoint_interval_seconds} * 2)`,
+        sql`NOT EXISTS (SELECT 1 FROM ${securityEvents} WHERE ${securityEvents.passport_jti} = ${passports.jti} AND ${securityEvents.signal_type} = 'checkpoint_silence')`,
+      ))
+      .orderBy(lastActivity)
+      .limit(opts.limit);
   }
 
-  /** Find passports that expired recently without checkout */
-  async findExpiredWithoutCheckout(sinceHoursAgo: number = 24) {
-    const now = new Date();
-    const since = new Date(now.getTime() - sinceHoursAgo * 60 * 60 * 1000);
-    return this.db.query.passports.findMany({
-      where: and(
+  /**
+   * Passports with a checkpoint interval (enforced or logged; standard ones need no checkout) that expired within the
+   * last `sinceHoursAgo` hours without a checkout and have no `expired_no_checkout` event yet. Filtered, anti-joined and
+   * bounded in SQL; the earliest expiry comes first.
+   */
+  async findExpiredWithoutCheckout(opts: { sinceHoursAgo: number; limit: number; now?: Date }) {
+    const now = opts.now ?? new Date();
+    const since = new Date(now.getTime() - opts.sinceHoursAgo * 60 * 60 * 1000);
+    return this.db
+      .select({
+        jti: passports.jti,
+        operator_id: passports.operator_id,
+        agent_id: passports.agent_id,
+        expires_at: passports.expires_at,
+      })
+      .from(passports)
+      .where(and(
         isNull(passports.revoked_at),
         isNull(passports.checked_out_at),
         lt(passports.expires_at, now),
         gt(passports.expires_at, since),
-        // has intent (enforced/logged) — standard passports don't need checkout
         gt(passports.checkpoint_interval_seconds, 0),
-      ),
-    });
+        sql`NOT EXISTS (SELECT 1 FROM ${securityEvents} WHERE ${securityEvents.passport_jti} = ${passports.jti} AND ${securityEvents.signal_type} = 'expired_no_checkout')`,
+      ))
+      .orderBy(passports.expires_at)
+      .limit(opts.limit);
   }
 
   /** Revoke only passports that carry a specific identity claim */

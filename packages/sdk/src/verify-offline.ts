@@ -42,7 +42,9 @@ export interface VerifyOfflineOptions {
   /**
    * JWKS source. Exactly one of:
    *   - `jwksUrl`   — a URL to `/v1/.well-known/jwks.json`; keys are
-   *                   fetched once and cached per process.
+   *                   fetched once and cached per process. It must be
+   *                   https, except on localhost, 127.0.0.1 and [::1]:
+   *                   keys fetched in the clear could be swapped on the way.
    *   - `publicJwk` — a pre-fetched public key for fully air-gapped
    *                   verification (no network at verify time, ever).
    */
@@ -61,14 +63,38 @@ export interface VerifyOfflineOptions {
 const DEFAULT_ISSUER = 'getstack.run';
 const DEFAULT_AUDIENCE = 'stack:passport';
 
+/**
+ * The longest a passport may live, `exp - iat`, in seconds: STACK issues none longer. It equals
+ * `PASSPORT_MAX_TTL_SECONDS` in `@stack/shared`, kept here because the published SDK does not depend on that
+ * package (a test holds the two equal). A longer token was not issued by STACK's rules and is refused.
+ */
+export const PASSPORT_MAX_TTL_SECONDS = 60 * 60;
+
+/** Hosts a JWKS may be fetched from over plain http: this machine only. */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The JWKS URL, refused unless it is https or plain http on this machine. */
+function assertJwksUrl(raw: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('verifyPassportOffline: jwksUrl is not a valid URL');
+  }
+  if (url.protocol === 'https:') return url;
+  if (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname.toLowerCase())) return url;
+  throw new Error('verifyPassportOffline: jwksUrl must be https (plain http only on localhost, 127.0.0.1 or [::1])');
+}
+
 // Cache remote JWKS resolvers per URL so repeat verifies share the key cache.
 const remoteJwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
 function getRemoteJwks(url: string) {
-  let cached = remoteJwksCache.get(url);
+  const checked = assertJwksUrl(url);
+  let cached = remoteJwksCache.get(checked.href);
   if (!cached) {
-    cached = createRemoteJWKSet(new URL(url));
-    remoteJwksCache.set(url, cached);
+    cached = createRemoteJWKSet(checked);
+    remoteJwksCache.set(checked.href, cached);
   }
   return cached;
 }
@@ -78,7 +104,8 @@ function getRemoteJwks(url: string) {
  *
  * This function never calls the STACK API for revocation, freshness, or
  * any other status. It is strictly cryptographic: signature, issuer,
- * audience, and expiry.
+ * audience, expiry, and a lifetime (`exp - iat`) of at most
+ * `PASSPORT_MAX_TTL_SECONDS`.
  *
  * For downstream services that need to reject revoked passports, combine
  * this with a short-window cache against `/v1/passports/verify` (which
@@ -99,6 +126,8 @@ export async function verifyPassportOffline(
   if (options.jwksUrl && options.publicJwk) {
     throw new Error('verifyPassportOffline: pass only one of jwksUrl or publicJwk');
   }
+  // Checked before anything is fetched.
+  if (options.jwksUrl) assertJwksUrl(options.jwksUrl);
 
   const verifyOpts = {
     issuer: options.issuer ?? DEFAULT_ISSUER,
@@ -116,6 +145,9 @@ export async function verifyPassportOffline(
   if (!payload.jti || !payload.sub || !payload.iss || !payload.aud
     || typeof payload.iat !== 'number' || typeof payload.exp !== 'number') {
     throw new Error('verifyPassportOffline: token missing required claims');
+  }
+  if (payload.exp <= payload.iat || payload.exp - payload.iat > PASSPORT_MAX_TTL_SECONDS) {
+    throw new Error('verifyPassportOffline: token lifetime exceeds the passport maximum');
   }
 
   const stk = parseStackClaims(payload['stk']);

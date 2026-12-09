@@ -42,6 +42,27 @@ export class AgentRepository {
     });
   }
 
+  /**
+   * One page of the operator's agents in the list's order: by name, then id, compared byte by byte (`COLLATE "C"`, the
+   * order JavaScript's string comparison gives for the ASCII names and ids agents have), strictly after `after`. With
+   * `viewerAgentId` (an agent reading its teammates) a retired agent is left out unless it is the viewer itself.
+   */
+  async pageByOperator(operatorId: string, input: {
+    limit: number;
+    after?: { name: string; id: string } | undefined;
+    viewerAgentId?: string | undefined;
+  }) {
+    const nameKey = sql`${agents.name} collate "C"`;
+    const idKey = sql`${agents.id} collate "C"`;
+    return this.db.select().from(agents).where(and(
+      eq(agents.operator_id, operatorId),
+      input.viewerAgentId !== undefined
+        ? sql`(${agents.id} = ${input.viewerAgentId} or ${agents.status} <> 'revoked')`
+        : undefined,
+      input.after !== undefined ? sql`(${nameKey}, ${idKey}) > (${input.after.name}, ${input.after.id})` : undefined,
+    )).orderBy(nameKey, idKey).limit(input.limit);
+  }
+
   /** The live agent of this name: a retired (revoked) agent does not hold its name (the index is over the live ones). */
   async findByOperatorAndName(operatorId: string, name: string) {
     return this.db.query.agents.findFirst({

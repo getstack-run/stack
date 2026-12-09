@@ -97,7 +97,7 @@ export function registerProviderOAuthRoutes(app: FastifyInstance, services: Serv
       outcome: 'success',
       duration_ms: Date.now() - startedAt,
     });
-    services.analytics.fireOnce(request.operatorId, 'first_service_connected', {
+    void services.analytics.fireOnce(request.operatorId, 'first_service_connected', {
       service_id: result.connectionId,
       kind: 'oauth',
     });

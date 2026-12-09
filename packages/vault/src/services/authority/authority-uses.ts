@@ -4,6 +4,23 @@ import type { AuthorityServiceDeps } from './contracts.js';
 import { AuthorityCore } from './core.js';
 import { safePresentation, safeUse } from './redaction.js';
 
+/** The page size a list of authority uses falls back to, and the most one page may carry. */
+export const AUTHORITY_USE_PAGE_DEFAULT = 20;
+export const AUTHORITY_USE_PAGE_MAX = 50;
+
+function assertAuthorityPage(page: number, limit: number): void {
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    page > 100_000 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > AUTHORITY_USE_PAGE_MAX
+  ) {
+    throw new ForbiddenError('invalid authority page');
+  }
+}
+
 export class AuthorityUseQueryService {
   private readonly deps: AuthorityServiceDeps;
 
@@ -11,8 +28,15 @@ export class AuthorityUseQueryService {
     this.deps = core.deps;
   }
 
-  async listAuthorityUses(operatorId: string) {
-    return (await this.deps.repo.listAuthorityUses(operatorId)).map((row) => safeUse(row));
+  async listAuthorityUses(operatorId: string, page = 1, limit = AUTHORITY_USE_PAGE_DEFAULT) {
+    assertAuthorityPage(page, limit);
+    const result = await this.deps.repo.listAuthorityUses(operatorId, page, limit);
+    return {
+      uses: result.uses.map((row) => safeUse(row)),
+      page,
+      limit,
+      has_more: result.has_more,
+    };
   }
 
   async listAgentAuthorityUses(
@@ -22,16 +46,7 @@ export class AuthorityUseQueryService {
     limit: number,
     binding?: { id: string; version: number },
   ) {
-    if (
-      !Number.isSafeInteger(page) ||
-      page < 1 ||
-      page > 100_000 ||
-      !Number.isSafeInteger(limit) ||
-      limit < 1 ||
-      limit > 50
-    ) {
-      throw new ForbiddenError('invalid authority page');
-    }
+    assertAuthorityPage(page, limit);
     const result = await this.deps.repo.listAgentAuthorityUses(
       operatorId,
       agentId,

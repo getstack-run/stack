@@ -1,10 +1,14 @@
 import { StackError } from './errors.js';
+import { writeFileAtomic } from './atomic-file.js';
 // Shared read/write helpers for ~/.stack/credentials.json.
 //
 // Same file the CLI's `auth login` writes; same file the SDK's
 // browser-bootstrap writes. Read by client.ts on every static-bearer
 // resolve. Centralized here so the on-disk shape stays consistent
 // across all three writers.
+
+// The CLI imports this subpath; it writes its other secret files (an agent's private key) the same way.
+export { writeFileAtomic, type AtomicWriteOptions } from './atomic-file.js';
 
 export interface StoredCredentials {
   client_id: string;
@@ -44,18 +48,9 @@ export async function readCredentialsFile(dir?: string): Promise<StoredCredentia
 }
 
 export async function writeCredentialsFile(creds: StoredCredentials, dir?: string): Promise<void> {
-  const { mkdir, writeFile, chmod } = await import('node:fs/promises');
-  const { dirname } = await import('node:path');
-  const path = await credentialsFilePath(dir);
-  await mkdir(dirname(path), { recursive: true });
-  // Created readable by the owner only: the refresh token is a bearer secret, and a file made with the default mode is
-  // readable by others until the chmod below runs.
-  await writeFile(path, JSON.stringify(creds, null, 2), { encoding: 'utf8', mode: 0o600 });
-  try {
-    await chmod(path, 0o600);
-  } catch {
-    /* Windows / unsupported FS — default ACL on %USERPROFILE%\.stack is user-scoped */
-  }
+  // Readable by the owner only (the refresh token is a bearer secret), and written whole through a rename: a reader that met a
+  // half-written file would take it for no sign-in at all, and a failed write must leave the old sign-in in place.
+  await writeFileAtomic(await credentialsFilePath(dir), JSON.stringify(creds, null, 2), { mode: 0o600 });
 }
 
 export const LOCK_ACQUIRE_TIMEOUT_MS = 5_000;

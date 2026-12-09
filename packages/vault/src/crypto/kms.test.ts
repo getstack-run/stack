@@ -1148,3 +1148,54 @@ describe('KmsService envelope v3 (one data key per account and purpose)', () => 
     expect(provider.generated).toBe(3);
   });
 });
+
+describe('KmsService.isUnderCurrentKey (the CMEK migration\'s verification)', () => {
+  const CUSTOMER = 'arn:aws:kms:eu-north-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab';
+  let status: 'none' | 'migrating' | 'active' | 'revoking' | 'revoked';
+  function build(defaultKeyId = 'PLATFORM') {
+    return new KmsService({
+      provider: new CountingProvider(),
+      defaultKeyId,
+      resolveOperatorKey: async () => ({ keyArn: CUSTOMER, status }),
+    });
+  }
+  const ctx = { operator_id: 'op_a', purpose: 'probe' };
+
+  it('reads an envelope or a direct blob under the platform key as not yet under a customer key, and one under it as done', async () => {
+    const kms = build();
+    status = 'none';
+    const platformEnvelope = (await kms.encrypt('x', ctx)).ciphertext;
+    const platformDirect = (await kms.encryptDirect(Buffer.from('x'), { operatorId: 'op_a', context: ctx })).toString('base64');
+    status = 'migrating';
+    const customerEnvelope = (await kms.encrypt('x', ctx)).ciphertext;
+    const customerDirect = (await kms.encryptDirect(Buffer.from('x'), { operatorId: 'op_a', context: ctx })).toString('base64');
+    expect(await kms.isUnderCurrentKey('op_a', platformEnvelope, 'envelope')).toBe(false);
+    expect(await kms.isUnderCurrentKey('op_a', platformDirect, 'direct')).toBe(false);
+    expect(await kms.isUnderCurrentKey('op_a', customerEnvelope, 'envelope')).toBe(true);
+    expect(await kms.isUnderCurrentKey('op_a', customerDirect, 'direct')).toBe(true);
+
+    // Going back: the customer's ciphertext is not under the platform key, the platform's is.
+    status = 'revoking';
+    expect(await kms.isUnderCurrentKey('op_a', customerEnvelope, 'envelope')).toBe(false);
+    expect(await kms.isUnderCurrentKey('op_a', customerDirect, 'direct')).toBe(false);
+    expect(await kms.isUnderCurrentKey('op_a', platformEnvelope, 'envelope')).toBe(true);
+    expect(await kms.isUnderCurrentKey('op_a', platformDirect, 'direct')).toBe(true);
+  });
+
+  it('answers an unreadable envelope as not under the key, and a revoked key as CMEK_REVOKED', async () => {
+    const kms = build();
+    status = 'migrating';
+    expect(await kms.isUnderCurrentKey('op_a', 'not-an-envelope', 'envelope')).toBe(false);
+    status = 'revoked';
+    await expect(kms.isUnderCurrentKey('op_a', 'anything', 'envelope')).rejects.toMatchObject({ code: 'CMEK_REVOKED' });
+  });
+
+  it('refuses to answer for a customer key that carries no key reference', async () => {
+    const kms = new KmsService({
+      provider: new CountingProvider(),
+      defaultKeyId: 'PLATFORM',
+      resolveOperatorKey: async () => ({ keyArn: 'bare-customer-key', status: 'migrating' }),
+    });
+    await expect(kms.isUnderCurrentKey('op_a', 'anything', 'envelope')).rejects.toThrow(/cannot be verified/);
+  });
+});

@@ -26,8 +26,12 @@ export type PostalRouting = 'routed' | 'pending' | 'unassigned';
 export type PostalItemRouting = PostalRouting | 'offered' | 'taken';
 export type PostalItemAction = 'scan' | 'forward' | 'shred';
 export type PostalActionStatus = 'requested' | 'requires_approval' | 'approved' | 'in_progress' | 'done' | 'rejected' | 'failed' | 'cancelled';
-/** `tracking_stopped`: still on its way 60 days after it was sent; STACK stopped following it, and the agent was told. */
-export type LetterState = 'submitting' | 'sent' | 'in_transit' | 'delivered' | 'returned' | 'failed' | 'cancelled' | 'tracking_stopped';
+/**
+ * `pending`: the print provider has the piece and the post office has not scanned it yet. `sent`: a letter taken before `pending`
+ * existed, until it is next read. `tracking_stopped`: still on its way 60 days after it was sent; STACK stopped following it, and
+ * the agent was told.
+ */
+export type LetterState = 'submitting' | 'pending' | 'sent' | 'in_transit' | 'delivered' | 'returned' | 'failed' | 'cancelled' | 'tracking_stopped';
 
 /** A recipient or a forwarding destination. A US address needs a two-letter state. */
 export interface PostalRecipientAddress {

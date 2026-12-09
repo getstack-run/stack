@@ -28,6 +28,8 @@ else
 fi
 
 [ -e secrets/postgres-password ] || printf '%s' "$(random)" > secrets/postgres-password
+[ -e secrets/redis-password ] || printf '%s' "$(random)" > secrets/redis-password
+[ -e secrets/redis-url ] || printf 'redis://:%s@redis:6379' "$(cat secrets/redis-password)" > secrets/redis-url
 [ -e secrets/archive-access-key ] || printf '%s' "stack$(random | head -c 12)" > secrets/archive-access-key
 [ -e secrets/archive-secret-key ] || printf '%s' "$(random)" > secrets/archive-secret-key
 [ -e secrets/mcp-attestation-key ] || printf '%s' "$(random)" > secrets/mcp-attestation-key

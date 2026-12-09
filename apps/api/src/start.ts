@@ -160,6 +160,8 @@ import { registerAgentJwksRoute } from './routes/agent-jwks.js';
 import { registerOperatorJwksRoute } from './routes/operator-jwks.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import { globalRateLimitOptions } from './middleware/global-rate-limit.js';
+import { registerRouteRateLimits } from './middleware/route-rate-limits.js';
+import { engineTrustProxy } from './config/trusted-proxies.js';
 import { registerStagingNoindex } from './middleware/staging-noindex.js';
 import { requireOperatorAdmin, requirePartner } from './middleware/require-platform.js';
 import { registerPartnerRoutes } from './routes/partner.js';
@@ -197,8 +199,10 @@ export async function startApi<H extends object = object>(ext: ApiExtension<H> |
     // trustProxy makes request.ip the leftmost X-Forwarded-For entry, and a client chooses that entry: a proxy that appends
     // to the header keeps what the client sent. A deployment therefore states the address its own infrastructure vouches for
     // (`ApiExtension.clientAddress`), and the server rewrites X-Forwarded-For to exactly that before anything reads the
-    // request (`clientAddressServerFactory`). Without one, the proxy in front must overwrite the header.
-    trustProxy: true,
+    // request (`clientAddressServerFactory`). Without one (a self-managed install), X-Forwarded-For is trusted only as far
+    // as `STACK_TRUSTED_PROXIES` says (a hop count, or the addresses of the proxies in front), and not at all when it is
+    // unset: `request.ip` is then the socket's address. An invalid value refuses the boot (`engineTrustProxy`).
+    trustProxy: engineTrustProxy(ext?.clientAddress ?? null),
     // A Passport travels in a request header and may be up to PASSPORT_TOKEN_MAX_CHARS long; Node's own 16 KB would
     // refuse a large one before any route saw it. With a client address rule the factory creates the server with the same options.
     ...(ext?.clientAddress ? { serverFactory: clientAddressServerFactory(ext.clientAddress) } : { http: API_HTTP_OPTIONS }),
@@ -246,35 +250,29 @@ export async function startApi<H extends object = object>(ext: ApiExtension<H> |
   // header is ignored. A deployment without one (`ext.forwardedClientSecrets` absent) keys
   // every call by its source address.
   //
-  // Per-route stricter caps (/v1/passports/issue 20/min etc) inherit the key. The store is
+  // Per-route stricter caps inherit the key: POST /v1/passports/issue, /v1/passports/revoke-all,
+  // /v1/identity/verify/initiate and /v1/webhooks/* 20 a minute, POST /v1/passports/verify 100 a
+  // minute; /oauth/token, /oauth/device/* and /oauth/revoke are exempt. The store is
   // in-memory and per machine, so two API machines allow about twice the cap across one
   // address's load-balanced traffic: headroom, not a bug.
+  //
+  // The plugin reads a route's `config.rateLimit` in an onRoute hook of its own, so the hook that
+  // writes the caps is added first, at the root (`registerRouteRateLimits`); added after the plugin,
+  // it runs too late and every route keeps the global limit.
+  //
+  // OAuth token + device endpoints are exempt from the global limit. During normal CLI use the
+  // operator hits /oauth/token frequently for refresh-token rotation, plus the device_authorize /
+  // device/poll cycle during interactive login; on a busy session those alone can blow the
+  // 100/min/IP global cap, and the rate-limit Error reaches Fastify's onError before the OAuth
+  // error envelope is set, so the response shape doesn't match what the CLI parses. Safe to exempt:
+  // each /oauth/token call already does its own expensive crypto/DB work (signature verify, token
+  // hash lookup, family-reuse check) so it's self-throttling, and /oauth/device/* routes are bound
+  // by the device-code TTL (15 min). A device route that declared its own cap keeps it.
+  registerRouteRateLimits(app);
   await app.register(rateLimit, globalRateLimitOptions(ext?.forwardedClientSecrets));
 
   // The hosted call relay's WebSocket plugin goes in before any route.
   if (ext) await ext.plugins(app);
-
-  // Stricter rate limits on auth-sensitive endpoints
-  app.after(() => {
-    app.addHook('onRoute', (routeOptions) => {
-      const path = routeOptions.url;
-      const method = Array.isArray(routeOptions.method) ? routeOptions.method : [routeOptions.method];
-
-      // Auth & identity endpoints
-      if (
-        (path === '/v1/passports/issue' && method.includes('POST')) ||
-        (path === '/v1/passports/verify' && method.includes('POST')) ||
-        (path === '/v1/passports/revoke-all' && method.includes('POST')) ||
-        (path === '/v1/identity/verify/initiate' && method.includes('POST')) ||
-        (path.startsWith('/v1/webhooks/') && method.includes('POST'))
-      ) {
-        routeOptions.config = {
-          ...routeOptions.config,
-          rateLimit: { max: 20, timeWindow: '1 minute' },
-        };
-      }
-    });
-  });
 
   // Capture raw body alongside parsed JSON. Webhook providers that sign with
   // HMAC over the request bytes (payment and identity providers) verify the exact bytes they
@@ -282,39 +280,6 @@ export async function startApi<H extends object = object>(ext: ApiExtension<H> |
   // for handlers that need it.
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, jsonBodyParser);
 
-
-  // OAuth token + device endpoints — RATE-LIMIT EXCLUDED.
-  //
-  // Same flap pattern as /health: during normal CLI use the operator
-  // hits /oauth/token frequently for refresh-token rotation, plus the
-  // device_authorize / device/poll cycle during interactive login. On
-  // a busy session those alone can blow the 100/min/IP global cap,
-  // surfacing as `INTERNAL_ERROR: An unexpected error occurred` in the
-  // CLI's auth-login or refresh path. Worse, the rate-limit `Error`
-  // hits Fastify's onError before the OAuth error envelope is set, so
-  // the response shape doesn't match what the CLI parses.
-  //
-  // Safe to exempt: each /oauth/token call already does its own
-  // expensive crypto/DB work (signature verify, token hash lookup,
-  // family-reuse check) so it's self-throttling. /oauth/device/*
-  // routes are bound by the device-code TTL (15 min) and re-issued
-  // device codes are independent rows; no abuse vector beyond what
-  // the platform's proxy already protects against.
-  app.after(() => {
-    app.addHook('onRoute', (routeOptions) => {
-      const path = routeOptions.url;
-      if (
-        path === '/oauth/token' ||
-        path.startsWith('/oauth/device/') ||
-        path === '/oauth/revoke'
-      ) {
-        routeOptions.config = {
-          ...routeOptions.config,
-          rateLimit: false,
-        };
-      }
-    });
-  });
 
   // Initialize services
   // The server waits for Redis for as long as it takes (a machine that exits is restarted only a few times); every other caller of createServices is a one-shot command and gives up.

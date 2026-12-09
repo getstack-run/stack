@@ -24,7 +24,9 @@ import { env, stdout, stderr } from 'node:process';
 // Reused below; the imports for `api`, `printTable`, `printJson`, etc.
 // come further down via the agent listing/show/etc. section import block.
 import { generateKeyPairSync, sign as cryptoSign, type JsonWebKey } from 'node:crypto';
-import { writeFile, mkdir, chmod, readFile } from 'node:fs/promises';
+import { writeFile, readFile } from 'node:fs/promises';
+import { writeFileAtomic } from '@getstackrun/sdk/credentials-file';
+import { fetchWithTimeout } from '@getstackrun/sdk/timeout';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -68,7 +70,7 @@ async function bearer(): Promise<string> {
 // the operator doesn't own it.
 async function resolveAgent(nameOrId: string, token: string): Promise<AgentRow> {
   if (nameOrId.startsWith('agt_')) {
-    const res = await fetch(`${API_URL}/v1/agents/${encodeURIComponent(nameOrId)}`, {
+    const res = await fetchWithTimeout(`${API_URL}/v1/agents/${encodeURIComponent(nameOrId)}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (res.status === 404) {
@@ -82,7 +84,7 @@ async function resolveAgent(nameOrId: string, token: string): Promise<AgentRow> 
     }
     return (await res.json()) as AgentRow;
   }
-  const listRes = await fetch(`${API_URL}/v1/agents`, {
+  const listRes = await fetchWithTimeout(`${API_URL}/v1/agents`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!listRes.ok) {
@@ -134,21 +136,15 @@ function privateJwkFromKey(privateKey: ReturnType<typeof generateKeyPairSync>['p
   return { kty: jwk.kty, crv: jwk.crv, x: jwk.x, d: jwk.d };
 }
 
-// Persist with mode 0600. Best-effort chmod on Windows.
+// Persist with mode 0600, whole: through a temporary file and a rename, so a failed write on `agent rotate` never leaves an empty
+// or half-written private key in place of the old one.
 async function persist(stored: StoredKey): Promise<void> {
-  const path = keyPath(stored.agent_id);
-  await mkdir(join(homedir(), '.stack', 'agents'), { recursive: true });
-  await writeFile(path, JSON.stringify(stored, null, 2), { encoding: 'utf8', mode: 0o600 });
-  try {
-    await chmod(path, 0o600);
-  } catch {
-    /* Windows / unsupported FS */
-  }
+  await writeFileAtomic(keyPath(stored.agent_id), JSON.stringify(stored, null, 2), { mode: 0o600 });
 }
 
 async function runEnroll(agentId: string, token: string, force: boolean): Promise<StoredKey> {
   // Step 1: challenge.
-  const cRes = await fetch(`${API_URL}/v1/agents/${encodeURIComponent(agentId)}/enrollment-challenge`, {
+  const cRes = await fetchWithTimeout(`${API_URL}/v1/agents/${encodeURIComponent(agentId)}/enrollment-challenge`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   });
@@ -169,7 +165,7 @@ async function runEnroll(agentId: string, token: string, force: boolean): Promis
 
   // Step 4: POST /enroll (with ?force=true on rotation).
   const url = `${API_URL}/v1/agents/${encodeURIComponent(agentId)}/enroll${force ? '?force=true' : ''}`;
-  const eRes = await fetch(url, {
+  const eRes = await fetchWithTimeout(url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ public_key: publicJwk, challenge_id, signed_challenge }),

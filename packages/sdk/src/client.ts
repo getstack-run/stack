@@ -2,6 +2,9 @@ import { StackError, apiError } from './errors.js';
 import { createAgentTokenProvider } from './agent-auth.js';
 import { readCredentialsFile, withCredentialsLock, writeCredentialsFile, type StoredCredentials } from './credentials-file.js';
 import { browserBootstrap, shouldRunBrowserBootstrap } from './browser-bootstrap.js';
+import { DEFAULT_TIMEOUT_MS, defaultTimeoutFor, withTimeout } from './timeout.js';
+
+export { DEFAULT_TIMEOUT_MS, LONG_REQUEST_TIMEOUT_MS } from './timeout.js';
 
 /** The header an approved action's retry carries the ref of its approval in (the SDK does not import the API's constants). */
 const CONTROL_REF_HEADER = 'X-Control-Ref';
@@ -31,6 +34,14 @@ export interface ClientOptions {
    * the privkey never crosses the network or terminal.
    */
   agent_id?: string;
+  /**
+   * How long, in milliseconds, a request may take before the SDK stops waiting and throws `RequestTimeoutError`
+   * (`REQUEST_TIMEOUT`). When left out, a request may take 30 s, and the calls STACK holds open while it works (a model's
+   * answer, a phone call or meeting turn, a workspace command, a browser action, a tool run, a call through the proxy) 10
+   * minutes. `0` sets no limit. A call's own `timeoutMs` wins over this one. An upload (`putRaw`) is limited only by its
+   * `signal`, and a stream (`postStream`) only until its answer starts.
+   */
+  timeoutMs?: number;
 }
 
 export class HttpClient {
@@ -43,8 +54,14 @@ export class HttpClient {
   private parent: HttpClient | null = null;
   /** The ref of an approved action, sent as `X-Control-Ref` on every request of this client. */
   private controlRef: string | undefined;
+  /** The limit set on the client, when one was; see `ClientOptions.timeoutMs`. */
+  private readonly timeoutMs: number | undefined;
 
   constructor(options: ClientOptions = {}) {
+    if (options.timeoutMs !== undefined && (!Number.isFinite(options.timeoutMs) || options.timeoutMs < 0)) {
+      throw new TypeError('timeoutMs must be a number of milliseconds, 0 or more');
+    }
+    this.timeoutMs = options.timeoutMs;
     this.explicitApiKey = options.apiKey ?? process.env['STACK_API_KEY'] ?? undefined;
     this.baseUrl = (options.baseUrl ?? process.env['STACK_API_URL'] ?? 'https://api.getstack.run').replace(/\/$/, '');
     this.interactiveOAuthScope = options.oauthScope;
@@ -70,10 +87,17 @@ export class HttpClient {
    */
   withControlRef(ref: string): HttpClient {
     if (ref.trim() === '') throw new TypeError('controlRef must be the non-empty ref the refusal named');
-    const child = new HttpClient({ baseUrl: this.baseUrl });
+    const child = new HttpClient({ baseUrl: this.baseUrl, ...(this.timeoutMs !== undefined ? { timeoutMs: this.timeoutMs } : {}) });
     child.parent = this;
     child.controlRef = ref;
     return child;
+  }
+
+  /** The limit of one request: the call's own, else the client's, else the default for its path (`0`: none). */
+  private timeoutFor(url: string, callTimeoutMs?: number): number {
+    if (callTimeoutMs !== undefined) return callTimeoutMs;
+    if (this.timeoutMs !== undefined) return this.timeoutMs;
+    return defaultTimeoutFor(new URL(url).pathname);
   }
 
   private controlRefHeaders(): Record<string, string> {
@@ -83,10 +107,10 @@ export class HttpClient {
   async get<T>(
     path: string,
     query?: Record<string, string | undefined>,
-    options?: { headers?: Record<string, string>; bearer?: string },
+    options?: { headers?: Record<string, string>; bearer?: string; timeoutMs?: number },
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    return this.request<T>('GET', url, undefined, options?.headers, true, undefined, options?.bearer);
+    return this.request<T>('GET', url, undefined, options?.headers, true, options?.timeoutMs, options?.bearer);
   }
 
   /**
@@ -96,7 +120,7 @@ export class HttpClient {
    */
   async getConditional<T>(
     path: string,
-    options: { query?: Record<string, string | undefined>; ifNoneMatch?: string } = {},
+    options: { query?: Record<string, string | undefined>; ifNoneMatch?: string; timeoutMs?: number } = {},
   ): Promise<{ status: 200 | 304; etag: string | null; body: T | null }> {
     const bearer = await this.resolveBearer();
     const headers: Record<string, string> = {
@@ -104,25 +128,28 @@ export class HttpClient {
       'Accept': 'application/json',
     };
     if (options.ifNoneMatch) headers['If-None-Match'] = options.ifNoneMatch;
-    const res = await fetch(this.buildUrl(path, options.query), { method: 'GET', headers });
-    if (res.status === 304) {
-      return { status: 304, etag: res.headers.get('etag') ?? options.ifNoneMatch ?? null, body: null };
-    }
-    if (!res.ok) {
-      let errorBody: { error?: { message?: string; code?: string }; message?: string } = {};
-      try {
-        errorBody = await res.json() as typeof errorBody;
-      } catch {
-        // ignore parse errors
+    const url = this.buildUrl(path, options.query);
+    return withTimeout('GET', url, this.timeoutFor(url, options.timeoutMs), async (signal): Promise<{ status: 200 | 304; etag: string | null; body: T | null }> => {
+      const res = await fetch(url, { method: 'GET', headers, ...(signal ? { signal } : {}) });
+      if (res.status === 304) {
+        return { status: 304, etag: res.headers.get('etag') ?? options.ifNoneMatch ?? null, body: null };
       }
-      throw apiError(
-        errorBody.error?.message ?? errorBody.message ?? res.statusText,
-        errorBody.error?.code ?? `HTTP_${res.status}`,
-        res.status,
-        errorBody,
-      );
-    }
-    return { status: 200, etag: res.headers.get('etag'), body: await res.json() as T };
+      if (!res.ok) {
+        let errorBody: { error?: { message?: string; code?: string }; message?: string } = {};
+        try {
+          errorBody = await res.json() as typeof errorBody;
+        } catch {
+          // ignore parse errors
+        }
+        throw apiError(
+          errorBody.error?.message ?? errorBody.message ?? res.statusText,
+          errorBody.error?.code ?? `HTTP_${res.status}`,
+          res.status,
+          errorBody,
+        );
+      }
+      return { status: 200, etag: res.headers.get('etag'), body: await res.json() as T };
+    });
   }
 
   /** The API base URL this client talks to, without a trailing slash. */
@@ -143,35 +170,40 @@ export class HttpClient {
   async publicRequest<T>(
     method: 'GET' | 'POST',
     path: string,
-    options: { query?: Record<string, string | undefined>; body?: unknown } = {},
+    options: { query?: Record<string, string | undefined>; body?: unknown; timeoutMs?: number } = {},
   ): Promise<T> {
-    return sendUnauthenticated<T>(this.buildUrl(path, options.query), method, options.body);
+    const url = this.buildUrl(path, options.query);
+    return sendUnauthenticated<T>(url, method, options.body, {}, this.timeoutFor(url, options.timeoutMs));
   }
 
   /** Fetch an authenticated response as exact bytes. */
-  async getBytes(path: string): Promise<Uint8Array> {
+  async getBytes(path: string, options?: { timeoutMs?: number }): Promise<Uint8Array> {
     const bearer = await this.resolveBearer();
-    const response = await fetch(this.buildUrl(path), {
-      headers: {
-        'Authorization': `Bearer ${bearer}`,
-        'Accept': 'application/json',
-      },
-    });
-    if (!response.ok) {
-      let errorBody: { error?: { message?: string; code?: string }; message?: string } = {};
-      try {
-        errorBody = await response.json() as typeof errorBody;
-      } catch {
-        // Keep the status text when the error body is not JSON.
+    const url = this.buildUrl(path);
+    return withTimeout('GET', url, this.timeoutFor(url, options?.timeoutMs), async (signal) => {
+      const response = await fetch(url, {
+        headers: {
+          'Authorization': `Bearer ${bearer}`,
+          'Accept': 'application/json',
+        },
+        ...(signal ? { signal } : {}),
+      });
+      if (!response.ok) {
+        let errorBody: { error?: { message?: string; code?: string }; message?: string } = {};
+        try {
+          errorBody = await response.json() as typeof errorBody;
+        } catch {
+          // Keep the status text when the error body is not JSON.
+        }
+        throw apiError(
+          errorBody.error?.message ?? errorBody.message ?? response.statusText,
+          errorBody.error?.code ?? `HTTP_${response.status}`,
+          response.status,
+          errorBody,
+        );
       }
-      throw apiError(
-        errorBody.error?.message ?? errorBody.message ?? response.statusText,
-        errorBody.error?.code ?? `HTTP_${response.status}`,
-        response.status,
-        errorBody,
-      );
-    }
-    return new Uint8Array(await response.arrayBuffer());
+      return new Uint8Array(await response.arrayBuffer());
+    });
   }
 
   /**
@@ -181,7 +213,7 @@ export class HttpClient {
   async requestBytes(
     method: string,
     path: string,
-    options?: { body?: unknown; headers?: Record<string, string> },
+    options?: { body?: unknown; headers?: Record<string, string>; timeoutMs?: number },
   ): Promise<{ status: number; contentType: string | null; bytes: Uint8Array }> {
     const bearer = await this.resolveBearer();
     const headers: Record<string, string> = {
@@ -191,30 +223,34 @@ export class HttpClient {
       ...(options?.headers ?? {}),
     };
     if (options?.body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await fetch(this.buildUrl(path), {
-      method,
-      headers,
-      body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
-    if (!res.ok) {
-      let errorBody: { error?: { message?: string; code?: string }; message?: string } = {};
-      try {
-        errorBody = await res.json() as typeof errorBody;
-      } catch {
-        // Keep the status text when the error body is not JSON.
+    const url = this.buildUrl(path);
+    return withTimeout(method, url, this.timeoutFor(url, options?.timeoutMs), async (signal) => {
+      const res = await fetch(url, {
+        method,
+        headers,
+        body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) {
+        let errorBody: { error?: { message?: string; code?: string }; message?: string } = {};
+        try {
+          errorBody = await res.json() as typeof errorBody;
+        } catch {
+          // Keep the status text when the error body is not JSON.
+        }
+        throw apiError(
+          errorBody.error?.message ?? errorBody.message ?? res.statusText,
+          errorBody.error?.code ?? `HTTP_${res.status}`,
+          res.status,
+          errorBody,
+        );
       }
-      throw apiError(
-        errorBody.error?.message ?? errorBody.message ?? res.statusText,
-        errorBody.error?.code ?? `HTTP_${res.status}`,
-        res.status,
-        errorBody,
-      );
-    }
-    return { status: res.status, contentType: res.headers.get('content-type'), bytes: new Uint8Array(await res.arrayBuffer()) };
+      return { status: res.status, contentType: res.headers.get('content-type'), bytes: new Uint8Array(await res.arrayBuffer()) };
+    });
   }
 
   /**
-   * `timeoutMs` aborts the call after that long; without it the call has no client-side limit. `bearer` is the credential
+   * `timeoutMs` aborts the call after that long (`0`: no limit); without it the client's limit applies (`ClientOptions.timeoutMs`). `bearer` is the credential
    * of this one call, used instead of the client's own (and with no client credential configured): a call that must be
    * made as an agent passes the agent's Passport.
    */
@@ -228,8 +264,8 @@ export class HttpClient {
    * Authorization header, so it works with no key configured and never puts an
    * operator key on a public route.
    */
-  async postPublic<T>(path: string, body?: unknown): Promise<T> {
-    return this.request<T>('POST', this.buildUrl(path), body, undefined, false);
+  async postPublic<T>(path: string, body?: unknown, options?: { timeoutMs?: number }): Promise<T> {
+    return this.request<T>('POST', this.buildUrl(path), body, undefined, false, options?.timeoutMs);
   }
 
   /**
@@ -246,19 +282,19 @@ export class HttpClient {
     return sendRaw<T>(this.buildUrl(path, options?.query), 'PUT', body, { headers, contentLength: options?.contentLength, signal: options?.signal });
   }
 
-  async patch<T>(path: string, body?: unknown, options?: { headers?: Record<string, string> }): Promise<T> {
+  async patch<T>(path: string, body?: unknown, options?: { headers?: Record<string, string>; timeoutMs?: number }): Promise<T> {
     const url = this.buildUrl(path);
-    return this.request<T>('PATCH', url, body, options?.headers);
+    return this.request<T>('PATCH', url, body, options?.headers, true, options?.timeoutMs);
   }
 
-  async put<T>(path: string, body?: unknown, options?: { headers?: Record<string, string> }): Promise<T> {
+  async put<T>(path: string, body?: unknown, options?: { headers?: Record<string, string>; timeoutMs?: number }): Promise<T> {
     const url = this.buildUrl(path);
-    return this.request<T>('PUT', url, body, options?.headers);
+    return this.request<T>('PUT', url, body, options?.headers, true, options?.timeoutMs);
   }
 
-  async delete<T>(path: string, options?: { headers?: Record<string, string> }): Promise<T> {
+  async delete<T>(path: string, options?: { headers?: Record<string, string>; timeoutMs?: number }): Promise<T> {
     const url = this.buildUrl(path);
-    return this.request<T>('DELETE', url, undefined, options?.headers);
+    return this.request<T>('DELETE', url, undefined, options?.headers, true, options?.timeoutMs);
   }
 
   /**
@@ -270,12 +306,12 @@ export class HttpClient {
    *
    * `accept: text/event-stream` is set automatically so providers know
    * to emit SSE. Bearer auth + extra headers handled the same way as
-   * `post()`.
+   * `post()`. The time limit (`timeoutMs`, else the client's) runs until the answer starts; the stream itself is not limited.
    */
   async postStream(
     path: string,
     body?: unknown,
-    options?: { headers?: Record<string, string> },
+    options?: { headers?: Record<string, string>; timeoutMs?: number },
   ): Promise<ReadableStream<Uint8Array>> {
     const bearer = await this.resolveBearer();
     const url = this.buildUrl(path);
@@ -288,11 +324,12 @@ export class HttpClient {
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
-    const res = await fetch(url, {
+    const res = await withTimeout('POST', url, this.timeoutFor(url, options?.timeoutMs), (signal) => fetch(url, {
       method: 'POST',
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+      ...(signal ? { signal } : {}),
+    }));
     if (!res.ok) {
       let errorBody: { error?: { message?: string; code?: string }; message?: string } = {};
       try {
@@ -370,7 +407,7 @@ export class HttpClient {
       return this.cachedAccessToken.token;
     }
 
-    const fresh = await refreshAccessTokenFromFile(this.baseUrl);
+    const fresh = await refreshAccessTokenFromFile(this.baseUrl, this.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     if (fresh) {
       this.cachedAccessToken = { token: fresh.access_token, expiresAt: now + (fresh.expires_in ?? 300) };
       return fresh.access_token;
@@ -408,13 +445,52 @@ export class HttpClient {
       headers['Content-Type'] = 'application/json';
     }
 
+    return withTimeout(method, url, this.timeoutFor(url, timeoutMs), async (signal) => {
+      const res = await fetch(url, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        ...(signal ? { signal } : {}),
+      });
+
+      if (!res.ok) {
+        let errorBody: { error?: { message?: string; code?: string }; message?: string } = {};
+        try {
+          errorBody = await res.json() as typeof errorBody;
+        } catch {
+          // ignore parse errors
+        }
+
+        const message = errorBody.error?.message ?? errorBody.message ?? res.statusText;
+        const code = errorBody.error?.code ?? `HTTP_${res.status}`;
+        throw apiError(message, code, res.status, errorBody);
+      }
+
+      if (res.status === 204) return undefined as T;
+      return await res.json() as T;
+    });
+  }
+}
+
+/** One unauthenticated JSON call, with the API's error envelope turned into a `StackError`. */
+export async function sendUnauthenticated<T>(
+  url: string,
+  method: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+): Promise<T> {
+  return withTimeout(method, url, timeoutMs, async (signal) => {
     const res = await fetch(url, {
       method,
-      headers,
+      headers: {
+        'Accept': 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...headers,
+      },
       body: body !== undefined ? JSON.stringify(body) : undefined,
-      ...(timeoutMs !== undefined ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+      ...(signal ? { signal } : {}),
     });
-
     if (!res.ok) {
       let errorBody: { error?: { message?: string; code?: string }; message?: string } = {};
       try {
@@ -422,44 +498,16 @@ export class HttpClient {
       } catch {
         // ignore parse errors
       }
-
-      const message = errorBody.error?.message ?? errorBody.message ?? res.statusText;
-      const code = errorBody.error?.code ?? `HTTP_${res.status}`;
-      throw apiError(message, code, res.status, errorBody);
+      throw apiError(
+        errorBody.error?.message ?? errorBody.message ?? res.statusText,
+        errorBody.error?.code ?? `HTTP_${res.status}`,
+        res.status,
+        errorBody,
+      );
     }
-
     if (res.status === 204) return undefined as T;
-    return res.json() as Promise<T>;
-  }
-}
-
-/** One unauthenticated JSON call, with the API's error envelope turned into a `StackError`. */
-export async function sendUnauthenticated<T>(url: string, method: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
-  const res = await fetch(url, {
-    method,
-    headers: {
-      'Accept': 'application/json',
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...headers,
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    return await res.json() as T;
   });
-  if (!res.ok) {
-    let errorBody: { error?: { message?: string; code?: string }; message?: string } = {};
-    try {
-      errorBody = await res.json() as typeof errorBody;
-    } catch {
-      // ignore parse errors
-    }
-    throw apiError(
-      errorBody.error?.message ?? errorBody.message ?? res.statusText,
-      errorBody.error?.code ?? `HTTP_${res.status}`,
-      res.status,
-      errorBody,
-    );
-  }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
 }
 
 /** The bytes of a file sent as a request body: held in memory, a `Blob`, or a stream read as it goes. */
@@ -535,6 +583,7 @@ function notAuthenticated(): StackError {
  */
 async function refreshAccessTokenFromFile(
   baseUrl: string,
+  timeoutMs: number,
 ): Promise<{ access_token: string; expires_in: number } | null> {
   // No sign-in, no lock: there is nothing to renew.
   const first = await readCredentialsFile();
@@ -545,17 +594,23 @@ async function refreshAccessTokenFromFile(
     const creds = await readCredentialsFile();
     if (!creds) return null;
 
-    const res = await fetch(`${baseUrl}/oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'refresh_token',
-        refresh_token: creds.refresh_token,
-        client_id: creds.client_id,
-      }),
+    // Limited like every other request: a renewal that hangs would hold the lock, and every command of this machine with it.
+    const tokenUrl = `${baseUrl}/oauth/token`;
+    const data = await withTimeout('POST', tokenUrl, timeoutMs, async (signal) => {
+      const res = await fetch(tokenUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: creds.refresh_token,
+          client_id: creds.client_id,
+        }),
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as { access_token: string; refresh_token: string; expires_in: number };
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { access_token: string; refresh_token: string; expires_in: number };
+    if (!data) return null;
 
     // Persist the rotated refresh — failure to write means next run pays
     // the round-trip again, but the in-memory access token is still good.

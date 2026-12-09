@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -38,6 +39,36 @@ const ActivePassportsQuery = z.object({
   after: z.string().min(1).max(512).optional(),
   view: z.enum(['summary', 'full']).optional(),
 }).strict(); // an unknown name (`cursor` for `after`) is refused, not ignored, so a client cannot loop on page one
+
+/** One `passport.verify` audit row per Passport and verifier in this many seconds. */
+export const PASSPORT_VERIFY_AUDIT_WINDOW_SECONDS = 300;
+
+/**
+ * Whether this verification writes its audit row. The public verify endpoint is called by every service a Passport is
+ * shown to, often on each request, so it records one row per Passport (`jti`) and verifier in
+ * `PASSPORT_VERIFY_AUDIT_WINDOW_SECONDS`: the first call takes a Redis key with SET NX EX and writes, the rest in the
+ * window do not. The verifier is the `service_id` the caller names, else its source address (the route takes no
+ * credential). Fails toward recording: a Redis that is missing, errors or times out writes the row.
+ */
+export function passportVerifyAuditKey(jti: string, verifier: string): string {
+  return `passport:verify-audit:${createHash('sha256').update(`${jti}
+${verifier}`).digest('hex')}`;
+}
+
+export async function shouldAuditPassportVerify(
+  redis: Pick<Services['redis'], 'set'> | undefined,
+  jti: string,
+  verifier: string,
+): Promise<boolean> {
+  const key = passportVerifyAuditKey(jti, verifier);
+  try {
+    if (!redis) return true;
+    const taken = await redis.set(key, '1', 'EX', PASSPORT_VERIFY_AUDIT_WINDOW_SECONDS, 'NX');
+    return taken === 'OK';
+  } catch {
+    return true;
+  }
+}
 
 /**
  * Authority-bearing Passport issuance keeps agent contexts on the safe side
@@ -147,7 +178,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
 
     // Activation milestone — fires once per operator. Silent no-op
     // for repeat issuances (Redis SETNX dedup).
-    services.analytics.fireOnce(request.operatorId, 'first_passport_issued', {
+    void services.analytics.fireOnce(request.operatorId, 'first_passport_issued', {
       agent_id: input.agent_id,
       tier: request.operatorTier,
     });
@@ -165,19 +196,32 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
 
     const claims = await services.passport.verify(token, { service_id: service_id ?? undefined });
 
-    await services.audit.write({
-      ctx: {
-        trace_id: request.id,
-        span_id: claims.jti,
-        operator_id: claims.stk.operator_id,
-        agent_id: claims.stk.agent_id,
-        passport_jti: claims.jti,
-      },
-      layer: 'vault',
-      action: 'passport.verify',
-      outcome: 'success',
-      duration_ms: Date.now() - start,
-    });
+    const verifier = service_id ? `service:${service_id}` : `ip:${request.ip}`;
+    if (await shouldAuditPassportVerify(services.redis, claims.jti, verifier)) {
+      try {
+        await services.audit.write({
+          ctx: {
+            trace_id: request.id,
+            span_id: claims.jti,
+            operator_id: claims.stk.operator_id,
+            agent_id: claims.stk.agent_id,
+            passport_jti: claims.jti,
+          },
+          layer: 'vault',
+          action: 'passport.verify',
+          outcome: 'success',
+          duration_ms: Date.now() - start,
+        });
+      } catch (error) {
+        // The window was taken for a row that was never written: give it back so the next verification records.
+        try {
+          await services.redis?.del(passportVerifyAuditKey(claims.jti, verifier));
+        } catch {
+          // Best effort: the key ends by itself within the window.
+        }
+        throw error;
+      }
+    }
 
     return {
       valid: true,

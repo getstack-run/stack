@@ -1,0 +1,86 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
+import type postgres from 'postgres';
+
+// drizzle's migrate() applies only the journal entries whose `when` is later than the newest row it has recorded. Two branches
+// that each add a migration interleave their `when` values when they are merged, and a database that already ran the later
+// branch's files then skips the earlier one for good, with no message: the release reports success and the schema lacks it.
+// Before drizzle runs, every journal entry older than the newest recorded row is looked for in the record, by its file's hash or
+// by its `when` (an edited file keeps its `when`; a renumbered one keeps its hash). One that is in neither was skipped. It is run
+// now, in journal order, when its file says it can run twice; otherwise nothing is run and the release stops, naming it.
+
+/** The words a migration file carries when every statement in it can run again on a database that already has it. */
+export const GUARDED_MARKER = /Guarded, so the file can run twice\./;
+
+export interface JournalMigration {
+  tag: string;
+  /** The journal entry's `when`, which drizzle records as the row's `created_at`. */
+  folderMillis: number;
+  /** drizzle's hash of the file, recorded as the row's `hash`. */
+  hash: string;
+  guarded: boolean;
+}
+
+export interface RecordedMigration {
+  hash: string;
+  createdAt: number;
+}
+
+/** The journal entries drizzle will never apply on a database with this record: older than its newest row and not in it. */
+export function skippedMigrations<T extends JournalMigration>(journal: readonly T[], recorded: readonly RecordedMigration[]): T[] {
+  if (recorded.length === 0) return [];
+  const newest = Math.max(...recorded.map((row) => row.createdAt));
+  const hashes = new Set(recorded.map((row) => row.hash));
+  const times = new Set(recorded.map((row) => row.createdAt));
+  return journal.filter((entry) => entry.folderMillis <= newest && !hashes.has(entry.hash) && !times.has(entry.folderMillis));
+}
+
+/** A skipped migration whose file does not say it can run twice: nothing was run, and a person decides. */
+export class SkippedMigrationError extends Error {
+  constructor(readonly tags: readonly string[]) {
+    super(`skipped migrations that cannot run twice: ${tags.join(', ')}`);
+    this.name = 'SkippedMigrationError';
+  }
+}
+
+interface FolderMigration extends JournalMigration {
+  statements: string[];
+}
+
+function readFolder(folder: string): FolderMigration[] {
+  const journal = JSON.parse(readFileSync(join(folder, 'meta', '_journal.json'), 'utf-8')) as { entries: Array<{ tag: string }> };
+  const files = readMigrationFiles({ migrationsFolder: folder });
+  return journal.entries.map((entry, index) => {
+    const file = files[index];
+    if (!file) throw new Error(`the journal entry ${entry.tag} has no migration file`);
+    return {
+      tag: entry.tag,
+      folderMillis: file.folderMillis,
+      hash: file.hash,
+      guarded: GUARDED_MARKER.test(readFileSync(join(folder, `${entry.tag}.sql`), 'utf-8')),
+      statements: file.sql,
+    };
+  });
+}
+
+/**
+ * Runs the migrations drizzle skipped on this database (see the header), each in its own transaction with its record row, and
+ * returns their tags. A database drizzle has never migrated has no record and nothing skipped. Throws `SkippedMigrationError`
+ * before running anything when one of them is not guarded.
+ */
+export async function runSkippedMigrations(client: postgres.Sql, folder: string): Promise<string[]> {
+  const [table] = await client<Array<{ present: boolean }>>`select to_regclass('drizzle.__drizzle_migrations') is not null as present`;
+  if (!table?.present) return [];
+  const rows = await client<Array<{ hash: string; created_at: string | number }>>`select hash, created_at from drizzle.__drizzle_migrations`;
+  const skipped = skippedMigrations(readFolder(folder), rows.map((row) => ({ hash: row.hash, createdAt: Number(row.created_at) })));
+  const unguarded = skipped.filter((migration) => !migration.guarded);
+  if (unguarded.length > 0) throw new SkippedMigrationError(unguarded.map((migration) => migration.tag));
+  for (const migration of skipped) {
+    await client.begin(async (tx) => {
+      for (const statement of migration.statements) await tx.unsafe(statement);
+      await tx.unsafe('insert into drizzle.__drizzle_migrations (hash, created_at) values ($1, $2)', [migration.hash, migration.folderMillis]);
+    });
+  }
+  return skipped.map((migration) => migration.tag);
+}

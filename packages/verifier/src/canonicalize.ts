@@ -12,6 +12,13 @@
  * (integers + strings + booleans + nulls + arrays + objects). Floats
  * would need additional ECMAScript ToString handling per JCS Section
  * 3.2.2.3; not used in any STACK claim payload schema today.
+ *
+ * It must produce exactly what the producer's copy produces, including for
+ * values JSON has no form for (an `undefined` property is left out;
+ * `undefined` in an array is written as nothing, not JSON's `null`; a
+ * function or symbol is written `null`; a top-level `undefined` returns
+ * `undefined`): see the producer's header. A parity test holds the two to
+ * the same output.
  */
 export function canonicalize(value: unknown): string {
   if (value === null || value === undefined) return JSON.stringify(value);

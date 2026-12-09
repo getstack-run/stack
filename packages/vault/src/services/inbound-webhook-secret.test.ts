@@ -68,17 +68,11 @@ describe('openDownstreamSecret', () => {
 });
 
 describe('the customer-managed key migration of inbound webhooks', () => {
+  // The store's pass, one row at a time: the walk in key order and its completion are the worker's own tests.
   function build(rows: Array<Record<string, unknown>>) {
     const kms = fakeKms();
     const updates: Array<Record<string, string>> = [];
     const db = {
-      select: () => ({
-        from: () => ({
-          where: () => Object.assign(Promise.resolve([{ count: rows.length }]), {
-            limit: () => ({ offset: async () => rows.map((row) => ({ ...row })) }),
-          }),
-        }),
-      }),
       update: () => ({
         set: (values: Record<string, string>) => ({
           where: async () => {
@@ -87,10 +81,16 @@ describe('the customer-managed key migration of inbound webhooks', () => {
         }),
       }),
     };
-    const migrationRepo = { markRunning: vi.fn(async () => undefined), bumpProgress: vi.fn(async () => undefined), markCompleted: vi.fn(async () => undefined) };
-    const worker = new CmekMigrationWorker({ db, kms: kms.service, migrationRepo, operatorRepo: {}, stackSystemOperatorId: 'op_stack_system' } as never);
-    const run = () => (worker as unknown as { migrateInboundWebhooks(operator: string, row: { id: string }): Promise<void> }).migrateInboundWebhooks(OPERATOR, { id: 'cmkm_1' });
-    return { kms, updates, run, migrationRepo };
+    // No row of these is under the operator's key yet, so each one is rewritten.
+    const service = { ...kms.service, isUnderCurrentKey: vi.fn(async () => false) };
+    const worker = new CmekMigrationWorker({ db, kms: service, migrationRepo: {}, operatorRepo: {}, stackSystemOperatorId: 'op_stack_system' } as never);
+    type Pass = { rewrite(row: Record<string, unknown>): Promise<boolean> };
+    const pass = (worker as unknown as { inboundWebhooksPass(operator: string): Pass }).inboundWebhooksPass(OPERATOR);
+    const rewritten: boolean[] = [];
+    const run = async () => {
+      for (const row of rows) rewritten.push(await pass.rewrite({ ...row }));
+    };
+    return { kms, updates, run, rewritten };
   }
 
   const seal = (kms: ReturnType<typeof fakeKms>, id: string, plain: string, purpose: string) =>
@@ -112,7 +112,7 @@ describe('the customer-managed key migration of inbound webhooks', () => {
         provider_signing_secret_encrypted: seal(source, 'iwh_old', 'whsec_incoming_old', 'inbound_provider_signing_secret'),
       },
     ];
-    const { kms, updates, run, migrationRepo } = build(rows);
+    const { kms, updates, run, rewritten } = build(rows);
     await run();
 
     const column = (name: string) => updates.filter((values) => name in values).map((values) => values[name]!);
@@ -124,7 +124,7 @@ describe('the customer-managed key migration of inbound webhooks', () => {
     const [providerNew, providerOld] = column('provider_signing_secret_encrypted');
     expect(kms.open(providerNew!, { operator_id: OPERATOR, webhook_id: 'iwh_new', purpose: 'inbound_provider_signing_secret' }).toString()).toBe('whsec_incoming');
     expect(kms.open(providerOld!, { operator_id: OPERATOR, webhook_id: 'iwh_old', purpose: 'inbound_provider_signing_secret' }).toString()).toBe('whsec_incoming_old');
-    expect(migrationRepo.markCompleted).toHaveBeenCalledTimes(1);
+    expect(rewritten).toEqual([true, true]);
   });
 
   it('stops on a row that opens under neither purpose and writes nothing for it', async () => {
@@ -137,9 +137,8 @@ describe('the customer-managed key migration of inbound webhooks', () => {
         provider_signing_secret_encrypted: null,
       },
     ];
-    const { updates, run, migrationRepo } = build(rows);
+    const { updates, run } = build(rows);
     await expect(run()).rejects.toThrow('InvalidCiphertextException');
     expect(updates).toEqual([]);
-    expect(migrationRepo.markCompleted).not.toHaveBeenCalled();
   });
 });

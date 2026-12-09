@@ -17,8 +17,9 @@ import { stdout, stderr, env, platform } from 'node:process';
 import { exit } from './exit.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { mkdir, writeFile, readFile, chmod, unlink } from 'node:fs/promises';
-import { withCredentialsLock } from '@getstackrun/sdk/credentials-file';
+import { unlink } from 'node:fs/promises';
+import { readCredentialsFile, withCredentialsLock, writeCredentialsFile } from '@getstackrun/sdk/credentials-file';
+import { fetchWithTimeout } from '@getstackrun/sdk/timeout';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -132,31 +133,15 @@ const CREDS_PATH = join(CREDS_DIR, 'credentials.json');
 // section 5) is the SDK's `withCredentialsLock`, the one implementation every client of this machine uses: an exclusive create of
 // ~/.stack/credentials.lock (mode 0600), a stale lock taken over after 30 s, and no renewal at all when it cannot be taken.
 
+// The file is read and written by the SDK's own helpers, the one implementation every client of this machine uses: a file with no
+// client id or refresh token is no sign-in, and a write goes through a temporary file created 0600 and a rename, so a command that
+// reads the file while another renews the sign-in never meets half a file and takes it for "not signed in".
 async function readCreds(): Promise<Credentials | null> {
-  try {
-    const raw = await readFile(CREDS_PATH, 'utf8');
-    const parsed: unknown = JSON.parse(raw);
-    // A file that cannot sign anyone in is no sign-in at all (spec/credentials-files).
-    if (parsed === null || typeof parsed !== 'object') return null;
-    const { client_id: clientId, refresh_token: refreshToken } = parsed as Record<string, unknown>;
-    if (typeof clientId !== 'string' || clientId === '' || typeof refreshToken !== 'string' || refreshToken === '') return null;
-    return parsed as Credentials;
-  } catch {
-    return null;
-  }
+  return readCredentialsFile(CREDS_DIR);
 }
 
 async function writeCreds(creds: Credentials): Promise<void> {
-  await mkdir(CREDS_DIR, { recursive: true });
-  // Created readable by the owner only; the chmod below also covers a file that already existed.
-  await writeFile(CREDS_PATH, JSON.stringify(creds, null, 2), { encoding: 'utf8', mode: 0o600 });
-  // Restrict to owner — best-effort on Windows where chmod is a no-op,
-  // but the default ACL on %USERPROFILE%\.stack is already user-scoped.
-  try {
-    await chmod(CREDS_PATH, 0o600);
-  } catch {
-    /* Windows / unsupported FS — ignore */
-  }
+  await writeCredentialsFile(creds, CREDS_DIR);
 }
 
 async function deleteCreds(): Promise<void> {
@@ -187,7 +172,7 @@ async function ensureClientId(creds: Credentials | null): Promise<string> {
   // Dynamic Client Registration (RFC 7591). Public PKCE client; one
   // client_id per CLI install — better blast radius than a single
   // shared client_id.
-  const res = await fetch(`${API_URL}/oauth/register`, {
+  const res = await fetchWithTimeout(`${API_URL}/oauth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -217,7 +202,7 @@ async function pollToken(deviceCode: string, clientId: string, intervalSeconds: 
     await new Promise((r) => setTimeout(r, interval));
     let res: Response;
     try {
-      res = await fetch(`${API_URL}/oauth/token`, {
+      res = await fetchWithTimeout(`${API_URL}/oauth/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
@@ -254,7 +239,7 @@ export async function cmdLogin(): Promise<void> {
   const clientId = await ensureClientId(existing);
 
   // Kick off the device flow.
-  const deviceRes = await fetch(`${API_URL}/oauth/device/authorize`, {
+  const deviceRes = await fetchWithTimeout(`${API_URL}/oauth/device/authorize`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: clientId, scope: requestedScope(), resource: RESOURCE }),
@@ -299,7 +284,7 @@ export async function cmdLogin(): Promise<void> {
   // Fetch operator email for friendly status display. Best-effort.
   let operatorEmail: string | undefined;
   try {
-    const meRes = await fetch(`${API_URL}/v1/operators/me`, {
+    const meRes = await fetchWithTimeout(`${API_URL}/v1/operators/me`, {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
     });
     if (meRes.ok) {
@@ -354,7 +339,7 @@ export async function cmdLogout(): Promise<void> {
   // Best-effort revoke. Failure on the network doesn't stop us deleting
   // the local file — that's the user's intent here.
   try {
-    await fetch(`${API_URL}/oauth/revoke`, {
+    await fetchWithTimeout(`${API_URL}/oauth/revoke`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ token: creds.refresh_token, client_id: creds.client_id }),
@@ -410,7 +395,7 @@ async function getOperatorAccessToken(options: AccessTokenOptions = {}): Promise
     const creds = await readCreds();
     if (!creds) return null;
 
-    const res = await fetch(`${API_URL}/oauth/token`, {
+    const res = await fetchWithTimeout(`${API_URL}/oauth/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({

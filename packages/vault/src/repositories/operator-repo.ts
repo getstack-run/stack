@@ -85,6 +85,9 @@ export type OperatorBillingUpdate = {
   tier?: string;
 };
 
+/** The statement and idle clocks of an account's erasure transaction: ten minutes (a request's are 30 and 60 seconds). */
+const ERASURE_TRANSACTION_CLOCK_MS = 10 * 60 * 1000;
+
 export class OperatorRepository {
   constructor(
     private db: Database,
@@ -401,6 +404,11 @@ export class OperatorRepository {
       // immutable authority profile/binding DELETE guards. This setting is
       // transaction-local, and each trigger compares it to the row owner.
       await tx.execute(sql`select set_config('stack.operator_erasure_id', ${id}, true)`);
+      // An account's erasure is one transaction of many whole-account DELETEs (its audit log among them), which for a
+      // large account runs past a request's statement clock, and a deployment's steps call providers inside it (the
+      // workspaces at Orgo) while it waits with nothing running. Its own clocks, for this transaction only.
+      await tx.execute(sql`select set_config('statement_timeout', ${String(ERASURE_TRANSACTION_CLOCK_MS)}, true)`);
+      await tx.execute(sql`select set_config('idle_in_transaction_session_timeout', ${String(ERASURE_TRANSACTION_CLOCK_MS)}, true)`);
 
       const [agentRows, connectionRows, passportRows, memberRows, clientRows] = await Promise.all([
         tx.select({ id: agents.id }).from(agents).where(eq(agents.operator_id, id)),

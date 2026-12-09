@@ -12,6 +12,10 @@ from pathlib import Path
 
 import httpx
 
+from ._atomic import write_text_atomic
+
+# How long a sign-in renewal may take before it is abandoned, the same limit as every other request.
+REQUEST_TIMEOUT_S = 30.0
 LOCK_ACQUIRE_TIMEOUT_S = 5.0
 LOCK_RETRY_INTERVAL_S = 0.05
 LOCK_STALE_S = 30.0
@@ -187,7 +191,7 @@ class OAuthAuth(AuthStrategy):
         }
         if self.client_secret:
             body["client_secret"] = self.client_secret
-        resp = httpx.post(self.token_endpoint, data=body)
+        resp = httpx.post(self.token_endpoint, data=body, timeout=REQUEST_TIMEOUT_S)
         resp.raise_for_status()
         data = resp.json()
         self.access_token = data["access_token"]
@@ -255,6 +259,7 @@ class CredentialsFileAuth(AuthStrategy):
                 "refresh_token": self.refresh_token,
                 "client_id": self.client_id,
             },
+            timeout=REQUEST_TIMEOUT_S,
         )
         resp.raise_for_status()
         data = resp.json()
@@ -267,12 +272,9 @@ class CredentialsFileAuth(AuthStrategy):
             current["refresh_token"] = self.refresh_token
             current["issued_at"] = int(time.time())
             current["refresh_expires_at"] = int(time.time()) + 90 * 24 * 60 * 60
-            # Created readable by the owner only: the refresh token is a bearer secret.
-            fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w", encoding="utf8") as stream:
-                stream.write(json.dumps(current, indent=2))
-            with contextlib.suppress(OSError):
-                os.chmod(self.path, 0o600)
+            # Readable by the owner only (the refresh token is a bearer secret) and written whole through a
+            # rename: a reader that met half a file would take it for no sign-in; a failed write keeps the old one.
+            write_text_atomic(self.path, json.dumps(current, indent=2))
         except OSError:
             pass
 

@@ -196,3 +196,43 @@ describe('SecurityEventService counting and dismissal', () => {
     expect(store.set).toHaveBeenCalledWith(keys[0], '1', 'EX', 86400);
   });
 });
+
+describe('SecurityEventService events that may exist once (uniqueKey)', () => {
+  function makeOnceService(existing: boolean) {
+    const order: string[] = [];
+    const repo = {
+      create: vi.fn(),
+      createOnce: vi.fn(async (row: Record<string, unknown>) => {
+        order.push('row');
+        return existing ? null : { ...row, created_at: new Date() };
+      }),
+      linkClaim: vi.fn(async () => { order.push('link'); }),
+    };
+    const claims = { registerClaim: vi.fn(async () => { order.push('claim'); return { claimId: 'pc_1' }; }) };
+    const notification = { publishEvent: vi.fn(async () => undefined) };
+    const svc = new SecurityEventService(repo as never, { findById: vi.fn(async () => null) } as never);
+    svc.setClaimRegistryService(claims as never);
+    svc.setNotificationService(notification as never);
+    return { svc, repo, claims, notification, order };
+  }
+
+  const ONCE = { ...BASE, signalType: 'checkpoint_silence' as const, passportJti: 'ppt_1', uniqueKey: 'checkpoint_silence:ppt_1' };
+
+  it('U1 inserts the row with its key first, then signs the claim and links it, then notifies', async () => {
+    const { svc, repo, notification, order } = makeOnceService(false);
+    const event = await svc.record(ONCE);
+    expect(event).not.toBeNull();
+    expect(repo.create).not.toHaveBeenCalled();
+    expect(repo.createOnce).toHaveBeenCalledWith(expect.objectContaining({ dedupe_key: 'checkpoint_silence:ppt_1', claim_id: null }));
+    expect(order).toEqual(['row', 'claim', 'link']);
+    expect(repo.linkClaim).toHaveBeenCalledWith(event!.id, 'pc_1');
+    expect(notification.publishEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('U2 an event that already exists makes no claim, no notification, and returns null', async () => {
+    const { svc, claims, notification } = makeOnceService(true);
+    expect(await svc.record(ONCE)).toBeNull();
+    expect(claims.registerClaim).not.toHaveBeenCalled();
+    expect(notification.publishEvent).not.toHaveBeenCalled();
+  });
+});

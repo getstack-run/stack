@@ -381,3 +381,62 @@ describe('drop-off deposit against the declared schema', () => {
     expect(deposit).not.toHaveBeenCalled();
   });
 });
+
+describe('drop-off schemas and the one compiler of the process', () => {
+  function serviceFor(schemaOf: () => Record<string, unknown>) {
+    const repo = {
+      ...recipientMocks(),
+      findByIdForUpdate: vi.fn(async () => row({ schema: schemaOf() })),
+      deposit: vi.fn(),
+    } as unknown as DropoffRepository;
+    return new DropoffService(repo, encryptor());
+  }
+
+  /** The path of the first schema error a deposit of `payload` gets, which says which schema it was checked against. */
+  async function firstErrorPath(service: DropoffService, payload: Record<string, unknown>) {
+    const failure = await service.deposit('dof_test', 'op_test', 'agt_from', payload, null, tx).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(SchemaValidationError);
+    return ((failure as SchemaValidationError).details as { errors: Array<{ path: string }> }).errors[0]!.path;
+  }
+
+  it('refuses a new schema that names itself, before anything is created', async () => {
+    const create = vi.fn();
+    const service = new DropoffService({ create } as unknown as DropoffRepository, encryptor());
+    await expect(service.create('op_test', {
+      from_agent: 'agt_from',
+      to_agent: 'agt_to',
+      schema: { $id: 'https://example.test/squat', type: 'object' },
+      ttl_seconds: 60,
+      on_expire: 'notify',
+    }, tx)).rejects.toThrow(/may not name itself/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('checks a stored schema that carries an $id, and two stored schemas with the same $id each against its own shape', async () => {
+    let current: Record<string, unknown> = {};
+    const service = serviceFor(() => current);
+    const shaped = (field: string) => ({
+      $id: 'https://example.test/same',
+      type: 'object',
+      properties: { [field]: { type: 'integer' } },
+      required: [field],
+    });
+    current = shaped('a');
+    expect(await firstErrorPath(service, { a: 'x' })).toBe('/a');
+    current = shaped('b');
+    expect(await firstErrorPath(service, { b: 'x' })).toBe('/b');
+    current = shaped('a');
+    expect(await firstErrorPath(service, { a: 'x' })).toBe('/a');
+  });
+
+  it('compiles 300 distinct schemas, twice over, without the compiler refusing one', async () => {
+    let current: Record<string, unknown> = {};
+    const service = serviceFor(() => current);
+    for (let round = 0; round < 2; round++) {
+      for (let i = 0; i < 300; i++) {
+        current = { type: 'object', properties: { [`p${i}`]: { type: 'integer' } }, required: [`p${i}`] };
+        expect(await firstErrorPath(service, { [`p${i}`]: 'x' })).toBe(`/p${i}`);
+      }
+    }
+  });
+});

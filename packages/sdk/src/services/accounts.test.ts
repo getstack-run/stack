@@ -571,6 +571,17 @@ describe('AccountsService calls and tools', () => {
     expect(calls[1]!.body).toEqual({ number: '+14155550123' });
   });
 
+  it('pages both contact lists with limit and cursor, and asks for the first page with neither', async () => {
+    const calls = stubFetch({ status: 200, body: { opt_outs: [], blocked_callers: [], next_cursor: null } });
+    const accounts = stack().accounts;
+    await accounts.optOuts.list();
+    await accounts.optOuts.list({ limit: 200, cursor: 'c_1' });
+    await accounts.blockedCallers.list({ cursor: 'c_2' });
+    expect(calls.map((c) => `${c.path}${c.search}`)).toEqual([
+      '/v1/opt-outs', '/v1/opt-outs?limit=200&cursor=c_1', '/v1/blocked-callers?cursor=c_2',
+    ]);
+  });
+
   it('discovers, inspects, runs and reads paid tools under the Passport', async () => {
     const calls = stubFetch({ status: 200, body: { withheld: false, results: [] } });
     const { tools } = stack().accounts;

@@ -17,6 +17,16 @@
 
 export { verifyPack } from './verify.js';
 export {
+  fetchTrustRootList,
+  jwkThumbprint,
+  verifyTrustRootList,
+  verifyOperatorKeyCertificate,
+  OPERATOR_KEY_CERTIFICATE_TYPE,
+  TRUST_ROOT_LIST_TYPE,
+  type TrustRoot,
+} from './trust.js';
+export { PINNED_TRUST_ROOTS } from './trust-roots.js';
+export {
   decodeCoseSign1,
   verifyCoseSign1,
   verifyDetachedEd25519,
@@ -37,6 +47,9 @@ export type {
   ManifestAuditChainProof,
   ManifestVerificationMaterial,
   ManifestInlineSchemaEntry,
+  OperatorKeyCertificate,
+  OperatorKeyCertificateBody,
+  SignedTrustRootList,
   VerifyResult,
   VerifyCheck,
   VerifyCheckOutcome,

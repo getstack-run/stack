@@ -40,6 +40,57 @@ export interface ManifestVerificationMaterial {
   operator_jwks_inline: InlineJwks;
   stack_system_jwks_url: string;
   stack_system_jwks_inline: InlineJwks;
+  /**
+   * Required from pack_version 2: one certificate per operator key in
+   * `operator_jwks_inline`, signed by a STACK root. Absent on version 1 packs.
+   */
+  operator_key_certificates?: OperatorKeyCertificate[];
+}
+
+/**
+ * The statement a STACK root signs to vouch for one operator key. The
+ * signature is a raw Ed25519 signature (base64url) over the UTF-8 bytes of
+ * the canonical JSON of `certificate`.
+ */
+export interface OperatorKeyCertificateBody {
+  type: 'stack_operator_key_certificate';
+  version: 1;
+  operator_id: string;
+  kid: string;
+  /** RFC 7638 thumbprint (SHA-256, base64url) of the operator's public JWK. */
+  jwk_thumbprint: string;
+  /** First instant (ms) the key may sign. */
+  not_before_ms: number;
+  /** Last instant (ms) the key may sign. */
+  not_after_ms: number;
+  issued_at_ms: number;
+}
+
+export interface OperatorKeyCertificate {
+  certificate: OperatorKeyCertificateBody;
+  /** kid of the STACK root that signed the certificate. */
+  signer_kid: string;
+  signature: string;
+}
+
+/**
+ * A list of root keys signed by a key the verifier already trusts (a pinned
+ * root or a caller trust anchor). It is how STACK rotates its root without a
+ * new verifier release: the outgoing root signs a list naming the incoming
+ * one. The signature is a raw Ed25519 signature (base64url) over the UTF-8
+ * bytes of the canonical JSON of `list`. An expired list is refused; TLS
+ * never makes a list trusted.
+ */
+export interface SignedTrustRootList {
+  list: {
+    type: 'stack_trust_root_list';
+    version: 1;
+    issued_at_ms: number;
+    not_after_ms: number;
+    keys: Array<Record<string, unknown>>;
+  };
+  signer_kid: string;
+  signature: string;
 }
 
 export interface ManifestInlineSchemaEntry {
@@ -49,7 +100,8 @@ export interface ManifestInlineSchemaEntry {
 }
 
 export interface EvidencePackManifest {
-  pack_version: 1;
+  /** 2 for packs that carry operator key certificates; 1 for older packs. */
+  pack_version: 1 | 2;
   claim: string;
   co_signatures: CoSignature[];
   claims: ManifestClaimEntry[];
@@ -105,6 +157,12 @@ export interface VerifyCheck {
 
 export interface VerifyResult {
   valid: boolean;
+  /**
+   * True only when every signature in the pack chains to a trusted root
+   * (pinned in this build, a caller trust anchor, or a root a signed trust
+   * root list added). `valid` is never true without it.
+   */
+  anchored: boolean;
   /** True only when every check passes. Warnings and skipped trust checks make it incomplete. */
   complete: boolean;
   pack_id: string | null;
@@ -199,11 +257,24 @@ export interface VerifyOptions {
    */
   ignoreUnknown?: boolean;
   /**
-   * Re-fetch JWKS from `*_jwks_url` even when inline copy is present.
-   * Useful for revocation-state-aware verification on hot paths;
-   * default uses inline (offline-friendly).
+   * Root public keys (Ed25519 JWKs with a `kid`) the caller trusts. They
+   * replace the roots pinned in this build unless `includePinnedRoots` is
+   * set. A self-managed deployment passes its own deployment key here. A
+   * trust anchor may also hold an operator key directly, which is the only
+   * way a version 1 pack (no operator key certificates) can verify.
    */
-  freshJwks?: boolean;
+  trustAnchors?: ReadonlyArray<Record<string, unknown>>;
+  /** Keep the pinned roots when `trustAnchors` is given. Default false. */
+  includePinnedRoots?: boolean;
+  /**
+   * Signed trust root lists (from a file or `fetchTrustRootList`). A list
+   * adds its keys as roots only when a pinned root or a trust anchor signed
+   * it and it has not expired; an invalid or expired list makes the result
+   * invalid.
+   */
+  trustRootLists?: ReadonlyArray<unknown>;
+  /** The time (ms) trust root list expiry is checked against. Default now. */
+  now?: number;
   /**
    * When true, the verifier additionally reconstructs the forensic
    * timeline from the pack's claim envelopes (`reconstructTimeline`

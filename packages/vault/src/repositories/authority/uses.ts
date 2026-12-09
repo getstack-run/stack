@@ -114,9 +114,11 @@ export class AuthorityUseRepository extends AuthorityAggregateRepository {
     return row ? useRow(row) : null;
   }
 
-  async listAuthorityUses(operatorId: string) {
-    return (await this.db.select().from(authorityUses).where(eq(authorityUses.operator_id, operatorId))
-      .orderBy(desc(authorityUses.created_at))).map(useRow);
+  /** One page of the operator's authority uses, newest first; one extra row is read to tell whether more follow. */
+  async listAuthorityUses(operatorId: string, page: number, limit: number) {
+    const rows = await this.db.select().from(authorityUses).where(eq(authorityUses.operator_id, operatorId))
+      .orderBy(desc(authorityUses.created_at), asc(authorityUses.id)).limit(limit + 1).offset((page - 1) * limit);
+    return { uses: rows.slice(0, limit).map(useRow), has_more: rows.length > limit };
   }
 
   async listAgentAuthorityUses(operatorId: string, agentId: string, page: number, limit: number,

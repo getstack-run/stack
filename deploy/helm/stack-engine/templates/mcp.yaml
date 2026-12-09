@@ -59,7 +59,7 @@ spec:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
             - { name: tmp, mountPath: /tmp }
       volumes:
-        {{- include "stack-engine.secretVolume" . | nindent 8 }}
+        {{- include "stack-engine.mcpSecretVolume" . | nindent 8 }}
         - { name: tmp, emptyDir: {} }
       {{- with .Values.mcp.nodeSelector }}
       nodeSelector:

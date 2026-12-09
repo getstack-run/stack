@@ -59,6 +59,9 @@ function maximum(values: Array<number | null>): number | undefined {
  * prove the maximum fee. The versioned cache key prevents older token-only
  * cache entries from bypassing the new fields.
  */
+/** The most a catalogue read waits, headers and body. */
+export const OPENROUTER_CATALOG_TIMEOUT_MS = 10_000;
+
 export class OpenRouterPricingResolver {
   constructor(private redis: RedisLike) {}
 
@@ -80,6 +83,8 @@ export class OpenRouterPricingResolver {
   private async fetchAndCache(): Promise<Record<string, LlmModelPricing>> {
     const response = await fetch(OPENROUTER_MODELS_URL, {
       headers: { accept: 'application/json' },
+      // Headers and body: a catalogue that does not come in time prices nothing, as a failed one does.
+      signal: AbortSignal.timeout(OPENROUTER_CATALOG_TIMEOUT_MS),
     });
     if (!response.ok) {
       throw new Error(`OpenRouter /models fetch failed: ${response.status}`);

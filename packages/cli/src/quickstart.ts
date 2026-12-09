@@ -27,6 +27,7 @@ import { findAgentByName } from './agent-lookup.js';
 import { api, takeFlag } from './api.js';
 import { getAccessToken, invokeHint } from './auth.js';
 import { governedApi } from './governance.js';
+import { LLM_PROVIDERS, isLlmProvider } from './llm.js';
 
 const DASHBOARD_URL = 'https://getstack.run';
 
@@ -178,10 +179,10 @@ export async function cmdQuickstart(args: string[]): Promise<void> {
   const providerInput = (
     typeof providerFlag === 'string' && providerFlag
       ? providerFlag
-      : await prompt('  LLM provider (anthropic/openai/openrouter)', 'anthropic')
-  ).trim() as LlmProvider;
-  if (!(['anthropic', 'openai', 'openrouter'] as string[]).includes(providerInput)) {
-    stderr.write(`error: provider must be anthropic, openai, or openrouter (got "${providerInput}").\n`);
+      : await prompt(`  LLM provider (${LLM_PROVIDERS.join('/')})`, 'anthropic')
+  ).trim();
+  if (!isLlmProvider(providerInput)) {
+    stderr.write(`error: provider must be one of ${LLM_PROVIDERS.join(', ')} (got "${providerInput}").\n`);
     exit(2);
   }
 

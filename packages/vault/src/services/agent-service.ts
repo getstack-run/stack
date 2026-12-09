@@ -203,8 +203,35 @@ export class AgentService {
   }
 
   async list(operatorId: string) {
-    const agents = await this.repo.findByOperatorId(operatorId);
-    if (!this.externalAgentGuard) return agents;
+    return this.visibleOf(operatorId, await this.repo.findByOperatorId(operatorId));
+  }
+
+  /**
+   * One page of the operator's agents, by name then id, after the `after` position, read from the database a page at a
+   * time rather than whole. Agents a deployment hides are dropped as `list` drops them, and the read goes on past them so a
+   * page is short only at the end. `viewerAgentId` (an agent reading its teammates) leaves out retired agents but itself.
+   */
+  async listPage(operatorId: string, input: {
+    limit: number;
+    after?: { name: string; id: string } | undefined;
+    viewerAgentId?: string | undefined;
+  }): Promise<{ agents: Awaited<ReturnType<AgentRepository['pageByOperator']>>; has_more: boolean }> {
+    if (!Number.isSafeInteger(input.limit) || input.limit < 1) throw new Error('An agent page needs a positive limit');
+    const found: Awaited<ReturnType<AgentRepository['pageByOperator']>> = [];
+    let after = input.after;
+    for (;;) {
+      const want = input.limit + 1 - found.length;
+      const batch = await this.repo.pageByOperator(operatorId, { limit: want, after, viewerAgentId: input.viewerAgentId });
+      found.push(...await this.visibleOf(operatorId, batch));
+      const last = batch[batch.length - 1];
+      if (batch.length < want || found.length > input.limit || !last) break;
+      after = { name: last.name, id: last.id };
+    }
+    return { agents: found.slice(0, input.limit), has_more: found.length > input.limit };
+  }
+
+  private async visibleOf<T extends { id: string }>(operatorId: string, agents: T[]): Promise<T[]> {
+    if (!this.externalAgentGuard || agents.length === 0) return agents;
     if (this.externalAgentHider) {
       const hidden = await this.externalAgentHider(operatorId, agents.map((agent) => agent.id));
       return agents.filter((agent) => !hidden.has(agent.id));

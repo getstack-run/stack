@@ -439,8 +439,8 @@ export class AuthorityRepository implements AuthorityRepositoryPort {
     return this.uses.findAuthorityUseForPresentation(receiverId, receiverRequestId, requestHash);
   }
 
-  listAuthorityUses(operatorId: string) {
-    return this.uses.listAuthorityUses(operatorId);
+  listAuthorityUses(operatorId: string, page: number, limit: number) {
+    return this.uses.listAuthorityUses(operatorId, page, limit);
   }
 
   listAgentAuthorityUses(operatorId: string, agentId: string, page: number, limit: number,

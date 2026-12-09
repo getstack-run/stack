@@ -19,7 +19,8 @@ describe('the wire format helpers', () => {
     const parsed = parseSyslogMessage(formatSyslogMessage(record));
     expect(parsed.pri).toBe(38);
     expect(Object.fromEntries(parsed.params)).toMatchObject({ id: 'a"b]c\\d', event: 'x_y_z', stream: 'security' });
-    expect(JSON.parse(parsed.msg)).toEqual(record);
+    // Compared with the record as it goes on the wire: a record made to be sent later carries a symbol mark of when it was made.
+    expect(JSON.parse(parsed.msg)).toEqual(JSON.parse(JSON.stringify(record)));
     expect(recordProblem(record)).toBeUndefined();
     expect(recordProblem({ ...record, extra: 1 })).toMatch(/members/);
   });

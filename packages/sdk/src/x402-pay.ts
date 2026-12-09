@@ -14,6 +14,8 @@
 
 import { randomBytes } from 'node:crypto';
 import { signWalletPayment, type AgentWalletKey } from './wallet-key.js';
+import { RequestTimeoutError } from './errors.js';
+import { DEFAULT_TIMEOUT_MS, withTimeout } from './timeout.js';
 
 const BASE_CHAIN_ID = 8453;
 const BASE_CAIP2 = `eip155:${BASE_CHAIN_ID}`;
@@ -103,6 +105,12 @@ export interface PayX402Options {
   method?: string;
   headers?: Record<string, string>;
   body?: string | Uint8Array;
+  /**
+   * How long each request to the seller may take until its answer starts, in milliseconds (default 30 s; `0`: no limit). The
+   * body of the answer you are handed is not limited. When the paid request runs out of time, the `RequestTimeoutError` carries
+   * `details.payment`: STACK passed the payment on, so check with the seller before you pay again.
+   */
+  timeoutMs?: number;
 }
 
 export interface X402Result {
@@ -300,7 +308,9 @@ export async function payX402(
     redirect,
   });
 
-  const first = await fetchImpl(target.href, init({}, 'follow'));
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  // Each limit runs until the seller's answer starts: the answer is handed back unread, so its body is the caller's to read.
+  const first = await withTimeout(method, target.href, timeoutMs, (signal) => fetchImpl(target.href, { ...init({}, 'follow'), ...(signal ? { signal } : {}) }));
   if (first.status !== 402) return { paid: false, response: first };
   // A redirect before the 402 leaves the payment for the address that asked for it, which must still be https.
   const resource = assertPayableUrl(first.url || target.href);
@@ -321,7 +331,15 @@ export async function payX402(
   const payment = await options.pay(signed);
 
   const header = x402PaymentHeader({ ask, typedData, signature: payment.signature });
-  const response = await fetchImpl(resource.href, init({ [header.name]: header.value }, 'manual'));
+  let response: Response;
+  try {
+    response = await withTimeout(method, resource.href, timeoutMs, (signal) =>
+      fetchImpl(resource.href, { ...init({ [header.name]: header.value }, 'manual'), ...(signal ? { signal } : {}) }));
+  } catch (error) {
+    if (!(error instanceof RequestTimeoutError)) throw error;
+    throw new RequestTimeoutError(error.method, error.path, error.timeoutMs, { paid: true, payment },
+      `The seller did not answer the paid request to ${error.path} within ${error.timeoutMs / 1000} s. STACK passed the payment on (details.payment): check with the seller before you pay again.`);
+  }
   const receipt = response.headers.get(ask.version === 2 ? 'payment-response' : 'x-payment-response');
   let settlement: unknown;
   if (receipt) {

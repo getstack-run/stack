@@ -430,6 +430,8 @@ export {
 // calculation helper. Consumed by LlmUsageService (packages/vault) on
 // every successful LLM gateway call.
 export {
+  LLM_PROVIDER_IDS,
+  type LlmProviderId,
   LLM_GATEWAY_MARKUP_BPS,
   MICROCENTS_PER_CENT,
   ANTHROPIC_PRICING,

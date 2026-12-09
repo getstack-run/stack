@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '@getstackrun/sdk/timeout';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { API_URL, api } from './api.js';
@@ -248,7 +249,7 @@ export async function cmdWebsiteReport(args: string[]): Promise<void> {
   };
   const email = flag(args, '--email');
   if (email !== undefined) body['reporter_email'] = email;
-  const response = await fetch(`${API_URL}/v1/public/site-reports`, {
+  const response = await fetchWithTimeout(`${API_URL}/v1/public/site-reports`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

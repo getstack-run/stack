@@ -505,8 +505,8 @@ export class AuthorityService {
     return this.modules.presentations.getPresentationRequest(auth, presentationId);
   }
 
-  async listAuthorityUses(operatorId: string) {
-    return this.modules.uses.listAuthorityUses(operatorId);
+  async listAuthorityUses(operatorId: string, page?: number, limit?: number) {
+    return this.modules.uses.listAuthorityUses(operatorId, page, limit);
   }
 
   async listAgentAuthorityUses(

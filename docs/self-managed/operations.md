@@ -29,6 +29,10 @@ and the caller retries the same request with `X-Governance-Approval: <id>`. The 
 
 Database changes are their own step and run before the new version starts: the `migrate` service in Compose, the pre-upgrade Job in the chart, or `node apps/api/dist/db/migrate.js` with `DATABASE_URL` set. Migrations only add: nothing an earlier version reads is dropped or renamed, so rolling back is redeploying the earlier image.
 
+Upgrading a Compose install from a version without a Redis password: run `./init-secrets.sh` again before `docker compose up -d`. It writes only the secrets that are missing (`secrets/redis-password` and `secrets/redis-url`) and leaves every other one as it is; without them Compose refuses to start. Redis keeps its data: the flags and locks it holds are read again with the password.
+
+When the worker is stopped (SIGTERM or SIGINT) it starts nothing new and waits up to 25 seconds for the tick in flight before it exits; give it at least 30 seconds before a kill (Compose's `stop_grace_period` in the file is 30 seconds, and so is the chart's default termination grace period).
+
 `GET /health` on the API answers 200 when it can reach Postgres and Redis (503 with the dependency named when not). The MCP server and the worker answer `/health` while they are alive; they do not probe their dependencies.
 
 ## Back up
@@ -36,6 +40,7 @@ Database changes are their own step and run before the new version starts: the `
 - **Postgres.** Everything but the next two.
 - **The key-encryption key, the signing key and the pepper**, apart from the database. Without the key-encryption key every stored credential is unreadable. Without the signing key, tokens already issued stop verifying (see the next section for rotation). The pepper keys the stored API-key hashes.
 - **The archive bucket.** Older audit history lives there after the worker archives it. Evidence packs read from it.
+- **The Redis password** (Compose: `secrets/redis-password` and `secrets/redis-url`). Losing it loses nothing stored: write a new pair (delete both files and run `./init-secrets.sh`) and restart.
 
 ## Rotating keys
 
@@ -49,7 +54,12 @@ With a licence that includes `siem`, set `STACK_SIEM_SYSLOG_URL` and/or `STACK_S
 
 ## Behind a proxy
 
-The engine takes a caller's address from `X-Forwarded-For` (it trusts one proxy in front of it), and the request limits and the addresses it records follow from it. Your proxy must overwrite that header with the address it saw, never append to it: a proxy that appends keeps whatever the caller wrote first, and the caller can then pick its own address and reset its limits.
+The request limits and the addresses the engine records follow from the caller's address. By default the engine trusts no proxy: the address is the one the connection came from, and `X-Forwarded-For` is ignored. Behind a proxy that means every caller shares the proxy's address and its limits, so name your proxies with `STACK_TRUSTED_PROXIES`:
+
+- a comma-separated list of the proxies' IP addresses and CIDR ranges (`10.0.0.0/8, fd00::/8`; `loopback`, `linklocal` and `uniquelocal` name those ranges). `X-Forwarded-For` is read only on a connection from one of them, and only back to the first address that is not one of them. This is the safe choice.
+- or a hop count from 1 to 32: the number of proxies every request passes. The engine then believes that many entries of `X-Forwarded-For` whoever connected, so use it only when nothing can reach the API except through those proxies; a caller that reaches it directly picks its own address.
+
+Any other value refuses to start (`[server] STACK_TRUSTED_PROXIES is invalid`). The engine reads `X-Forwarded-For` from the right, so a proxy may append to the header or overwrite it; what a caller wrote before your proxies is never read, as long as the list or the count is no wider than your proxies are.
 
 ## What the install talks to
 

@@ -508,7 +508,11 @@ export interface AuthorityRepositoryPort {
     receiverId: string,
     presentationId: string,
   ): Promise<ReceiverTransactionReceiptRecord | null>;
-  listAuthorityUses(operatorId: string): Promise<AuthorityUseRecord[]>;
+  listAuthorityUses(
+    operatorId: string,
+    page: number,
+    limit: number,
+  ): Promise<{ uses: AuthorityUseRecord[]; has_more: boolean }>;
   listAgentAuthorityUses(
     operatorId: string,
     agentId: string,

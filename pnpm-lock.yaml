@@ -33,7 +33,7 @@ overrides:
   ws@>=8.0.0 <8.23.0: 8.23.0
 
 patchedDependencies:
-  postgres@3.4.8: fff6940d2b8b3268940afd56827932cf8eea8ad125f6456b4a673c5bb47f02ab
+  postgres@3.4.8: 9ec9a618f4cd95a67de410b100dd1b21ff7b01b36ea07ba486fce0b979f0b6da
 
 importers:
 
@@ -95,7 +95,7 @@ importers:
         version: 3.7.0
       drizzle-orm:
         specifier: ^0.45.2
-        version: 0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=fff6940d2b8b3268940afd56827932cf8eea8ad125f6456b4a673c5bb47f02ab))
+        version: 0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=9ec9a618f4cd95a67de410b100dd1b21ff7b01b36ea07ba486fce0b979f0b6da))
       fastify:
         specifier: 5.12.6
         version: 5.12.6
@@ -107,7 +107,7 @@ importers:
         version: 6.2.2
       postgres:
         specifier: ^3.4.0
-        version: 3.4.8(patch_hash=fff6940d2b8b3268940afd56827932cf8eea8ad125f6456b4a673c5bb47f02ab)
+        version: 3.4.8(patch_hash=9ec9a618f4cd95a67de410b100dd1b21ff7b01b36ea07ba486fce0b979f0b6da)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -166,7 +166,7 @@ importers:
         version: link:../../packages/vault
       drizzle-orm:
         specifier: ^0.45.2
-        version: 0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=fff6940d2b8b3268940afd56827932cf8eea8ad125f6456b4a673c5bb47f02ab))
+        version: 0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=9ec9a618f4cd95a67de410b100dd1b21ff7b01b36ea07ba486fce0b979f0b6da))
       ioredis:
         specifier: ^5.10.0
         version: 5.10.1
@@ -210,7 +210,7 @@ importers:
         version: 8.18.0
       drizzle-orm:
         specifier: ^0.45.2
-        version: 0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=fff6940d2b8b3268940afd56827932cf8eea8ad125f6456b4a673c5bb47f02ab))
+        version: 0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=9ec9a618f4cd95a67de410b100dd1b21ff7b01b36ea07ba486fce0b979f0b6da))
     devDependencies:
       typescript:
         specifier: ^5.8.0
@@ -264,13 +264,13 @@ importers:
     dependencies:
       drizzle-orm:
         specifier: ^0.45.2
-        version: 0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=fff6940d2b8b3268940afd56827932cf8eea8ad125f6456b4a673c5bb47f02ab))
+        version: 0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=9ec9a618f4cd95a67de410b100dd1b21ff7b01b36ea07ba486fce0b979f0b6da))
       nanoid:
         specifier: 5.1.16
         version: 5.1.16
       postgres:
         specifier: ^3.4.8
-        version: 3.4.8(patch_hash=fff6940d2b8b3268940afd56827932cf8eea8ad125f6456b4a673c5bb47f02ab)
+        version: 3.4.8(patch_hash=9ec9a618f4cd95a67de410b100dd1b21ff7b01b36ea07ba486fce0b979f0b6da)
       re2:
         specifier: 1.26.1
         version: 1.26.1
@@ -307,7 +307,7 @@ importers:
         version: 1.6.4
       drizzle-orm:
         specifier: ^0.45.2
-        version: 0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=fff6940d2b8b3268940afd56827932cf8eea8ad125f6456b4a673c5bb47f02ab))
+        version: 0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=9ec9a618f4cd95a67de410b100dd1b21ff7b01b36ea07ba486fce0b979f0b6da))
       ioredis:
         specifier: ^5.10.1
         version: 5.10.1
@@ -4617,10 +4617,10 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.21.0
 
-  drizzle-orm@0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=fff6940d2b8b3268940afd56827932cf8eea8ad125f6456b4a673c5bb47f02ab)):
+  drizzle-orm@0.45.2(@opentelemetry/api@1.9.1)(postgres@3.4.8(patch_hash=9ec9a618f4cd95a67de410b100dd1b21ff7b01b36ea07ba486fce0b979f0b6da)):
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
-      postgres: 3.4.8(patch_hash=fff6940d2b8b3268940afd56827932cf8eea8ad125f6456b4a673c5bb47f02ab)
+      postgres: 3.4.8(patch_hash=9ec9a618f4cd95a67de410b100dd1b21ff7b01b36ea07ba486fce0b979f0b6da)
 
   dunder-proto@1.0.1:
     dependencies:
@@ -5248,7 +5248,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  postgres@3.4.8(patch_hash=fff6940d2b8b3268940afd56827932cf8eea8ad125f6456b4a673c5bb47f02ab): {}
+  postgres@3.4.8(patch_hash=9ec9a618f4cd95a67de410b100dd1b21ff7b01b36ea07ba486fce0b979f0b6da): {}
 
   prelude-ls@1.2.1: {}
 

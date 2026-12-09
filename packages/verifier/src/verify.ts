@@ -5,6 +5,11 @@
  *
  * Verification order matches the 5.4.0 ADR's threat model:
  *
+ *   0. Trust roots — the pinned roots of this build, or the caller's trust
+ *      anchors, extended by signed trust root lists. Every signature below
+ *      must chain to one of them; the key sets inside the pack are only a
+ *      lookup convenience. Operator keys chain through operator key
+ *      certificates a root signed (pack_version 2).
  *   1. Manifest shape — parse + structural validate.
  *   2. Pack-claim COSE_Sign1 — decode the primary signature.
  *   3. Co-signatures — verify each independently.
@@ -13,8 +18,8 @@
  *      claim's `content_hash`.
  *   5. Merkle root — re-compute over ordered claim_hashes; compare
  *      to pack claim's `merkle_root`.
- *   6. Per-claim envelopes — verify legacy claims against operator or
- *      system JWKS. Require operator keys for decisions and reviews.
+ *   6. Per-claim envelopes — verify against certified operator keys or
+ *      roots. Require operator keys for decisions and reviews.
  *   7. Per-claim hashes — sha256(envelope_cose) matches claim_hash.
  *   8. Schema content hashes — every entry in `schemas_inline`
  *      content_hash equals the recomputed hash of its body and the
@@ -25,6 +30,9 @@
  *      lacks a schemas_inline entry. Strict / ignore-unknown flags
  *      adjust the outcome.
  *   10. Audit chain anchor — verify the operator-signed head bytes.
+ *   10b. Key anchoring — any signature made with a key that does not chain
+ *        to a trusted root fails with KEY_NOT_ANCHORED; `valid` is never
+ *        true without `anchored`.
  *   11. External chain anchors — fetch each permalink (or skip on
  *       --air-gap) and confirm `anchored_chain_head_hash`.
  */
@@ -39,6 +47,12 @@ import {
 import { canonicalize } from './canonicalize.js';
 import { computeMerkleRoot } from './merkle.js';
 import { reconstructTimeline as reconstructActivity } from './activity.js';
+import {
+  jwkThumbprint,
+  resolveTrust,
+  verifyOperatorKeyCertificate,
+  type CertifiedOperatorKey,
+} from './trust.js';
 import type {
   EvidencePackClaim,
   EvidencePackManifest,
@@ -50,6 +64,21 @@ import type {
 
 /** Early producers pinned this value when they had no schema catalog to hash. */
 const ZERO_SCHEMA_HASH = `sha256:${'0'.repeat(64)}`;
+
+/** Error codes that mean the pack does not chain to a trusted root. */
+const TRUST_ERROR_CODES = new Set([
+  'NO_TRUST_ROOT',
+  'TRUST_ANCHOR_INVALID',
+  'TRUST_ROOT_LIST_INVALID',
+  'TRUST_ROOT_LIST_EXPIRED',
+  'KEY_CERTIFICATE_INVALID',
+  'KEY_NOT_ANCHORED',
+  'COSIGNATURE_REQUIRED',
+]);
+
+type KeyResolver = (kid: string) => Promise<readonly JwkLike[] | null>;
+/** Collects why a key was refused, for the error a failed signature reports. */
+interface AnchorSink { reason?: string }
 
 interface DecodedManifestClaim {
   claim_id?: string;
@@ -68,6 +97,11 @@ export async function verifyPack(
 ): Promise<VerifyResult> {
   if (options.strict && options.ignoreUnknown) {
     throw new Error('--strict and --ignore-unknown are mutually exclusive');
+  }
+  if ('freshJwks' in (options as Record<string, unknown>)) {
+    throw new Error(
+      'freshJwks was removed: keys are trusted only through pinned roots, trust anchors or signed trust root lists',
+    );
   }
 
   const checks: VerifyCheck[] = [];
@@ -90,7 +124,13 @@ export async function verifyPack(
   }
 
   // ── 1. Manifest shape ───────────────────────────────────────────
-  if (!manifest || manifest.pack_version !== 1) {
+  const shapeError = !manifest || (manifest.pack_version !== 1 && manifest.pack_version !== 2)
+    ? 'pack_version is not 1 or 2'
+    : manifest.pack_version === 2 &&
+        !Array.isArray(manifest.verification_material?.operator_key_certificates)
+      ? 'a version 2 pack must carry verification_material.operator_key_certificates'
+      : null;
+  if (shapeError) {
     return finalise({
       pack_id: null,
       scope: null,
@@ -99,8 +139,8 @@ export async function verifyPack(
       revoked_at_export: 0,
       unknown_claim_types: 0,
       external_anchors_verified: 0,
-      checks: [{ name: 'manifest-shape', outcome: 'fail', detail: 'pack_version is not 1' }],
-      errors: [{ code: 'INVALID_MANIFEST', message: 'pack_version is not 1' }],
+      checks: [{ name: 'manifest-shape', outcome: 'fail', detail: shapeError }],
+      errors: [{ code: 'INVALID_MANIFEST', message: shapeError }],
       warnings: [],
     });
   }
@@ -118,7 +158,19 @@ export async function verifyPack(
       warnings: [],
     });
   }
-  pass('manifest-shape');
+  pass('manifest-shape', `pack_version ${manifest.pack_version}`);
+
+  // ── 0. Trust roots ──────────────────────────────────────────────
+  const trust = resolveTrust(options);
+  for (const problem of trust.problems) fail('trust-roots', problem.code, problem.message);
+  if (trust.problems.length === 0) {
+    const listed = trust.roots.filter((root) => root.source === 'list').length;
+    pass(
+      'trust-roots',
+      `${trust.roots.length} trusted root${trust.roots.length === 1 ? '' : 's'} (${trust.base}` +
+        `${listed > 0 ? `, ${listed} from signed lists` : ''})`,
+    );
+  }
 
   // ── 2. Decode + verify primary pack-claim signature ─────────────
   let decoded: ReturnType<typeof decodeCoseSign1>;
@@ -157,32 +209,115 @@ export async function verifyPack(
     });
   }
 
-  const operatorResolver = makeJwksResolver(
-    manifest.verification_material.operator_jwks_inline,
-    options,
-  );
-  const systemResolver = makeJwksResolver(
-    manifest.verification_material.stack_system_jwks_inline,
-    options,
-  );
+  const expectedOperatorId = typeof decoded.envelope['issuer'] === 'string'
+    ? decoded.envelope['issuer']
+    : null;
+  // The time the pack was exported. Operator key certificates are checked
+  // against it for the signatures made at export (the pack claim and the
+  // audit anchor). It is trusted because a root co-signs the pack claim,
+  // which pack_version 2 requires.
+  const exportAtMs = Number.isSafeInteger(pack.revocation_snapshot_at_ms)
+    ? pack.revocation_snapshot_at_ms
+    : null;
+
+  // ── 2a. Operator key certificates ───────────────────────────────
+  const operatorInline = (manifest.verification_material.operator_jwks_inline?.keys ?? []) as JwkLike[];
+  const systemInline = (manifest.verification_material.stack_system_jwks_inline?.keys ?? []) as JwkLike[];
+  const certified: CertifiedOperatorKey[] = [];
+  if (manifest.pack_version === 2) {
+    let certificateFailures = 0;
+    for (const certificate of manifest.verification_material.operator_key_certificates ?? []) {
+      const checked = verifyOperatorKeyCertificate(certificate, trust.roots, expectedOperatorId);
+      if (checked.ok) {
+        certified.push(checked.key);
+      } else {
+        certificateFailures += 1;
+        fail('operator-key-certificates', 'KEY_CERTIFICATE_INVALID', checked.error);
+      }
+    }
+    if (certificateFailures === 0) {
+      pass(
+        'operator-key-certificates',
+        `${certified.length} operator key${certified.length === 1 ? '' : 's'} certified by a trusted root`,
+      );
+    }
+  }
+
+  // Keys refused because they do not chain to a root, with the reason.
+  const unanchored = new Map<string, string>();
+  const isRootKey = (kid: string, thumbprint: string): boolean =>
+    trust.roots.some((root) => root.kid === kid && root.thumbprint === thumbprint);
+  /** Operator keys with this kid that chain to a root for a signature made at `atMs`. */
+  function anchoredOperatorKeys(kid: string, atMs: number | null): { keys: JwkLike[]; reason?: string } {
+    const keys: JwkLike[] = [];
+    let reason: string | undefined;
+    for (const jwk of operatorInline.filter((key) => key.kid === kid)) {
+      const thumbprint = jwkThumbprint(jwk);
+      if (!thumbprint) continue;
+      if (isRootKey(kid, thumbprint)) {
+        keys.push(jwk);
+        continue;
+      }
+      const certs = certified.filter((cert) => cert.kid === kid && cert.thumbprint === thumbprint);
+      if (certs.length === 0) {
+        reason ??= manifest.pack_version === 1
+          ? 'a version 1 pack carries no operator key certificates; pass a trust anchor that holds this key to verify it'
+          : 'no operator key certificate from a trusted root covers it';
+        continue;
+      }
+      if (atMs === null) {
+        reason ??= 'the signature carries no signed time to check against its certificate';
+        continue;
+      }
+      if (certs.some((cert) => cert.notBeforeMs <= atMs && atMs <= cert.notAfterMs)) {
+        keys.push(jwk);
+      } else {
+        reason ??= `it signed at ${new Date(atMs).toISOString()}, outside its certificate's validity window`;
+      }
+    }
+    return keys.length > 0 || reason === undefined ? { keys } : { keys, reason };
+  }
+  function noteUnanchored(kid: string, reason: string, sink: AnchorSink): void {
+    sink.reason ??= `key '${kid}' does not chain to a trusted root: ${reason}`;
+    if (!unanchored.has(kid)) unanchored.set(kid, reason);
+  }
+  const operatorResolver = (atMs: number | null, sink: AnchorSink): KeyResolver => async (kid) => {
+    const { keys, reason } = anchoredOperatorKeys(kid, atMs);
+    if (keys.length > 0) return keys;
+    if (reason) noteUnanchored(kid, reason, sink);
+    return null;
+  };
+  const rootResolver = (sink: AnchorSink): KeyResolver => async (kid) => {
+    const keys = trust.roots.filter((root) => root.kid === kid).map((root) => root.jwk);
+    if (keys.length > 0) return keys;
+    if (systemInline.some((key) => key.kid === kid)) {
+      noteUnanchored(kid, "it is in the pack's system key set but is not a trusted root", sink);
+    }
+    return null;
+  };
+
+  const primarySink: AnchorSink = {};
   const primaryVerify = await verifyCoseWithResolvers(
     decoded,
-    [operatorResolver, systemResolver],
+    [operatorResolver(exportAtMs, primarySink), rootResolver(primarySink)],
   );
-  if (!primaryVerify.valid) {
-    fail('pack-claim-signature', 'PRIMARY_SIG_INVALID', primaryVerify.error ?? 'unknown failure');
-  } else {
+  if (primaryVerify.valid) {
     pass('pack-claim-signature', `kid=${decoded.kid}`);
+  } else if (primarySink.reason) {
+    fail('pack-claim-signature', 'KEY_NOT_ANCHORED', primarySink.reason);
+  } else {
+    fail('pack-claim-signature', 'PRIMARY_SIG_INVALID', primaryVerify.error ?? 'unknown failure');
   }
 
   // ── 3. Co-signatures ────────────────────────────────────────────
-  if ((manifest.co_signatures ?? []).length === 0) {
+  if ((manifest.co_signatures ?? []).length === 0 && manifest.pack_version === 1) {
     warn(
       'co-signature',
       'STACK_COSIGNATURE_MISSING',
       'The Signed record has no STACK system co-signature.',
     );
   }
+  let rootCoSignatureValid = false;
   for (const cosig of manifest.co_signatures ?? []) {
     try {
       const cosigDecoded = decodeCoseSign1(cosig.cose_sign1);
@@ -194,17 +329,29 @@ export async function verifyPack(
         fail('co-signature', 'COSIG_PAYLOAD_MISMATCH', `${cosig.signer_kid}: payload does not match the primary claim`);
         continue;
       }
-      const verifyOut = await verifyCoseSign1(cosigDecoded, { resolveJwk: systemResolver });
+      const cosigSink: AnchorSink = {};
+      const verifyOut = await verifyCoseSign1(cosigDecoded, { resolveJwk: rootResolver(cosigSink) });
       if (verifyOut.valid && cosig.signer_role === 'operator_attestation') {
+        rootCoSignatureValid = true;
         pass('co-signature', `kid=${cosig.signer_kid}, role=${cosig.signer_role}`);
       } else if (verifyOut.valid) {
         fail('co-signature', 'COSIG_ROLE_INVALID', `${cosig.signer_kid}: expected operator_attestation role`);
+      } else if (cosigSink.reason) {
+        fail('co-signature', 'KEY_NOT_ANCHORED', `${cosig.signer_kid}: ${cosigSink.reason}`);
       } else {
         fail('co-signature', 'COSIG_SIG_INVALID', `${cosig.signer_kid}: ${verifyOut.error ?? 'unknown'}`);
       }
     } catch (err) {
       fail('co-signature', 'COSIG_DECODE_FAILED', `${cosig.signer_kid}: ${(err as Error).message}`);
     }
+  }
+  if (manifest.pack_version === 2 && !rootCoSignatureValid) {
+    fail(
+      'co-signature',
+      'COSIGNATURE_REQUIRED',
+      'a version 2 Signed record needs a valid co-signature by a trusted STACK root; ' +
+        'it attests the export time the operator key certificates are checked against',
+    );
   }
 
   // ── 4. Content hash ─────────────────────────────────────────────
@@ -275,11 +422,10 @@ export async function verifyPack(
 
   // ── 6 + 7. Per-claim signatures + hashes ────────────────────────
   let claimSigFailures = 0;
+  let claimUnanchored = 0;
   let claimHashFailures = 0;
+  const claimUnanchoredReasons: string[] = [];
   const decodedManifestClaims: DecodedManifestClaim[] = [];
-  const expectedOperatorId = typeof decoded.envelope['issuer'] === 'string'
-    ? decoded.envelope['issuer']
-    : null;
   for (const entry of manifest.claims) {
     // Hash check first — cheap deterministic byte work.
     const envBytes = Buffer.from(entry.envelope_cose, 'base64url');
@@ -300,13 +446,23 @@ export async function verifyPack(
       const claimType = typeof envelope.claim_type === 'string' ? envelope.claim_type : null;
       const requiresOperatorSignature =
         claimType === 'operator_decision' || claimType === 'operator_review';
+      // A claim is checked against its certificate at the time it says it
+      // was signed. The pack claim the root co-signed commits to it through
+      // the Merkle root, so a later key compromise cannot add a claim.
+      const claimAtMs = Number.isSafeInteger(envelope.issued_at) ? envelope.issued_at as number : null;
+      const claimSink: AnchorSink = {};
       const result = await verifyCoseWithResolvers(
         claimDecoded,
         requiresOperatorSignature
-          ? [operatorResolver]
-          : [operatorResolver, systemResolver],
+          ? [operatorResolver(claimAtMs, claimSink)]
+          : [operatorResolver(claimAtMs, claimSink), rootResolver(claimSink)],
       );
-      if (!result.valid) claimSigFailures += 1;
+      if (!result.valid && claimSink.reason) {
+        claimUnanchored += 1;
+        if (!claimUnanchoredReasons.includes(claimSink.reason)) claimUnanchoredReasons.push(claimSink.reason);
+      } else if (!result.valid) {
+        claimSigFailures += 1;
+      }
       const issuer = typeof envelope.issuer === 'string' ? envelope.issuer : null;
       if (expectedOperatorId && issuer !== expectedOperatorId) claimSigFailures += 1;
       decodedManifestClaims.push({
@@ -335,13 +491,21 @@ export async function verifyPack(
   } else if (manifest.claims.length > 0) {
     pass('per-claim-hashes', `${manifest.claims.length} hashes verified`);
   }
+  if (claimUnanchored > 0) {
+    fail(
+      'per-claim-signatures',
+      'KEY_NOT_ANCHORED',
+      `${claimUnanchored} of ${manifest.claims.length} claim envelopes are signed by keys that do not chain to a trusted root: ` +
+        claimUnanchoredReasons.join('; '),
+    );
+  }
   if (claimSigFailures > 0) {
     fail(
       'per-claim-signatures',
       'CLAIM_SIG_INVALID',
       `${claimSigFailures} of ${manifest.claims.length} claim envelope signatures failed`,
     );
-  } else if (manifest.claims.length > 0) {
+  } else if (manifest.claims.length > 0 && claimUnanchored === 0) {
     pass('per-claim-signatures', `${manifest.claims.length} signatures verified`);
   }
 
@@ -546,14 +710,19 @@ export async function verifyPack(
     }),
     'utf8',
   );
-  // Legacy deployment packs can use either the operator key or the
-  // STACK system key for this detached signature.
-  const anchorJwks = [
-    ...(manifest.verification_material.operator_jwks_inline?.keys ?? []),
-    ...(manifest.verification_material.stack_system_jwks_inline?.keys ?? []),
-  ] as JwkLike[];
+  // The head is signed at export by the operator key (or, on legacy
+  // deployment packs, by the STACK root). The detached signature names no
+  // kid, so every operator key anchored at export time and every root is a
+  // candidate; a key that does not chain to a root never is.
+  const operatorKids = [
+    ...new Set(operatorInline.map((key) => key.kid).filter((kid): kid is string => typeof kid === 'string')),
+  ];
+  const anchorJwks: JwkLike[] = [
+    ...operatorKids.flatMap((kid) => anchoredOperatorKeys(kid, exportAtMs).keys),
+    ...trust.roots.map((root) => root.jwk),
+  ];
   if (anchorJwks.length === 0) {
-    fail('audit-chain-anchor', 'NO_ANCHOR_JWK', 'no inline JWK can verify the audit anchor');
+    fail('audit-chain-anchor', 'NO_ANCHOR_JWK', 'no trusted key can verify the audit anchor');
   } else {
     const anchorVerify = await verifyDetachedWithJwks(
       headBytes,
@@ -566,8 +735,34 @@ export async function verifyPack(
         `head_hash=${pack.audit_chain_anchor.head_hash.slice(0, 16)}…, at=${new Date(pack.audit_chain_anchor.head_at_ms).toISOString()}`,
       );
     } else {
-      fail('audit-chain-anchor', 'ANCHOR_SIG_INVALID', anchorVerify.error ?? 'unknown');
+      // Name the cause when the head was signed by a key of the pack that
+      // does not chain to a root, rather than calling the signature invalid.
+      const untrusted = [...operatorInline, ...systemInline].filter((key) => !anchorJwks.includes(key));
+      const signedByUntrusted = untrusted.length > 0 &&
+        (await verifyDetachedWithJwks(headBytes, pack.audit_chain_anchor.head_signature, untrusted)).valid;
+      if (signedByUntrusted) {
+        const reason = 'the audit anchor is signed by a key of the pack that does not chain to a trusted root';
+        unanchored.set('audit-chain-anchor', reason);
+        fail('audit-chain-anchor', 'KEY_NOT_ANCHORED', reason);
+      } else {
+        fail('audit-chain-anchor', 'ANCHOR_SIG_INVALID', anchorVerify.error ?? 'unknown');
+      }
     }
+  }
+
+  // ── 10b. Key anchoring summary ──────────────────────────────────
+  if (unanchored.size > 0) {
+    fail(
+      'key-anchoring',
+      'KEY_NOT_ANCHORED',
+      [...unanchored].map(([kid, reason]) => `${kid}: ${reason}`).join('; '),
+    );
+  } else if (trust.roots.length === 0) {
+    skip('key-anchoring', 'no trusted root to anchor the keys to');
+  } else if (!primaryVerify.valid) {
+    skip('key-anchoring', 'the pack claim signature did not verify');
+  } else {
+    pass('key-anchoring', 'every signature chains to a trusted root');
   }
 
   // ── 11. External chain anchors ──────────────────────────────────
@@ -824,26 +1019,6 @@ function verifyReviewRelationships(
   return errors;
 }
 
-function makeJwksResolver(
-  jwks: { keys: Array<Record<string, unknown>> } | undefined,
-  options: VerifyOptions,
-): (kid: string) => Promise<readonly JwkLike[] | null> {
-  return async (kid: string) => {
-    if (jwks?.keys) {
-      const matches = jwks.keys.filter((k) => (k as { kid?: string }).kid === kid);
-      if (matches.length > 0) return matches as JwkLike[];
-    }
-    if (options.airGap) {
-      return null;
-    }
-    // v1 does not fetch JWKS from the URL — the producer always
-    // emits inline JWKS for the head + operator keys, so missing
-    // inline is itself a fail-closed condition. --fresh-jwks is
-    // reserved here for a follow-up that adds the fetch path.
-    return null;
-  };
-}
-
 async function verifyCoseWithResolvers(
   decoded: ReturnType<typeof decodeCoseSign1>,
   resolvers: ReadonlyArray<
@@ -880,14 +1055,19 @@ async function verifyDetachedWithJwks(
     valid: false,
     error: failures.length > 0
       ? [...new Set(failures)].join('; ')
-      : 'no inline JWK can verify the audit anchor',
+      : 'no trusted key can verify the audit anchor',
   };
 }
 
 function finalise(
-  partial: Omit<VerifyResult, 'valid' | 'complete'>,
+  partial: Omit<VerifyResult, 'valid' | 'complete' | 'anchored'>,
 ): VerifyResult {
-  const valid = partial.errors.length === 0;
+  const anchored =
+    !partial.errors.some((error) => TRUST_ERROR_CODES.has(error.code)) &&
+    partial.checks.some((check) => check.name === 'key-anchoring' && check.outcome === 'pass');
+  // A pack whose keys do not chain to a trusted root is never valid, even
+  // if a later change forgets to record an error for it.
+  const valid = partial.errors.length === 0 && anchored;
   const complete = valid && partial.checks.every((check) => check.outcome === 'pass');
-  return { ...partial, valid, complete };
+  return { ...partial, valid, anchored, complete };
 }

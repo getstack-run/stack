@@ -44,8 +44,12 @@
 //   10. registerClaim with subjectOverride='operator' → primary
 //       COSE_Sign1 envelope_cose bytes.
 //   11. If a STACK system signer is wired, co-sign the primary
-//       envelope_cose with signer_role='operator_attestation'. v1
-//       runs gracefully without it (co_signatures = []).
+//       envelope_cose with signer_role='operator_attestation', and (step
+//       8a) sign one operator key certificate per operator key. A
+//       verifier accepts an operator signature only through such a
+//       certificate from a root it pins, and requires the co-signature
+//       on pack_version 2. Without the signer the export still runs, but
+//       no verifier accepts the pack's operator signatures.
 //   12. Assemble the final manifest with the signed claim + any
 //       co-signatures.
 //   13. Store the final canonical bytes in the audit object store.
@@ -86,9 +90,11 @@ import {
   type ManifestAuditChainProof,
   type ManifestInlineSchemaEntry,
   type ManifestVerificationMaterial,
+  type OperatorKeyCertificate,
   type SchemaVersionEntry,
 } from '@stack/shared';
-import type { ClaimSigner } from '../crypto/claim-signer.js';
+import type { JWK } from 'jose';
+import { publicJwkThumbprint, type ClaimSigner } from '../crypto/claim-signer.js';
 import type { ClaimRegistryService } from './claim-registry-service.js';
 import type { AuditService } from './audit-service.js';
 import type { ExternalAnchorService } from './external-anchor-service.js';
@@ -346,11 +352,25 @@ export class EvidencePackService {
     // 8. Verification material (URLs + inline JWKS).
     const operatorJwksInline = await this.deps.getOperatorJwks(operatorId);
     const stackSystemJwksInline = await this.deps.getStackSystemJwks();
+    // 8a. Operator key certificates. The STACK system (deployment) key is
+    //     the root a verifier pins; it vouches for each operator key in the
+    //     pack for that key's validity window, so the inline operator key
+    //     set is never trusted on its own. Without a system signer the pack
+    //     carries none and no verifier accepts its operator signatures.
+    const operator_key_certificates = this.deps.stackSystemSigner
+      ? await issueOperatorKeyCertificates(
+          this.deps.stackSystemSigner,
+          operatorId,
+          operatorJwksInline,
+          revocationSnapshotAtMs,
+        )
+      : [];
     const verification_material: ManifestVerificationMaterial = {
       operator_jwks_url: this.deps.getOperatorJwksUrl(operatorId),
       operator_jwks_inline: operatorJwksInline,
       stack_system_jwks_url: this.deps.stackSystemJwksUrl,
       stack_system_jwks_inline: stackSystemJwksInline,
+      operator_key_certificates,
     };
 
     // 8b. Inline schemas keyed by claim_type. Build envelope hash from
@@ -378,7 +398,7 @@ export class EvidencePackService {
     //    populated AFTER we sign the pack claim, but content_hash
     //    excludes it so we can compute the hash now).
     const skeletonForHashing = {
-      pack_version: 1 as const,
+      pack_version: EVIDENCE_PACK_VERSION,
       claims: claimEntries,
       audit_chain_proofs,
       verification_material,
@@ -449,7 +469,7 @@ export class EvidencePackService {
         }
 
         const manifest: EvidencePackManifest = {
-          pack_version: 1,
+          pack_version: EVIDENCE_PACK_VERSION,
           claim: claim_cose,
           co_signatures,
           claims: claimEntries,
@@ -741,6 +761,65 @@ export class EvidencePackService {
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────
+
+/**
+ * Manifest format version. 2 added `operator_key_certificates` and made the
+ * STACK root co-signature mandatory; verifiers report version 1 packs as
+ * unanchored unless the caller trusts the operator key directly.
+ */
+const EVIDENCE_PACK_VERSION = 2 as const;
+
+/**
+ * Sign one operator key certificate per operator key in the pack with the
+ * STACK system key. The signed bytes are the UTF-8 canonical JSON of the
+ * certificate body (the `type` member keeps them apart from every other
+ * thing this key signs). Each key's window is its own life, from
+ * `not_before` to its retirement, capped at the export time: a certificate
+ * never vouches for a signature made after the pack it travels in. A key
+ * that cannot be certified refuses the export rather than shipping a pack
+ * no verifier would accept.
+ */
+async function issueOperatorKeyCertificates(
+  rootSigner: ClaimSigner,
+  operatorId: string,
+  operatorJwks: InlineJwksMaterial,
+  exportAtMs: number,
+): Promise<OperatorKeyCertificate[]> {
+  const signerKid = rootSigner.getKid();
+  const certificates: OperatorKeyCertificate[] = [];
+  for (const key of operatorJwks.keys) {
+    const kid = key['kid'];
+    const notBefore = key['not_before'];
+    const notAfter = key['not_after'];
+    let thumbprint: string;
+    try {
+      thumbprint = publicJwkThumbprint(key as unknown as JWK);
+    } catch {
+      throw new ServiceUnavailableError('Evidence-pack export found an operator key that is not an Ed25519 public key');
+    }
+    if (
+      typeof kid !== 'string' || kid.length === 0 ||
+      typeof notBefore !== 'number' || !Number.isSafeInteger(notBefore) ||
+      (notAfter !== null && notAfter !== undefined && (typeof notAfter !== 'number' || !Number.isSafeInteger(notAfter)))
+    ) {
+      throw new ServiceUnavailableError('Evidence-pack export found an operator key without a kid or validity window');
+    }
+    const certificate: OperatorKeyCertificate['certificate'] = {
+      type: 'stack_operator_key_certificate',
+      version: 1,
+      operator_id: operatorId,
+      kid,
+      jwk_thumbprint: thumbprint,
+      not_before_ms: notBefore,
+      not_after_ms: Math.min(typeof notAfter === 'number' ? notAfter : exportAtMs, exportAtMs),
+      issued_at_ms: exportAtMs,
+    };
+    if (certificate.not_after_ms < certificate.not_before_ms) continue; // a key that never signed before this export
+    const signature = await rootSigner.signBytes(Buffer.from(canonicalize(certificate), 'utf8'));
+    certificates.push({ certificate, signer_kid: signerKid, signature });
+  }
+  return certificates;
+}
 
 function sha256Hex(data: string | Buffer): string {
   return createHash('sha256').update(data).digest('hex');
