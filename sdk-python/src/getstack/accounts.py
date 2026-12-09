@@ -929,9 +929,7 @@ class AccountWorkspaceService(_Base):
             self._call("PUT", f"{self._base(account_id)}/{_seg(workspace_id)}/sharing", json={"shared": shared}),
         )
 
-    def screenshot(
-        self, account_id: str, workspace_id: str, *, passport_token: str | None = None
-    ) -> dict[str, Any]:
+    def screenshot(self, account_id: str, workspace_id: str, *, passport_token: str | None = None) -> dict[str, Any]:
         """The whole screen of the workspace's computer as a PNG: ``image_base64``, ``bytes`` and ``content_type``. The
         computer is resumed first if it is paused, as a file read resumes it. The picture is untrusted and is not
         scanned for text aimed at the agent."""
@@ -1233,6 +1231,34 @@ class AccountPurchasesService(_Base):
         )
 
 
+class AccountCardService(_Base):
+    """The owner's payment cards at Agentcard: which are stored, which pays, and the links that add or choose one."""
+
+    def list(self, account_id: str, *, passport_token: str | None = None) -> dict[str, Any]:
+        """The stored cards, brand and last four digits only, with ``pays`` on the one a checkout names, and
+        ``pays_by``: ``chosen`` (the owner chose it), ``newest`` (Agentcard's newest card) or ``None`` with no card."""
+        return cast(
+            "dict[str, Any]",
+            self._call("GET", f"{_account(account_id)}/card", headers=_passport(passport_token)),
+        )
+
+    def request_link(self, account_id: str, purpose: str, *, passport_token: str | None = None) -> dict[str, Any]:
+        """Ask STACK to send the owner a card link: ``add_card`` (another card) or ``choose_card`` (the card that pays).
+        The link goes to the owner's chat apps, else their sign-in address, and is reused while it is open; an agent's
+        answer has ``url`` None and ``sent_to_owner``."""
+        if purpose not in ("add_card", "choose_card"):
+            raise ValueError("purpose must be 'add_card' or 'choose_card'")
+        return cast(
+            "dict[str, Any]",
+            self._call(
+                "POST",
+                f"{_account(account_id)}/card/link",
+                json={"purpose": purpose},
+                headers=_passport(passport_token),
+            ),
+        )
+
+
 _UNSET: Any = object()
 
 
@@ -1387,6 +1413,7 @@ class AccountsService(_Base):
         self.workspace = AccountWorkspaceService(client)
         self.browser = AccountBrowserService(client)
         self.purchases = AccountPurchasesService(client)
+        self.card = AccountCardService(client)
         self.wallet = AccountWalletService(client)
         self.mail_domains = AccountMailDomainsService(client)
         self.signing_keys = AccountSigningKeysService(client)

@@ -2,7 +2,7 @@
 
 # MCP tool reference
 
-445 tools in the standard profile; 444 of them are also served in the directory profile.
+447 tools in the standard profile; 446 of them are also served in the directory profile.
 Hints: `R` read-only, `D` destructive, `W` open-world (reaches a party outside the caller's account).
 Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the tool to an agent (none is the core); on demand marks a rarely used tool that carries the load-on-demand hint.
 
@@ -193,6 +193,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_list_approvals`](#stack_list_approvals) | List approvals | R | standard, directory | approvals | owner | core | - |
 | [`stack_list_blocked_callers`](#stack_list_blocked_callers) | List blocked callers | R | standard, directory | accounts | both | core | yes |
 | [`stack_list_calendar_events`](#stack_list_calendar_events) | List calendar events | R | standard, directory | calendar | both | `inbox` | - |
+| [`stack_list_cards`](#stack_list_cards) | List payment cards | R | standard, directory | accounts | both | `card` | yes |
 | [`stack_list_connected_services`](#stack_list_connected_services) | List connected services | R | standard, directory | services | both | core | - |
 | [`stack_list_control_decisions`](#stack_list_control_decisions) | List control decisions | R | standard, directory | control-socket | owner | core | yes |
 | [`stack_list_control_policies`](#stack_list_control_policies) | List control policies | R | standard, directory | control-policies | owner | core | yes |
@@ -327,6 +328,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_reply_account_email`](#stack_reply_account_email) | Reply to agent account email | W | standard, directory | accounts | both | `inbox` | - |
 | [`stack_report_purchase_result`](#stack_report_purchase_result) | Report purchase result | - | standard, directory | accounts | both | `card` | yes |
 | [`stack_request_authority`](#stack_request_authority) | Request authority approval | - | standard, directory | authority | both | core | yes |
+| [`stack_request_card_link`](#stack_request_card_link) | Ask the owner for a card link | W | standard, directory | accounts | both | `card` | yes |
 | [`stack_request_wallet_payment`](#stack_request_wallet_payment) | Request wallet payment | W | standard, directory | accounts | agent | `wallet` | - |
 | [`stack_reset_detector_config`](#stack_reset_detector_config) | Reset detector configuration | D | standard, directory | security | both | core | yes |
 | [`stack_reset_pii_config`](#stack_reset_pii_config) | Reset PII redaction settings | D | standard, directory | security | both | core | yes |
@@ -769,9 +771,9 @@ Perform one action on the current page of the agent account's browser session: c
 
 **Start card checkout**
 
-Start a card checkout on the merchant page open in the agent account's browser session, paid with the customer's own card. merchant_origin is the exact https origin of the checkout page and amount_minor the total it shows, in the currency's smallest unit. Counts one action and reserves the amount from the account budget; over budget is refused. Returns the purchase id and a placeholder card, a documented test number, to type into the form; the customer approves the payment on their own device, which supplies the real card. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved.
+Start a card checkout on the merchant page open in the agent account's browser session, paid with the customer's own card. merchant_origin is the exact https origin of the checkout page and amount_minor the total it shows, in the currency's smallest unit. Call it once the card form shows: the page is checked first, and a checkout the card cannot pay (reason checkout_not_supported) is refused before anything is reserved, so buy from another shop or ask the owner to pay that one. Counts one action and reserves the amount from the account budget; over budget is refused. Returns the purchase id and a placeholder card, a documented test number, to type into the form; the customer approves the payment on their own device, which supplies the real card. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved.
 
-**Directory profile description:** Start a card checkout on the merchant page open in the agent account's browser session, paid with the customer's own card. merchant_origin is the exact https origin of the checkout page and amount_minor the total it shows, in the currency's smallest unit. Counts one action and reserves the amount from the account budget; over budget is refused. Returns the purchase id and a placeholder card, a documented test number, to type into the form; the customer approves the payment on their own device, which supplies the real card. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved. It pays with the customer's own stored card: the agent proposes the merchant and the amount, and the customer approves each purchase on their own device before anything is charged.
+**Directory profile description:** Start a card checkout on the merchant page open in the agent account's browser session, paid with the customer's own card. merchant_origin is the exact https origin of the checkout page and amount_minor the total it shows, in the currency's smallest unit. Call it once the card form shows: the page is checked first, and a checkout the card cannot pay (reason checkout_not_supported) is refused before anything is reserved, so buy from another shop or ask the owner to pay that one. Counts one action and reserves the amount from the account budget; over budget is refused. Returns the purchase id and a placeholder card, a documented test number, to type into the form; the customer approves the payment on their own device, which supplies the real card. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved. It pays with the customer's own stored card: the agent proposes the merchant and the amount, and the customer approves each purchase on their own device before anything is charged.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -2901,6 +2903,17 @@ List the events on an agent account's calendar, soonest first, with next_cursor:
 | `response` | `"pending"` or `"accepted"` or `"tentative"` or `"declined"` | no | Only invites the agent has answered this way (pending until it answers) |
 | `role` | `"organizer"` or `"attendee"` | no | organizer: the agent's own events; attendee: invites sent to it |
 
+## stack_list_cards
+
+**List payment cards**
+
+List the cards the owner stored at Agentcard for their agents to pay with: id, brand, last4, added_at and pays (true for the card a checkout uses). pays_by says why that card pays: chosen (the owner picked it through a choose_card link) or newest (Agentcard's default, its most recently added card). Never an expiry, a name, an address or a number. Before the owner added a first card, cards is empty and pays_by null. Free: never metered. The account's own agent reads its own account's cards; another agent is refused.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `account_id` | string | yes | Agent account id (acct_*) |
+| `passport_token` | string | no | Passport JWT of the account's agent, sent as X-Passport-Token. It must carry the account's Mission. |
+
 ## stack_list_connected_services
 
 **List connected services**
@@ -3497,7 +3510,7 @@ messaging (19): read, search, send and delete email, SMS and Telegram; do-not-co
 calls (14): phone calls: place, answer, speak, hang up, voice; blocked callers
 calendar (19): calendar events, invites and feeds; meetings
 workspace (18): a machine with a shell and git: run commands, read and write files, use its whole screen, share a link to watch it
-browser (11): browse and act on web pages; card checkout
+browser (13): browse and act on web pages; card checkout
 wallet (27): wallet payments and caps, top-up, usage, LLM spend, models, paid tools, RentAHuman
 files (21): drive files, the searchable brain, drop-offs
 work (18): hand over work between sessions: pick up, notes, to-do items, claimed areas, sets of units and taking them
@@ -4774,6 +4787,20 @@ Create a pending request for an owner or admin to approve one exact job for an a
 | `role_claim_value` | string | yes | Required value in the configured OIDC role claim. |
 | `role_name` | string | yes | Human-readable role required to approve the request. |
 | `service_connection_id` | string | yes |  |
+
+## stack_request_card_link
+
+**Ask the owner for a card link**
+
+Ask STACK to send the owner a link to Agentcard: purpose add_card opens the form to add another card, choose_card opens the owner's cards, where they pick the card their agents pay with (or remove one). The link goes only to the owner, in their linked chat apps or else by email to their sign-in address; an agent is answered url null and sent_to_owner (where it went), never the URL. A link still open is reused and sent again at most every ten minutes (already_sent true when it was not sent this time). Once the owner finishes a choose_card or add_card link, the card it handed STACK pays at checkout while it is stored; otherwise Agentcard's newest card pays. The owner still approves every purchase on their device. Refused with CARD_NOT_ADDED before a first card is added (the card piece's own link adds that), and CARD_LINK_NOT_DELIVERED when the owner could not be reached. Not metered. Returns purpose, expires_at, sent_to_owner, already_sent and url.
+
+**Directory profile description:** Ask STACK to send the owner a link to Agentcard: purpose add_card opens the form to add another card, choose_card opens the owner's cards, where they pick the card their agents pay with (or remove one). The link goes only to the owner, in their linked chat apps or else by email to their sign-in address; an agent is answered url null and sent_to_owner (where it went), never the URL. A link still open is reused and sent again at most every ten minutes (already_sent true when it was not sent this time). Once the owner finishes a choose_card or add_card link, the card it handed STACK pays at checkout while it is stored; otherwise Agentcard's newest card pays. The owner still approves every purchase on their device. Refused with CARD_NOT_ADDED before a first card is added (the card piece's own link adds that), and CARD_LINK_NOT_DELIVERED when the owner could not be reached. Not metered. Returns purpose, expires_at, sent_to_owner, already_sent and url. STACK asks no person; it sends the account's owner a link to Agentcard, where the owner adds or chooses a card, and moves no money.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `account_id` | string | yes | Agent account id (acct_*) |
+| `passport_token` | string | no | Passport JWT of the account's agent, sent as X-Passport-Token. It must carry the account's Mission. |
+| `purpose` | `"add_card"` or `"choose_card"` | yes |  |
 
 ## stack_request_wallet_payment
 

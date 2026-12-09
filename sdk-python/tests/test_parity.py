@@ -276,6 +276,8 @@ EXPECTED_METHODS = [
     ("accounts.browser", "checkout"),
     ("accounts.purchases", "get"),
     ("accounts.purchases", "report_merchant_result"),
+    ("accounts.card", "list"),
+    ("accounts.card", "request_link"),
     ("accounts.wallet", "pay"),
     ("accounts.wallet", "pay_url"),
     ("accounts.wallet", "owner_status"),

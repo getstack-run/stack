@@ -180,6 +180,8 @@ def _drive_sync(accounts: AccountsService) -> None:
     accounts.purchases.report_merchant_result(
         ACCT, "pur/1", {"status": "completed", "order_id": "o1"}, passport_token="ppt"
     )
+    accounts.card.list(ACCT, passport_token="ppt")
+    accounts.card.request_link(ACCT, "choose_card", passport_token="ppt")
     accounts.wallet.pay(ACCT, {"typed_data": {"a": 1}, "agent_signature": "sig"}, passport_token="ppt")
     accounts.wallet.owner_status()
     accounts.mail_domains.list()
@@ -267,7 +269,9 @@ async def _drive_async(accounts: AsyncAccountsService) -> None:
     await accounts.browser.act(ACCT, "bs/1", {"action": "click", "target": {"text": "Buy"}}, passport_token="ppt")
     await accounts.browser.read(ACCT, "bs/1", passport_token="ppt")
     await accounts.browser.screenshot(ACCT, "bs/1", passport_token="ppt")
-    await accounts.browser.upload(ACCT, "bs/1", {"selector": "#doc"}, "/home/stackbrowser/report.pdf", passport_token="ppt")
+    await accounts.browser.upload(
+        ACCT, "bs/1", {"selector": "#doc"}, "/home/stackbrowser/report.pdf", passport_token="ppt"
+    )
     await accounts.browser.download(ACCT, "bs/1", passport_token="ppt")
     await accounts.browser.end_session(ACCT, "bs/1")
     await accounts.browser.checkout(
@@ -277,6 +281,8 @@ async def _drive_async(accounts: AsyncAccountsService) -> None:
     await accounts.purchases.report_merchant_result(
         ACCT, "pur/1", {"status": "completed", "order_id": "o1"}, passport_token="ppt"
     )
+    await accounts.card.list(ACCT, passport_token="ppt")
+    await accounts.card.request_link(ACCT, "choose_card", passport_token="ppt")
     await accounts.wallet.pay(ACCT, {"typed_data": {"a": 1}, "agent_signature": "sig"}, passport_token="ppt")
     await accounts.wallet.owner_status()
     await accounts.mail_domains.list()
@@ -438,6 +444,8 @@ EXPECTED_CALLS: list[tuple[str, str, dict[str, Any]]] = [
         f"/v1/accounts/{Q}/purchases/pur%2F1/merchant-result",
         {"json": {"status": "completed", "order_id": "o1"}, "extra_headers": PPT},
     ),
+    ("GET", f"/v1/accounts/{Q}/card", {"extra_headers": PPT}),
+    ("POST", f"/v1/accounts/{Q}/card/link", {"json": {"purpose": "choose_card"}, "extra_headers": PPT}),
     (
         "POST",
         f"/v1/accounts/{Q}/wallet/payments",

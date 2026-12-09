@@ -17,7 +17,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RF
 
 <!-- spec:generated:mcp-counts -->
 
-The standard profile has 445 tools; the directory profile serves 444 of them. 185 are answered by the engine and 260 by STACK's network (`served_by`). The full reference is [TOOLS.md](TOOLS.md) and the machine-readable catalog is [tools.json](tools.json).
+The standard profile has 447 tools; the directory profile serves 446 of them. 185 are answered by the engine and 262 by STACK's network (`served_by`). The full reference is [TOOLS.md](TOOLS.md) and the machine-readable catalog is [tools.json](tools.json).
 
 <!-- /spec:generated -->
 
@@ -111,7 +111,7 @@ A tool whose `pieces` is empty is part of the core (passports and Missions, conn
 | Group | Tools | Agent | Owner | Both | On demand |
 |---|---|---|---|---|---|
 | `accountability` | 5 | 2 | 2 | 1 | 2 |
-| `accounts` | 83 | 1 | 5 | 77 | 52 |
+| `accounts` | 85 | 1 | 5 | 79 | 54 |
 | `agents` | 9 | 0 | 3 | 6 | 9 |
 | `approvals` | 2 | 0 | 2 | 0 | 0 |
 | `audit` | 4 | 0 | 4 | 0 | 4 |

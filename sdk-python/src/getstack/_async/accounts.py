@@ -873,9 +873,7 @@ class AsyncAccountBrowserService(_AsyncBase):
             ),
         )
 
-    async def download(
-        self, account_id: str, session_id: str, *, passport_token: str | None = None
-    ) -> dict[str, Any]:
+    async def download(self, account_id: str, session_id: str, *, passport_token: str | None = None) -> dict[str, Any]:
         """The files the browser downloaded onto the account's computer in this session: name, size_bytes, path, modified_at."""
         return cast(
             "dict[str, Any]",
@@ -920,6 +918,34 @@ class AsyncAccountPurchasesService(_AsyncBase):
                 "POST",
                 f"{_account(account_id)}/purchases/{_seg(purchase_id)}/merchant-result",
                 json=result,
+                headers=_passport(passport_token),
+            ),
+        )
+
+
+class AsyncAccountCardService(_AsyncBase):
+    """The owner's payment cards at Agentcard: which are stored, which pays, and the links that add or choose one."""
+
+    async def list(self, account_id: str, *, passport_token: str | None = None) -> dict[str, Any]:
+        """The stored cards, brand and last four digits only, with ``pays`` on the one a checkout names, and
+        ``pays_by``: ``chosen`` (the owner chose it), ``newest`` (Agentcard's newest card) or ``None`` with no card."""
+        return cast(
+            "dict[str, Any]",
+            await self._call("GET", f"{_account(account_id)}/card", headers=_passport(passport_token)),
+        )
+
+    async def request_link(self, account_id: str, purpose: str, *, passport_token: str | None = None) -> dict[str, Any]:
+        """Ask STACK to send the owner a card link: ``add_card`` (another card) or ``choose_card`` (the card that pays).
+        The link goes to the owner's chat apps, else their sign-in address, and is reused while it is open; an agent's
+        answer has ``url`` None and ``sent_to_owner``."""
+        if purpose not in ("add_card", "choose_card"):
+            raise ValueError("purpose must be 'add_card' or 'choose_card'")
+        return cast(
+            "dict[str, Any]",
+            await self._call(
+                "POST",
+                f"{_account(account_id)}/card/link",
+                json={"purpose": purpose},
                 headers=_passport(passport_token),
             ),
         )
@@ -1066,6 +1092,7 @@ class AsyncAccountsService(_AsyncBase):
         self.workspace = AsyncAccountWorkspaceService(client)
         self.browser = AsyncAccountBrowserService(client)
         self.purchases = AsyncAccountPurchasesService(client)
+        self.card = AsyncAccountCardService(client)
         self.wallet = AsyncAccountWalletService(client)
         self.mail_domains = AsyncAccountMailDomainsService(client)
         self.signing_keys = AsyncAccountSigningKeysService(client)

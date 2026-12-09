@@ -1,7 +1,7 @@
 {
   "spec": "stack-mcp-tools",
-  "tool_count": 445,
-  "directory_tool_count": 444,
+  "tool_count": 447,
+  "directory_tool_count": 446,
   "tools": [
     {
       "name": "stack_acknowledge_wake",
@@ -1809,8 +1809,8 @@
     {
       "name": "stack_browser_checkout",
       "title": "Start card checkout",
-      "description": "Start a card checkout on the merchant page open in the agent account's browser session, paid with the customer's own card. merchant_origin is the exact https origin of the checkout page and amount_minor the total it shows, in the currency's smallest unit. Counts one action and reserves the amount from the account budget; over budget is refused. Returns the purchase id and a placeholder card, a documented test number, to type into the form; the customer approves the payment on their own device, which supplies the real card. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved.",
-      "directory_description": "Start a card checkout on the merchant page open in the agent account's browser session, paid with the customer's own card. merchant_origin is the exact https origin of the checkout page and amount_minor the total it shows, in the currency's smallest unit. Counts one action and reserves the amount from the account budget; over budget is refused. Returns the purchase id and a placeholder card, a documented test number, to type into the form; the customer approves the payment on their own device, which supplies the real card. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved. It pays with the customer's own stored card: the agent proposes the merchant and the amount, and the customer approves each purchase on their own device before anything is charged.",
+      "description": "Start a card checkout on the merchant page open in the agent account's browser session, paid with the customer's own card. merchant_origin is the exact https origin of the checkout page and amount_minor the total it shows, in the currency's smallest unit. Call it once the card form shows: the page is checked first, and a checkout the card cannot pay (reason checkout_not_supported) is refused before anything is reserved, so buy from another shop or ask the owner to pay that one. Counts one action and reserves the amount from the account budget; over budget is refused. Returns the purchase id and a placeholder card, a documented test number, to type into the form; the customer approves the payment on their own device, which supplies the real card. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved.",
+      "directory_description": "Start a card checkout on the merchant page open in the agent account's browser session, paid with the customer's own card. merchant_origin is the exact https origin of the checkout page and amount_minor the total it shows, in the currency's smallest unit. Call it once the card form shows: the page is checked first, and a checkout the card cannot pay (reason checkout_not_supported) is refused before anything is reserved, so buy from another shop or ask the owner to pay that one. Counts one action and reserves the amount from the account budget; over budget is refused. Returns the purchase id and a placeholder card, a documented test number, to type into the form; the customer approves the payment on their own device, which supplies the real card. When refused CONTROL_DENIED with reason review_required, the details carry the ref and an approval_url where the owner approves the action; ask again with the same input and control_ref set to the ref once the owner approved. It pays with the customer's own stored card: the agent proposes the merchant and the amount, and the customer approves each purchase on their own device before anything is charged.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -10639,6 +10639,48 @@
       "on_demand": false
     },
     {
+      "name": "stack_list_cards",
+      "title": "List payment cards",
+      "description": "List the cards the owner stored at Agentcard for their agents to pay with: id, brand, last4, added_at and pays (true for the card a checkout uses). pays_by says why that card pays: chosen (the owner picked it through a choose_card link) or newest (Agentcard's default, its most recently added card). Never an expiry, a name, an address or a number. Before the owner added a first card, cards is empty and pays_by null. Free: never metered. The account's own agent reads its own account's cards; another agent is refused.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "description": "Agent account id (acct_*)",
+            "type": "string"
+          },
+          "passport_token": {
+            "description": "Passport JWT of the account's agent, sent as X-Passport-Token. It must carry the account's Mission.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "profiles": [
+        "standard",
+        "directory"
+      ],
+      "directory_clients": [
+        "claude",
+        "chatgpt"
+      ],
+      "served_by": "network",
+      "group": "accounts",
+      "audience": "both",
+      "pieces": [
+        "card"
+      ],
+      "on_demand": true
+    },
+    {
       "name": "stack_list_connected_services",
       "title": "List connected services",
       "description": "List the account's service connections with each connection's id, name, provider, status and stored scopes. A service can hold several connections, each with its own name. An agent grant's scopes must be a subset of the connection's stored scopes; a connection with scopes ['*'] permits any child scope.",
@@ -12757,7 +12799,7 @@
     {
       "name": "stack_load_tools",
       "title": "Load tools",
-      "description": "Switch on more of STACK's tools for the rest of this session. A session lists only a small set of tools at first; each group below is a set of related tools, and loading a group lists them. A new session starts small again.\nLoading changes nothing in the account and gives no access: every tool still checks its own permissions when it runs, and a session lists only the tools that apply to who is connected and which account pieces are on.\nReturns the tools each group added, by name. A client that does not refresh its tool list when this changes will not show them until it does.\nGroups (tools in each):\nagents (9): register, set up, update, unblock and retire agents\nconnections (16): connect services, give agents access to them, connect links\nmissions (28): passports, missions and their reviews, authority requests, checkpoints\nproxy (9): calls through connected services, intents and their approval\nteam (23): team members, single sign-on, identity checks, workload identities, MCP sessions\ncontrols (27): control policies, the control socket, the trust switch, message access, approvals\nsecurity (20): content scans, security events, detector and PII settings, the audit log, signed records\nnetwork (12): self-hosted installs, their keys and revocations\nnotifications (17): delivery methods, notification rules, inbound webhooks, chat identities\nfleets (12): fleet policies and their members\npartners (11): partner-managed accounts and their release\nwake (13): what starts an agent: its queue, rules, schedules and webhook\naccount-setup (17): open and close agent accounts, pieces, budget, identity, signing keys, the catalogue\nmessaging (19): read, search, send and delete email, SMS and Telegram; do-not-contact lists\ncalls (14): phone calls: place, answer, speak, hang up, voice; blocked callers\ncalendar (19): calendar events, invites and feeds; meetings\nworkspace (18): a machine with a shell and git: run commands, read and write files, use its whole screen, share a link to watch it\nbrowser (11): browse and act on web pages; card checkout\nwallet (27): wallet payments and caps, top-up, usage, LLM spend, models, paid tools, RentAHuman\nfiles (21): drive files, the searchable brain, drop-offs\nwork (18): hand over work between sessions: pick up, notes, to-do items, claimed areas, sets of units and taking them\nmemory (18): the account's memory: add, search, history, undo, entity types\nphysical (30): the postal address and letters; print-on-demand orders\nskills (16): find, invoke, publish and settle skills\nwebsite (19): publish and price a website; payment links and Stripe",
+      "description": "Switch on more of STACK's tools for the rest of this session. A session lists only a small set of tools at first; each group below is a set of related tools, and loading a group lists them. A new session starts small again.\nLoading changes nothing in the account and gives no access: every tool still checks its own permissions when it runs, and a session lists only the tools that apply to who is connected and which account pieces are on.\nReturns the tools each group added, by name. A client that does not refresh its tool list when this changes will not show them until it does.\nGroups (tools in each):\nagents (9): register, set up, update, unblock and retire agents\nconnections (16): connect services, give agents access to them, connect links\nmissions (28): passports, missions and their reviews, authority requests, checkpoints\nproxy (9): calls through connected services, intents and their approval\nteam (23): team members, single sign-on, identity checks, workload identities, MCP sessions\ncontrols (27): control policies, the control socket, the trust switch, message access, approvals\nsecurity (20): content scans, security events, detector and PII settings, the audit log, signed records\nnetwork (12): self-hosted installs, their keys and revocations\nnotifications (17): delivery methods, notification rules, inbound webhooks, chat identities\nfleets (12): fleet policies and their members\npartners (11): partner-managed accounts and their release\nwake (13): what starts an agent: its queue, rules, schedules and webhook\naccount-setup (17): open and close agent accounts, pieces, budget, identity, signing keys, the catalogue\nmessaging (19): read, search, send and delete email, SMS and Telegram; do-not-contact lists\ncalls (14): phone calls: place, answer, speak, hang up, voice; blocked callers\ncalendar (19): calendar events, invites and feeds; meetings\nworkspace (18): a machine with a shell and git: run commands, read and write files, use its whole screen, share a link to watch it\nbrowser (13): browse and act on web pages; card checkout\nwallet (27): wallet payments and caps, top-up, usage, LLM spend, models, paid tools, RentAHuman\nfiles (21): drive files, the searchable brain, drop-offs\nwork (18): hand over work between sessions: pick up, notes, to-do items, claimed areas, sets of units and taking them\nmemory (18): the account's memory: add, search, history, undo, entity types\nphysical (30): the postal address and letters; print-on-demand orders\nskills (16): find, invoke, publish and settle skills\nwebsite (19): publish and price a website; payment links and Stripe",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -18917,6 +18959,57 @@
       "group": "authority",
       "audience": "both",
       "pieces": [],
+      "on_demand": true
+    },
+    {
+      "name": "stack_request_card_link",
+      "title": "Ask the owner for a card link",
+      "description": "Ask STACK to send the owner a link to Agentcard: purpose add_card opens the form to add another card, choose_card opens the owner's cards, where they pick the card their agents pay with (or remove one). The link goes only to the owner, in their linked chat apps or else by email to their sign-in address; an agent is answered url null and sent_to_owner (where it went), never the URL. A link still open is reused and sent again at most every ten minutes (already_sent true when it was not sent this time). Once the owner finishes a choose_card or add_card link, the card it handed STACK pays at checkout while it is stored; otherwise Agentcard's newest card pays. The owner still approves every purchase on their device. Refused with CARD_NOT_ADDED before a first card is added (the card piece's own link adds that), and CARD_LINK_NOT_DELIVERED when the owner could not be reached. Not metered. Returns purpose, expires_at, sent_to_owner, already_sent and url.",
+      "directory_description": "Ask STACK to send the owner a link to Agentcard: purpose add_card opens the form to add another card, choose_card opens the owner's cards, where they pick the card their agents pay with (or remove one). The link goes only to the owner, in their linked chat apps or else by email to their sign-in address; an agent is answered url null and sent_to_owner (where it went), never the URL. A link still open is reused and sent again at most every ten minutes (already_sent true when it was not sent this time). Once the owner finishes a choose_card or add_card link, the card it handed STACK pays at checkout while it is stored; otherwise Agentcard's newest card pays. The owner still approves every purchase on their device. Refused with CARD_NOT_ADDED before a first card is added (the card piece's own link adds that), and CARD_LINK_NOT_DELIVERED when the owner could not be reached. Not metered. Returns purpose, expires_at, sent_to_owner, already_sent and url. STACK asks no person; it sends the account's owner a link to Agentcard, where the owner adds or chooses a card, and moves no money.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "description": "Agent account id (acct_*)",
+            "type": "string"
+          },
+          "passport_token": {
+            "description": "Passport JWT of the account's agent, sent as X-Passport-Token. It must carry the account's Mission.",
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "add_card",
+              "choose_card"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "purpose"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      },
+      "profiles": [
+        "standard",
+        "directory"
+      ],
+      "directory_clients": [
+        "claude",
+        "chatgpt"
+      ],
+      "served_by": "network",
+      "group": "accounts",
+      "audience": "both",
+      "pieces": [
+        "card"
+      ],
       "on_demand": true
     },
     {

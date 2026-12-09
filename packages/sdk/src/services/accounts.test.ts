@@ -344,6 +344,19 @@ describe('AccountsService', () => {
     ]);
   });
 
+  it('lists the cards and asks for a card link, the Passport as a header only', async () => {
+    const calls = stubFetch();
+    const { card } = stack().accounts;
+    const agent = { passportToken: 'pas.jwt.token' };
+    await card.list(ACCOUNT, agent);
+    await card.requestLink(ACCOUNT, 'add_card', agent);
+    expect(calls.map((c) => [c.method, c.path, c.body])).toEqual([
+      ['GET', `/v1/accounts/${ACCOUNT}/card`, undefined],
+      ['POST', `/v1/accounts/${ACCOUNT}/card/link`, { purpose: 'add_card' }],
+    ]);
+    expect(calls.every((c) => c.headers['X-Passport-Token'] === 'pas.jwt.token')).toBe(true);
+  });
+
   it('works in the workspace and pays from the wallet', async () => {
     const calls = stubFetch({ body: { workspaces: [] } });
     const accounts = stack().accounts;

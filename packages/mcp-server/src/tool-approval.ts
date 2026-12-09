@@ -319,6 +319,7 @@ export const TOOL_APPROVAL: Readonly<Record<string, ToolApprovalRow>> = {
     'none',
     'It only records how a card checkout ended and moves no money itself; the purchase was approved by the customer on their own device.',
   ),
+  stack_request_card_link: row('setting', 'none', "STACK asks no person; it sends the account's owner a link to Agentcard, where the owner adds or chooses a card, and moves no money."),
   stack_request_authority: row('other', 'request_for_approval', 'It only files a request for an owner or admin to approve one exact job, after they verify with the account\'s identity provider; it grants nothing by itself.'),
   stack_request_wallet_payment: money(
     'connector_money_page',

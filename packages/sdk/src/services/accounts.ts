@@ -729,6 +729,35 @@ export type PurchaseMerchantResult =
   | { status: 'pending' }
   | { status: 'requires_user_action'; reason: '3ds' | 'redirect' | 'other' };
 
+/** A card the owner stored at Agentcard: its brand and last four digits only. */
+export interface StoredCard {
+  id: string;
+  brand: string | null;
+  last4: string | null;
+  added_at: string | null;
+  /** True for the one card a checkout names. */
+  pays: boolean;
+}
+
+export interface StoredCards {
+  cards: StoredCard[];
+  /** `chosen`: the card the owner chose pays. `newest`: Agentcard's newest card pays. Null while no card is stored. */
+  pays_by: 'chosen' | 'newest' | null;
+}
+
+/** `add_card` opens Agentcard's card form; `choose_card` opens "Your cards", where the owner picks the card that pays. */
+export type CardLinkPurpose = 'add_card' | 'choose_card';
+
+export interface CardLinkRequested {
+  purpose: CardLinkPurpose;
+  expires_at: string | null;
+  /** Where STACK sent the link this time; empty when it was already sent within the last 10 minutes. */
+  sent_to_owner: string[];
+  already_sent: boolean;
+  /** The link itself, only for the owner calling without a Passport; null for an agent. */
+  url: string | null;
+}
+
 /** The body `signWalletPayment` returns. */
 export interface WalletPaymentInput {
   typed_data: Record<string, unknown>;
@@ -1674,6 +1703,23 @@ export class AccountPurchasesService {
   }
 }
 
+export class AccountCardService {
+  constructor(private readonly client: HttpClient) {}
+
+  /** The owner's stored cards, brand and last four digits only, and which one pays. */
+  async list(accountId: string, options?: AccountAgentCallOptions): Promise<StoredCards> {
+    return this.client.get<StoredCards>(`/v1/accounts/${seg(accountId)}/card`, undefined, passport(options));
+  }
+
+  /**
+   * Ask STACK to send the owner a card link: another card, or the choice of the card that pays. The link goes to the
+   * owner's chat apps, else their sign-in address; an agent never receives it. A link still open is reused.
+   */
+  async requestLink(accountId: string, purpose: CardLinkPurpose, options?: AccountAgentCallOptions): Promise<CardLinkRequested> {
+    return this.client.post<CardLinkRequested>(`/v1/accounts/${seg(accountId)}/card/link`, { purpose }, passport(options));
+  }
+}
+
 /** A wallet's caps as strings of USDC, `null` for none. */
 export interface WalletCaps {
   per_payment_cap_usdc: string | null;
@@ -1819,6 +1865,8 @@ export class AccountsService {
   readonly workspace: AccountWorkspaceService;
   readonly browser: AccountBrowserService;
   readonly purchases: AccountPurchasesService;
+  /** The owner's payment cards at Agentcard and the links that add or choose one. */
+  readonly card: AccountCardService;
   readonly wallet: AccountWalletService;
   readonly mailDomains: AccountMailDomainsService;
   readonly signingKeys: AccountSigningKeysService;
@@ -1837,6 +1885,7 @@ export class AccountsService {
     this.workspace = new AccountWorkspaceService(client);
     this.browser = new AccountBrowserService(client);
     this.purchases = new AccountPurchasesService(client);
+    this.card = new AccountCardService(client);
     this.wallet = new AccountWalletService(client);
     this.mailDomains = new AccountMailDomainsService(client);
     this.signingKeys = new AccountSigningKeysService(client);
