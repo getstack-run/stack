@@ -66,7 +66,7 @@ describe('public MCP safety boundary', () => {
     });
     expect(result.isError).not.toBe(true);
     expect(result.content).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: 'text', text: expect.stringContaining('"status": "pending"') }),
+      expect.objectContaining({ type: 'text', text: expect.stringContaining('"status":"pending"') }),
     ]));
     expect(fetchMock).toHaveBeenCalledWith(
       'http://localhost:0/v1/authority/enterprise-oidc/requests',

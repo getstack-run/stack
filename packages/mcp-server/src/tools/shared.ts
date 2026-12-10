@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** The JSON text result every tool returns. */
-export const toolJson = (result: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] });
+export const toolJson = (result: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(result) }] });
 
 // Governance step-up wording shared by every tool that can require approval.
 export const approvalFlow = 'When human approval is required and the chat client supports MCP elicitation, the person is asked to confirm the exact change in the client; the change is applied only after they approve, and a rejection changes nothing. Otherwise it returns GOVERNANCE_APPROVAL_REQUIRED with approval_id and approval_url, the page for that one approval, and the same payload sent with governance_approval_id after approval applies the change. An approval is single-use, bound to the exact payload, and expires after 24 hours.';

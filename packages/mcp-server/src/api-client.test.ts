@@ -185,7 +185,7 @@ describe('tools over an empty or non-JSON API response', () => {
     const client = await connectedClient();
     const result = await client.callTool({ name: 'stack_revoke_passport', arguments: { jti: 'jti_1' } });
     expect(result.isError).not.toBe(true);
-    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify({ ok: true, status: 204 }, null, 2) }]);
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify({ ok: true, status: 204 }) }]);
     await client.close();
   });
 
