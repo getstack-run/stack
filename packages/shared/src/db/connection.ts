@@ -47,20 +47,34 @@ const DB_TIMEOUT_ENV: Record<keyof DbTimeouts, string> = {
 };
 
 /**
- * The clocks a handle opens with. With `STACK_DB_TIMEOUTS=on`: each variable that is set to a whole number of
- * milliseconds (0 or more) wins, then what the opener asked for, then `DEFAULT_DB_TIMEOUTS`. Without it every clock is
+ * How the clocks reach the server (`STACK_DB_TIMEOUTS`):
+ * - `off` (or unset): none, unless a per-clock variable sets one, which is then a startup parameter;
+ * - `on`: startup parameters on every connection. A direct connection takes them. A transaction-pooling PgBouncer
+ *   must pass them (`track_extra_parameters`), or it refuses every connection;
+ * - `pooled`: for a pooler that refuses startup parameters. No startup parameter is sent. Every transaction sets the
+ *   three clocks for itself as its first statement, and a statement outside a transaction is cancelled from this side
+ *   once it has run for the statement clock (see `applyPooledClocks`).
+ */
+export type DbTimeoutMode = 'off' | 'on' | 'pooled';
+
+export function dbTimeoutMode(env: Record<string, string | undefined> = process.env): DbTimeoutMode {
+  const value = (env['STACK_DB_TIMEOUTS'] ?? '').trim();
+  if (value === '' || value === 'off') return 'off';
+  if (value === 'on' || value === 'pooled') return value;
+  throw new Error('STACK_DB_TIMEOUTS must be on, pooled or off');
+}
+
+/**
+ * The clocks a handle opens with. With `STACK_DB_TIMEOUTS` `on` or `pooled`: each variable that is set to a whole number
+ * of milliseconds (0 or more) wins, then what the opener asked for, then `DEFAULT_DB_TIMEOUTS`. Without it every clock is
  * 0 (none sent) unless its own variable sets one. A variable that is set but not such a number throws, so a
  * typing slip cannot quietly leave a process with no clock.
  */
 export function dbTimeouts(requested: Partial<DbTimeouts> = {}, env: Record<string, string | undefined> = process.env): DbTimeouts {
-  // The clocks are sent as startup parameters, and a transaction-pooling pgbouncer that does not accept them refuses
-  // every connection. So they are off until the deployment turns them on with STACK_DB_TIMEOUTS=on, after checking its
-  // pooler passes them (`track_extra_parameters`); a per-clock variable then still wins.
-  const switchedOn = (env['STACK_DB_TIMEOUTS'] ?? '').trim();
-  if (switchedOn !== '' && switchedOn !== 'on' && switchedOn !== 'off') {
-    throw new Error('STACK_DB_TIMEOUTS must be on or off');
-  }
-  const out = switchedOn === 'on'
+  // As startup parameters the clocks are refused, with every connection, by a transaction-pooling pgbouncer that does
+  // not accept them. So they are off until the deployment turns them on: `on` after checking its pooler passes them
+  // (`track_extra_parameters`), `pooled` where it does not; a per-clock variable then still wins.
+  const out = dbTimeoutMode(env) !== 'off'
     ? { ...DEFAULT_DB_TIMEOUTS, ...requested }
     : { statementTimeoutMs: 0, lockTimeoutMs: 0, idleInTransactionTimeoutMs: 0 };
   for (const key of Object.keys(DB_TIMEOUT_ENV) as Array<keyof DbTimeouts>) {
@@ -86,6 +100,103 @@ export function timeoutConnectionParameters(timeouts: DbTimeouts): Record<string
   return params;
 }
 
+/** The statement that sets a transaction's own clocks (`set local`, gone when it ends); empty when every clock is 0. */
+export function transactionClockStatement(timeouts: DbTimeouts): string {
+  // Each value is the decimal form of a whole number `dbTimeouts` checked, so nothing a caller wrote is in the text.
+  return Object.entries(timeoutConnectionParameters(timeouts))
+    .map(([name, milliseconds]) => `set local ${name} = ${milliseconds}`)
+    .join('; ');
+}
+
+/** How often a statement past its clock is looked at again: until the server is running it, and after a cancel was sent. */
+export const POOLED_CANCEL_RECHECK_MS = 1_000;
+
+/** What this file reads of the client's own statement object (postgres.js `Query`). */
+interface HeldStatement {
+  /** True only while the server is running the statement. */
+  active: boolean;
+  /** The server connection it was written to; null while it waits for one. */
+  state: unknown;
+  canceller: ((statement: unknown) => unknown) | null;
+}
+
+/**
+ * Ends a statement outside a transaction once `milliseconds` have passed since it was sent.
+ *
+ * Only a statement the server is running is cancelled, and never through the client's own `query.cancel()`:
+ * - a statement written to a connection behind another one (the client pipelines) and cancelled there is dropped from
+ *   the client's list while the server still answers it, so its answer goes to the next statement on the connection,
+ *   and a statement cancelled while its connection is still opening leaves that connection out of the pool. A statement
+ *   that is not running yet is therefore looked at again every `POOLED_CANCEL_RECHECK_MS` and cancelled when it runs;
+ * - the cancel travels on a connection of its own, which the server resets once it has read it, and `query.cancel()`
+ *   drops the promise that reset rejects: an unhandled rejection, which ends a Node process. The canceller is called
+ *   here and its outcome is taken.
+ * One cancel is on its way at a time: the next look comes only after the cancel's own connection has closed, so a
+ * second cancel can never arrive after the first has ended the statement and end the one that follows it. A cancel that
+ * did not arrive is sent again at that look. A cancel that arrives just as its statement ends by itself can still end
+ * the statement that follows it on that server connection, which then fails with 57014 as if it had run too long.
+ */
+function boundStatement(query: postgres.PendingQuery<postgres.Row[]>, milliseconds: number): void {
+  const held = query as unknown as HeldStatement;
+  let timer: ReturnType<typeof setTimeout>;
+  let answered = false;
+  const lookAgain = (): void => {
+    if (answered) return;
+    timer = setTimeout(look, POOLED_CANCEL_RECHECK_MS);
+    timer.unref();
+  };
+  const look = (): void => {
+    if (!(held.active && held.state && held.canceller)) return lookAgain();
+    const cancel = held.canceller;
+    void Promise.resolve()
+      .then(() => cancel(query))
+      .catch(() => undefined)
+      .then(lookAgain);
+  };
+  timer = setTimeout(look, milliseconds);
+  timer.unref();
+  const stop = (): void => {
+    answered = true;
+    clearTimeout(timer);
+  };
+  // The caller awaits the query itself and gets its result or its error; this only stops the timer.
+  query.then(stop, stop);
+}
+
+/**
+ * The clocks for a client whose connections go through a pooler that refuses startup parameters (`pooled`):
+ * - every transaction the client begins sets the three clocks for itself. The statement is sent without waiting for
+ *   its answer, so it travels with the transaction's first statement and costs no round trip; the server then enforces
+ *   them, and a nested transaction (a savepoint) is inside the same clocks;
+ * - a statement sent outside a transaction has no server clock (the pooler hands it to any server connection), so it
+ *   is cancelled from this side once the statement clock has passed since it was sent, its wait for a connection
+ *   included (`boundStatement`). The server ends it with 57014, as its own clock would. A lock wait outside a
+ *   transaction is bounded by the same clock, not the lock clock.
+ * Only statements sent through `unsafe` and `begin` are covered, which is every statement drizzle sends.
+ */
+export function applyPooledClocks(client: postgres.Sql, timeouts: DbTimeouts): void {
+  const statement = transactionClockStatement(timeouts);
+  if (statement !== '') {
+    type Scope = (tx: postgres.TransactionSql) => unknown;
+    const begin = client.begin.bind(client) as unknown as (...args: unknown[]) => Promise<unknown>;
+    const withClocks = (run: Scope): Scope => (tx) => {
+      // A failure of this statement fails the transaction through the client's own error path.
+      void tx.unsafe(statement).execute();
+      return run(tx);
+    };
+    (client as unknown as { begin: unknown }).begin = (first: unknown, second?: unknown) =>
+      typeof first === 'function' ? begin(withClocks(first as Scope)) : begin(first, withClocks(second as Scope));
+  }
+  if (timeouts.statementTimeoutMs > 0) {
+    const unsafe = client.unsafe.bind(client) as unknown as (...args: unknown[]) => postgres.PendingQuery<postgres.Row[]>;
+    (client as unknown as { unsafe: unknown }).unsafe = (...args: unknown[]) => {
+      const query = unsafe(...args);
+      boundStatement(query, timeouts.statementTimeoutMs);
+      return query;
+    };
+  }
+}
+
 /** What an opener may set besides the schema. */
 export interface OpenDbOptions {
   /** This handle's clocks; the `STACK_DB_*_TIMEOUT_MS` variables still win. */
@@ -93,14 +204,16 @@ export interface OpenDbOptions {
 }
 
 function open<TSchema extends Record<string, unknown>>(connectionString: string, schema: TSchema, options: OpenDbOptions = {}) {
+  const timeouts = dbTimeouts(options.timeouts);
+  const pooled = dbTimeoutMode() === 'pooled';
   const client = postgres(connectionString, {
     max: poolMax(),
     idle_timeout: 30,
     connect_timeout: 10,
     // Sent as startup parameters on every connection. Behind a transaction-pooling pgbouncer the bouncer must accept
     // them (`ignore_startup_parameters` drops them, `track_extra_parameters` passes them on); each can be turned off
-    // with its variable set to 0.
-    connection: timeoutConnectionParameters(dbTimeouts(options.timeouts)),
+    // with its variable set to 0. `pooled` sends none: the clocks are applied below instead.
+    connection: pooled ? {} : timeoutConnectionParameters(timeouts),
     // A managed Postgres service fronts the DB with pgbouncer in transaction-pooling
     // mode. prepare:false is required there (prepared statements aren't
     // supported and trigger connection errors). max_lifetime recycles client
@@ -110,6 +223,7 @@ function open<TSchema extends Record<string, unknown>>(connectionString: string,
     max_lifetime: 60 * 30,
     prepare: false,
   });
+  if (pooled) applyPooledClocks(client, timeouts);
 
   return drizzle(client, { schema });
 }

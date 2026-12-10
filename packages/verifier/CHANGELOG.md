@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0
 
 Breaking. Records are checked against trusted roots, never against the keys
 they carry (spec/record/SPEC.md 3.0.0, section 4.9).

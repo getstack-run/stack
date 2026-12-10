@@ -1,6 +1,6 @@
 {
   "name": "@getstackrun/verify",
-  "version": "0.1.2",
+  "version": "1.0.0",
   "description": "Offline internal-integrity verifier and activity reader for STACK Signed records.",
   "type": "module",
   "main": "./dist/index.js",
