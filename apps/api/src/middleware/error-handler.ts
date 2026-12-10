@@ -19,6 +19,7 @@ import {
 } from '@stack/shared';
 import { withSentry } from '../lib/sentry.js';
 import { isExpectedApiError } from '../lib/expected-error.js';
+import { answerFaultOf } from '../lib/request-answer.js';
 
 /**
  * Dependencies the error handler needs beyond the raw error. Today only
@@ -162,7 +163,7 @@ function handleError(
   // retriable, so the caller reads an outage and not a broken request.
   if (isRedisUnavailableError(thrown)) {
     console.error('Redis unavailable', { ...safeErrorSummary(thrown), ...(route ? { route } : {}) });
-    error = new ServiceUnavailableError();
+    error = new ServiceUnavailableError(undefined, undefined, { upstream: { service: 'redis', code: 'unreachable' } });
     // STACK's own dependency failed, not the request: a metered action already counted
     // (the counter lives in Redis, and a later Redis step is what timed out) is handed back,
     // like the other STACK-side refusals. A generic 503 keeps its action counted.
@@ -194,6 +195,8 @@ function handleError(
     if (error.stackSide) request.stackSideUnavailable = true;
     // An outside service refused for want of the deployment's own money: the deployment records it (never on the wire).
     if (error.stackSide && error.refusedBy) request.refusedBy = error.refusedBy;
+    // A failure on the deployment's side is reported to the deployment in fixed words (never on the wire).
+    request.answerFault = answerFaultOf(error.statusCode, error.code, error.details, error.upstream);
     // A 501 that names the vault service whose credential is missing is counted by the deployment (never on the wire).
     if (error instanceof NotConfiguredError && error.service) request.notConfiguredService = error.service;
     // A spend limit of the customer's policy refused the action while it was being paid for: it never ran.
@@ -314,6 +317,7 @@ function handleError(
 
   // Unexpected errors — don't leak internals
   console.error('Unhandled error', { ...safeErrorSummary(error), ...(route ? { route } : {}) });
+  request.answerFault = answerFaultOf(500, 'INTERNAL_ERROR');
   return reply.status(500).send({
     error: {
       code: 'INTERNAL_ERROR',

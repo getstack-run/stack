@@ -1,5 +1,5 @@
-import { StackError } from './base.js';
-export { StackError };
+import { StackError, type UpstreamFault } from './base.js';
+export { StackError, type UpstreamFault };
 
 // Auth
 export class UnauthorizedError extends StackError {
@@ -127,8 +127,9 @@ export class ServiceUnavailableError extends StackError {
   constructor(
     message = 'Service temporarily unavailable, please retry',
     retryAfterSeconds = SERVICE_UNAVAILABLE_RETRY_AFTER_SECONDS,
+    options: { upstream?: UpstreamFault } = {},
   ) {
-    super(message, 'SERVICE_UNAVAILABLE', 503, { retry_after_seconds: retryAfterSeconds });
+    super(message, 'SERVICE_UNAVAILABLE', 503, { retry_after_seconds: retryAfterSeconds }, options);
   }
 }
 
