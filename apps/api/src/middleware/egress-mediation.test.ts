@@ -122,7 +122,9 @@ describe('what the check counts as an outbound call', () => {
   });
 });
 
-describe('egress mediation', { timeout: 30_000 }, () => {
+// The first test reads every file of five source trees from the disk in one go: seconds alone, and past half a minute when the
+// whole suite and other work share the disk, so its clock is wide. Nothing it checks depends on the time it takes.
+describe('egress mediation', { timeout: 120_000 }, () => {
   it('classifies every outbound fetch as guarded, pinned or allowed with a reason', () => {
     const { unclassified, stale, dead } = classifyOutboundFetches({
       repo: REPO, roots: OUTBOUND_ROOTS, pinned: PINNED, allowed: ALLOWED, skipHosted: true,
