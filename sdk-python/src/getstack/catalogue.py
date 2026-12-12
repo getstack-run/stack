@@ -85,7 +85,8 @@ class CatalogueService:
     ) -> CatalogueSearchResult:
         """Entries whose id, name, description or provider contain every word of ``q`` (case-insensitive).
 
-        ``kind`` is model, tool, service, skill, account, mcp_tool (a tool of STACK's own MCP server) or software (a program every workspace has installed);
+        ``kind`` is model, tool, service, skill, account, mcp_tool (a tool of STACK's own MCP server) or software (a
+        program every workspace has installed);
         ``limit`` is 1 to 100 (25 when left out); ``offset`` pages on. The answer is
         ``{"version", "total", "entries"}``.
         """

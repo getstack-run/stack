@@ -286,7 +286,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         summary: 'Open an agent account at once; prepaid credit is its limit',
         notes: [
           '[--monthly-budget-cents <cents>] (a per-agent budget; needs controls)',
-          '[--description "..."] [--file <path>] (the full request as JSON: phone, wallet, inbox, skip)',
+          '[--description "..."] [--file <path>] (the full request as JSON: phone, wallet, inbox, pieces)',
+          '[--pieces inbox,phone,card,wallet] (what to open besides the standing pieces; none is made unless named here, or by the phone options below, or by wallet or inbox in --file; add one later with account add-piece)',
           '[--phone-kind twilio_local|twilio_toll_free|agentphone] [--country US|CA] [--area-code <3 digits>] (the kind of phone number to open with the account; a number that is not the plan\'s one free Twilio local number in the US is charged to the wallet every month)',
         ],
       },
@@ -831,7 +832,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       },
       {
         usage: 'account add-piece <id> --piece inbox|phone|browser|card|wallet|making|workspace --idempotency-key <key>',
-        summary: 'Add a piece the account was opened without; the same checks and charges as opening it, and a retry with the same key is the same add',
+        summary: 'Add a piece to the account (an inbox, phone, card or wallet is made only when asked for); the same checks and charges as opening it, and a retry with the same key is the same add',
         notes: [
           '[--domain <own verified mail domain>] (inbox) [--file options.json] (phone or wallet options, as in the open request) (owner or admin)',
           '[--phone-kind twilio_local|twilio_toll_free|agentphone] [--country US|CA] [--area-code <3 digits>] (phone: the kind a refusal named; an AgentPhone number reaches what its kind reaches, see account get: phone_numbers[].reaches)',

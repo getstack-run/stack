@@ -170,17 +170,17 @@ stack.audit.list(page=1, limit=50, action=None, agent_id=None)
 
 ## Agent accounts
 
-`stack.accounts` opens an agent with its pieces (Passport, inbox, phone, models, tools, browser, card, wallet, making, workspace) at once, with no approval; prepaid credit is its limit, and an optional `monthly_budget_cents` needs controls. Calls the account's agent makes take its Passport as `passport_token`; the operator calls without one.
+`stack.accounts` opens an agent at once, with no approval, with its standing pieces (Passport, models, tools, browser, making, workspace); an inbox, phone, card and wallet are made only when named in `pieces` (or by `inbox`, `phone`, `wallet` options); prepaid credit is its limit, and an optional `monthly_budget_cents` needs controls. Calls the account's agent makes take its Passport as `passport_token`; the operator calls without one.
 
 ```python
 account = stack.accounts.open(
-    {"name": "Support", "skip": ["phone"]},
+    {"name": "Support", "pieces": ["inbox"]},
     idempotency_key="open-support-1",  # 8 to 128 characters
 )
 stack.accounts.get(account_id)
 stack.accounts.list(limit=None)
 stack.accounts.close(account_id)
-# Owner or admin only: add one piece to an account opened without it. idempotency_key is 8 to 128 characters;
+# Owner or admin only: add one piece (an inbox, phone, card or wallet, say) later. idempotency_key is 8 to 128 characters;
 # a retry with the same key returns the account, a piece the account already has is a 409.
 stack.accounts.add_piece(account_id, {"piece": "browser"}, idempotency_key="add-browser-support-1")
 

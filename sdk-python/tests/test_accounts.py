@@ -50,7 +50,7 @@ from getstack.errors import (
 
 ACCT = "acct_one/two"
 Q = "acct_one%2Ftwo"
-OPEN_REQUEST = {"name": "Support", "monthly_budget_cents": 5000, "skip": ["phone"]}
+OPEN_REQUEST = {"name": "Support", "monthly_budget_cents": 5000, "pieces": ["inbox", "phone"]}
 TOLL_FREE = {"business_name": "Acme", "business_website": "https://acme.example", "business_type": "SOLE_PROPRIETOR"}
 CALL = {"to": "+14155550123", "on_behalf_of": "Ada Lovelace", "brief": "Book a table for two at 19:00"}
 ANSWER = {"greeting": "Ada's office.", "wait_seconds": 10, "max_seconds": 300}

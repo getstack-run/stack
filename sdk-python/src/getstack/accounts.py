@@ -803,8 +803,10 @@ class AccountWorkspaceService(_Base):
     ) -> dict[str, Any]:
         """Run a command. Without ``workspace_id`` a new workspace is made; with one it is resumed if paused.
 
-        ``size`` (standard, gpu-small, gpu-medium, gpu-large or gpu-xl; the last four have a graphics card) is the size of the
-        workspace this call makes: left out, the customer's default size (standard unless they set another); it is ignored when ``workspace_id`` names a workspace.
+        ``size`` (standard, gpu-small, gpu-medium, gpu-large or gpu-xl; the last four have a graphics card) is the
+        size of the
+        workspace this call makes: left out, the customer's default size (standard unless they set another); it is
+        ignored when ``workspace_id`` names a workspace.
         ``timeout_seconds`` is the seconds the command may run while you wait (default 120; STACK sets no longest); a
         command still running when the wait ends is not killed.
         ``background=True`` starts it and answers at once with a ``command_id`` (read it with ``command``; no timeout,
@@ -954,7 +956,8 @@ class AccountWorkspaceService(_Base):
         double: bool | None = None,
         passport_token: str | None = None,
     ) -> dict[str, Any]:
-        """Click at ``x``, ``y`` (whole pixels from the top left corner, 0 to 10000). ``button`` is ``left`` (the default)
+        """Click at ``x``, ``y`` (whole pixels from the top left corner, 0 to 10000). ``button`` is ``left`` (the
+        default)
         or ``right``. Take a screenshot to see the result."""
         body = workspace_body(x=x, y=y, button=button, double=double)
         return cast(
@@ -1094,7 +1097,8 @@ class AccountWorkspaceService(_Base):
 
         ``settings`` may hold ``idle_pause_minutes`` (5 or more, or 0 for no idle pause),
         ``delete_after_days`` (1 or more, or 0 to keep a stopped workspace until it is deleted by hand) and
-        ``max_workspaces`` (per agent account; no plan ceiling) and ``default_size`` (standard, gpu-small, gpu-medium, gpu-large or gpu-xl: the size a
+        ``max_workspaces`` (per agent account; no plan ceiling) and ``default_size`` (standard, gpu-small, gpu-medium,
+        gpu-large or gpu-xl: the size a
         workspace is made in when the call names none). A key left out stays; ``None`` clears it so
         the agent account inherits the default. A running workspace takes a new idle pause now, and a stopped one kept
         longer than the new days is deleted by the next sweep. A stopped workspace's disk storage is charged to the
@@ -1115,7 +1119,8 @@ class AccountBrowserService(_Base):
     def start_session(
         self, account_id: str, *, max_minutes: int | None = None, passport_token: str | None = None
     ) -> dict[str, Any]:
-        """Start a session on the account's own computer; ``max_minutes`` (1 to 360, 30 when left out) is how long it may run."""
+        """Start a session on the account's own computer; ``max_minutes`` (1 to 360, 30 when left out) is how long it
+        may run."""
         body: dict[str, Any] = {} if max_minutes is None else {"max_minutes": max_minutes}
         return cast(
             "dict[str, Any]",
@@ -1170,7 +1175,8 @@ class AccountBrowserService(_Base):
     def upload(
         self, account_id: str, session_id: str, target: dict[str, Any], path: str, *, passport_token: str | None = None
     ) -> dict[str, Any]:
-        """Put the file at ``path`` on the account's computer into the file field ``target`` names. Move files there with the workspace file methods."""
+        """Put the file at ``path`` on the account's computer into the file field ``target`` names. Move files there
+        with the workspace file methods."""
         return cast(
             "dict[str, Any]",
             self._call(
@@ -1182,7 +1188,8 @@ class AccountBrowserService(_Base):
         )
 
     def download(self, account_id: str, session_id: str, *, passport_token: str | None = None) -> dict[str, Any]:
-        """The files the browser downloaded onto the account's computer in this session: name, size_bytes, path, modified_at."""
+        """The files the browser downloaded onto the account's computer in this session: name, size_bytes, path,
+        modified_at."""
         return cast(
             "dict[str, Any]",
             self._call(
@@ -1426,8 +1433,12 @@ class AccountsService(_Base):
     def open(
         self, request: dict[str, Any], *, idempotency_key: str, governance_approval_id: str | None = None
     ) -> dict[str, Any]:
-        """Open an account: name, and optional description, monthly_budget_cents, phone, wallet, inbox, skip.
+        """Open an account: name, and optional description, monthly_budget_cents, phone, wallet, inbox, pieces.
 
+        Every account opens with its passport, models, tools, browser, making and workspace. An inbox, a phone
+        number, a card and a wallet are made only when named in ``pieces`` (for example ``["inbox", "card"]``) or
+        implied by ``inbox``, ``phone`` or ``wallet`` options; ``add_piece`` adds one later. ``skip`` is the older way
+        to shape an account and still works: it also leaves out browser, making and workspace.
         Opens at once, with no approval. ``monthly_budget_cents`` is an optional per-agent limit and needs
         controls (``BUDGET_NEEDS_CONTROLS`` otherwise); without it prepaid credit is the limit.
         ``inbox={"domain": ...}`` puts the inbox on one of your own verified mail domains. Opening needs
@@ -1439,14 +1450,16 @@ class AccountsService(_Base):
         return cast("dict[str, Any]", self._call("POST", "/v1/accounts", json=request, headers=headers))
 
     def add_piece(self, account_id: str, request: dict[str, Any], *, idempotency_key: str) -> dict[str, Any]:
-        """Owner or admin only: add one piece to an open account that was opened without it.
+        """Owner or admin only: add one piece to an open account: the normal way to get an inbox, a phone number, a
+        card or a wallet.
 
         ``request`` is ``{"piece": "inbox"|"phone"|"browser"|"card"|"wallet"|"making"|"workspace"}`` with that piece's
         options as in the open request (``inbox``, ``phone``, or ``wallet`` with its ``agent_public_key``). A phone's
         options are ``{"country": "US"|"CA", "area_code"?, "number_type"?, "kind"?}``: ``kind`` (``"twilio_local"``,
         ``"twilio_toll_free"`` or ``"agentphone"``) is the id a refusal names in ``reachable_with["kind"]`` and the
         account lists in ``phone_numbers[].kind``, so a number of the kind a refusal named is added by passing it back;
-        a ``kind`` and a ``number_type`` that disagree are refused, and an AgentPhone number is refused as not configured
+        a ``kind`` and a ``number_type`` that disagree are refused, and an AgentPhone number is refused as not
+        configured
         while STACK has no AgentPhone key. A number that is not the plan's one free Twilio local number in the US is
         charged to the wallet every month and its first month is paid before it is bought.
         The same checks
@@ -1574,7 +1587,8 @@ class AccountsService(_Base):
         )
 
     def send_sms(self, account_id: str, sms: dict[str, Any], *, passport_token: str | None = None) -> dict[str, Any]:
-        """``sms``: to (E.164; the countries a number reaches depend on its kind), body and ``from`` (the account's number to send from,
+        """``sms``: to (E.164; the countries a number reaches depend on its kind), body and ``from`` (the account's
+        number to send from,
         E.164: optional while the account holds one usable number; with several and none named the API raises
         ``PhoneNumberRequiredError``, and a number the account does not hold ``PhoneNumberNotHeldError``).
 

@@ -276,17 +276,26 @@ If the wallet cannot pay for the storage past the free amount, the drive is read
 
 `upload`, `createUploadLink`, `uploadToLink`, `list`, `get`, `read`, `update`, `delete`, `share`, `links` and `revokeLink` cover the whole surface. A share link allows the downloads you name (any number from one; 100 when you name none) and is refused with 409 `DRIVE_LINKS_PAUSED` while STACK has paused the account's links after a download spike. A drop-off hands files over too: `dropoffs.deposit(id, agentId, payload, { driveFiles: [file.id] })` opens them to the collector, and `dropoffs.collect` returns them as `drive_files`.
 
-## Changing an agent, adding a piece to an account
+## Opening an account, changing an agent, adding a piece to an account
 
 ```ts
+// Every account opens with its passport, models, tools, browser, making and workspace. An inbox, a phone number, a card
+// and a wallet are made only when you name them in `pieces` (or give `inbox`, `phone` or `wallet` options).
+const account = await stack.accounts.open(
+  { name: 'Support', pieces: ['inbox'] },
+  { idempotencyKey: 'open-support-1' },
+);
+
 // Change an agent's description or settings: only the fields you send change.
 await stack.agents.update(agent.id, { description: 'Answers refund tickets' });
 
-// Add a piece (inbox, phone, wallet, browser, card, making or workspace) to an account that was opened without it.
+// Add an inbox, phone, card or wallet later (or a browser, making or workspace piece an older `skip` left out).
 // Owner or admin only; never metered. `idempotencyKey` is 8 to 128 characters; a retry with the same key and input
 // returns the same account, and a piece the account already has is a 409.
-await stack.accounts.addPiece(accountId, { piece: 'browser' }, { idempotencyKey: 'add-browser-support-1' });
+await stack.accounts.addPiece(accountId, { piece: 'phone', phone: { country: 'US' } }, { idempotencyKey: 'add-phone-support-1' });
 ```
+
+`skip` still works but is deprecated: it leaves out browser, making and workspace too, which `pieces` never touches.
 
 ## Email
 

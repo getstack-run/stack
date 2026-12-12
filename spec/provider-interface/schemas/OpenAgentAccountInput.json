@@ -91,6 +91,20 @@
       ],
       "additionalProperties": false
     },
+    "pieces": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "inbox",
+          "phone",
+          "card",
+          "wallet"
+        ]
+      },
+      "description": "What to open with the account, any of inbox, phone, card, wallet. Left out, none of them is made; each can be added later. A wallet needs wallet.agent_public_key.",
+      "maxItems": 4
+    },
     "skip": {
       "type": "array",
       "items": {

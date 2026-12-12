@@ -645,7 +645,8 @@ class AsyncAccountWorkspaceService(_AsyncBase):
         double: bool | None = None,
         passport_token: str | None = None,
     ) -> dict[str, Any]:
-        """Click at ``x``, ``y`` (whole pixels from the top left corner, 0 to 10000). ``button`` is ``left`` (the default)
+        """Click at ``x``, ``y`` (whole pixels from the top left corner, 0 to 10000). ``button`` is ``left`` (the
+        default)
         or ``right``. Take a screenshot to see the result."""
         body = workspace_body(x=x, y=y, button=button, double=double)
         return cast(
@@ -805,7 +806,8 @@ class AsyncAccountBrowserService(_AsyncBase):
     async def start_session(
         self, account_id: str, *, max_minutes: int | None = None, passport_token: str | None = None
     ) -> dict[str, Any]:
-        """Start a session on the account's own computer; ``max_minutes`` (1 to 360, 30 when left out) is how long it may run."""
+        """Start a session on the account's own computer; ``max_minutes`` (1 to 360, 30 when left out) is how long it
+        may run."""
         body: dict[str, Any] = {} if max_minutes is None else {"max_minutes": max_minutes}
         return cast(
             "dict[str, Any]",
@@ -862,7 +864,8 @@ class AsyncAccountBrowserService(_AsyncBase):
     async def upload(
         self, account_id: str, session_id: str, target: dict[str, Any], path: str, *, passport_token: str | None = None
     ) -> dict[str, Any]:
-        """Put the file at ``path`` on the account's computer into the file field ``target`` names. Move files there with the workspace file methods."""
+        """Put the file at ``path`` on the account's computer into the file field ``target`` names. Move files there
+        with the workspace file methods."""
         return cast(
             "dict[str, Any]",
             await self._call(
@@ -874,7 +877,8 @@ class AsyncAccountBrowserService(_AsyncBase):
         )
 
     async def download(self, account_id: str, session_id: str, *, passport_token: str | None = None) -> dict[str, Any]:
-        """The files the browser downloaded onto the account's computer in this session: name, size_bytes, path, modified_at."""
+        """The files the browser downloaded onto the account's computer in this session: name, size_bytes, path,
+        modified_at."""
         return cast(
             "dict[str, Any]",
             await self._call(
@@ -1105,8 +1109,12 @@ class AsyncAccountsService(_AsyncBase):
     async def open(
         self, request: dict[str, Any], *, idempotency_key: str, governance_approval_id: str | None = None
     ) -> dict[str, Any]:
-        """Open an account: name, and optional description, monthly_budget_cents, phone, wallet, inbox, skip.
+        """Open an account: name, and optional description, monthly_budget_cents, phone, wallet, inbox, pieces.
 
+        Every account opens with its passport, models, tools, browser, making and workspace. An inbox, a phone
+        number, a card and a wallet are made only when named in ``pieces`` (for example ``["inbox", "card"]``) or
+        implied by ``inbox``, ``phone`` or ``wallet`` options; ``add_piece`` adds one later. ``skip`` is the older way
+        to shape an account and still works: it also leaves out browser, making and workspace.
         Opens at once, with no approval. ``monthly_budget_cents`` is an optional per-agent limit and needs
         controls (``BUDGET_NEEDS_CONTROLS`` otherwise); without it prepaid credit is the limit.
         ``inbox={"domain": ...}`` puts the inbox on one of your own verified mail domains. Opening needs
@@ -1118,7 +1126,8 @@ class AsyncAccountsService(_AsyncBase):
         return cast("dict[str, Any]", await self._call("POST", "/v1/accounts", json=request, headers=headers))
 
     async def add_piece(self, account_id: str, request: dict[str, Any], *, idempotency_key: str) -> dict[str, Any]:
-        """Owner or admin only: add one piece to an open account that was opened without it. See the sync client."""
+        """Owner or admin only: add one piece to an open account (an inbox, phone, card or wallet, say). See the sync
+        client."""
         headers = _open_headers(idempotency_key, None)
         return cast(
             "dict[str, Any]", await self._call("POST", f"{_account(account_id)}/pieces", json=request, headers=headers)

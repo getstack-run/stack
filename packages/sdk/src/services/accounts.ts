@@ -41,11 +41,13 @@ export interface OpenAgentAccountInput {
   wallet?: { agent_public_key: string; per_payment_cap_usdc?: number; daily_cap_usdc?: number };
   /** The inbox on one of your own verified mail domains instead of the shared agent domain. */
   inbox?: { domain: string };
-  /** Pieces not wanted. Passport, models and tools always open. */
+  /** Pieces to open with the account besides the standing ones (passport, models, tools, browser, making, workspace); none is made unless named, or implied by `inbox`, `phone` or `wallet`. */
+  pieces?: Array<'inbox' | 'phone' | 'card' | 'wallet'>;
+  /** @deprecated The older way to shape an account: it leaves out browser, making and workspace, which `pieces` never touches. Use `pieces`. */
   skip?: Array<'inbox' | 'phone' | 'browser' | 'card' | 'wallet' | 'making' | 'workspace'>;
 }
 
-/** A piece added to an account that is open: the options are those of `OpenAgentAccountInput` for that piece. */
+/** A piece added to an account that is open (the normal way to get an inbox, a phone number, a card or a wallet after opening): the options are those of `OpenAgentAccountInput` for that piece. */
 export type AddAccountPieceInput =
   | { piece: 'inbox'; inbox?: { domain: string } }
   | { piece: 'phone'; phone?: NonNullable<OpenAgentAccountInput['phone']> }

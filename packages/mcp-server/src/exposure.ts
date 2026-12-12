@@ -118,6 +118,9 @@ export interface ToolGroupsLoaded {
   changed: boolean;
 }
 
+/** The account pieces that exist only once asked for, at open or later with stack_add_account_piece. */
+const ON_REQUEST_PIECES: readonly string[] = ['inbox', 'phone', 'card', 'wallet'];
+
 /**
  * Decides which of a session's tools are listed, and tells the client when that changes.
  *
@@ -302,7 +305,11 @@ export class ToolSetController {
     if (forThisAudience.length === 0) return `no tool of this group is for ${this.audience === 'agent' ? "an agent's" : "an owner's"} session`;
     if (members.some((tool) => tool.registered.enabled)) return 'the tools of this group that this session can list are listed already';
     const pieces = new Set(forThisAudience.flatMap((tool) => [...tool.exposure.pieces]));
-    return `its tools need one of these account pieces switched on, and none is: ${[...pieces].sort().join(', ')}`;
+    const needed = [...pieces].sort();
+    // An inbox, a phone number, a card and a wallet are made only when asked for, so tell the agent how to ask.
+    const askable = needed.filter((piece) => ON_REQUEST_PIECES.includes(piece));
+    const how = askable.length > 0 ? ` This account has none yet: stack_add_account_piece makes ${askable.join(', ')}.` : '';
+    return `its tools need one of these account pieces switched on, and none is: ${needed.join(', ')}.${how}`;
   }
 
   /** Lists and unlists the tools as the rules and the groups now say, and returns the names whose listing changed. */

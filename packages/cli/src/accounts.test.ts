@@ -12,7 +12,7 @@ vi.mock('./secret-input.js', () => ({ readSecretFromStdin: vi.fn(async () => 'pa
 vi.mock('node:fs', async importOriginal => ({
   ...await importOriginal<object>(),
   readFileSync: vi.fn((path: string) => {
-    if (path === 'open.json') return JSON.stringify({ name: 'from-file', monthly_budget_cents: 2500, skip: ['card'] });
+    if (path === 'open.json') return JSON.stringify({ name: 'from-file', monthly_budget_cents: 2500, pieces: ['card'] });
     if (path === 'input.json') return JSON.stringify({ username: 'from-file' });
     if (path === 'list.json') return '[1, 2]';
     if (path === 'toll-free.json') return JSON.stringify({ business_name: 'Acme', business_type: 'SOLE_PROPRIETOR' });
@@ -46,9 +46,20 @@ describe('account CLI wire contract', () => {
   it('opens from a request file, and flags override the file', async () => {
     await cmdAccounts(['open', '--file', 'open.json', '--name', 'override', '--idempotency-key', 'open-key-0002']);
     expect(api).toHaveBeenCalledWith('POST', '/v1/accounts', {
-      body: { name: 'override', monthly_budget_cents: 2500, skip: ['card'] },
+      body: { name: 'override', monthly_budget_cents: 2500, pieces: ['card'] },
       headers: { 'Idempotency-Key': 'open-key-0002' },
     });
+  });
+
+  it('asks for pieces with --pieces, over what a file gave, and refuses an unknown one', async () => {
+    await cmdAccounts(['open', '--file', 'open.json', '--pieces', 'inbox,phone', '--name', 'a', '--idempotency-key', 'open-key-0006']);
+    expect(api).toHaveBeenCalledWith('POST', '/v1/accounts', {
+      body: { name: 'a', monthly_budget_cents: 2500, pieces: ['inbox', 'phone'] },
+      headers: { 'Idempotency-Key': 'open-key-0006' },
+    });
+    vi.mocked(api).mockClear();
+    await expect(cmdAccounts(['open', '--name', 'a', '--pieces', 'inbox,browser', '--idempotency-key', 'open-key-0007'])).rejects.toThrow(/--pieces/);
+    expect(api).not.toHaveBeenCalled();
   });
 
   it('refuses to open without a name, an idempotency key, or with a bad budget', async () => {

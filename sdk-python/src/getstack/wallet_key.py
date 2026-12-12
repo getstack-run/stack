@@ -104,6 +104,10 @@ class AgentWalletKey:
 def generate_agent_wallet_key() -> AgentWalletKey:
     """Create a new agent wallet key pair on this machine."""
     _assert_outside_sandbox()
+    # A known risk, accepted on 2026-12-12: the wallet provider's authorization keys are ECDSA P-256
+    # and it accepts no other curve, so a larger curve here makes a key no wallet can use. The curve
+    # changes when the provider offers another one.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     return AgentWalletKey(ec.generate_private_key(ec.SECP256R1()))
 
 

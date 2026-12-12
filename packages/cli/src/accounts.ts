@@ -46,6 +46,7 @@ function refuseBotTokenInArgv(args: string[]): void {
 }
 
 const PHONE_KINDS = ['twilio_local', 'twilio_toll_free', 'agentphone'];
+const ON_REQUEST_PIECES = ['inbox', 'phone', 'card', 'wallet'];
 
 /**
  * A phone number's options from --phone-kind (the kind a refusal named), --country and --area-code, over what a file gave. Undefined when
@@ -71,6 +72,13 @@ function readOpenRequest(args: string[]): Record<string, unknown> {
   if (file !== undefined) Object.assign(request, readJsonObjectFile(file));
   const phone = phoneOptionsFromFlags(args, request['phone'] as Record<string, unknown> | undefined);
   if (phone !== undefined) request['phone'] = phone;
+  const pieces = flag(args, '--pieces');
+  if (pieces !== undefined) {
+    const named = pieces.split(',').map((piece) => piece.trim()).filter((piece) => piece !== '');
+    const bad = named.find((piece) => !ON_REQUEST_PIECES.includes(piece));
+    if (bad !== undefined || named.length === 0) throw new Error(`Invalid input: --pieces is a comma-separated list of ${ON_REQUEST_PIECES.join(', ')}`);
+    request['pieces'] = named;
+  }
   const name = flag(args, '--name');
   if (name !== undefined) request['name'] = name;
   const description = flag(args, '--description');
