@@ -10,6 +10,10 @@ import {
   ConflictError,
   type OperatorTier,
   TierLimitExceededError,
+  InvalidRequestError,
+  CUSTOM_AUTH_HEADER_NAME_FIELD,
+  CUSTOM_AUTH_HEADER_VALUE_FIELD,
+  customAuthHeaderPlaceholders,
 } from '@stack/shared';
 import { contractPlanLimits } from '../entitlements/plan-limits.js';
 import { credentialExpiresAt, type CredentialFields } from '../oauth-token-lifecycle.js';
@@ -286,6 +290,12 @@ export async function connectCustom(
   memberId?: string,
   options: ConnectCustomOptions = {},
 ) {
+  // A header format is checked against the credential before anything is written, so a refusal changes nothing.
+  if (input.auth_header) {
+    if (!input.credential) throw new InvalidRequestError('auth_header belongs to a connection: give the credential with it.');
+    withCustomAuthHeader(input.credential, input.auth_header);
+  }
+
   // Create or reuse the service entry (provider = sanitized name)
   const provider = input.name
     .toLowerCase()
@@ -372,9 +382,13 @@ export async function connectCustom(
     return { id: service.id, provider: service.provider, name: service.name, registered: true };
   }
 
-  // Normalize credential: object → JSON string for encryption
-  const credentialString =
-    typeof input.credential === 'string' ? input.credential : JSON.stringify(input.credential);
+  // Normalize credential: object → JSON string for encryption. A header format given with it is kept inside the
+  // encrypted credential (a bare key becomes the field `api_key`), so the proxy sends the key the way the service takes it.
+  const credentialString = input.auth_header
+    ? JSON.stringify(withCustomAuthHeader(input.credential, input.auth_header))
+    : typeof input.credential === 'string'
+      ? input.credential
+      : JSON.stringify(input.credential);
 
   // Encrypt the credential via KMS. Bind to operator+provider so the
   // envelope can only be decrypted against the same row it was created for.
@@ -400,4 +414,20 @@ export async function connectCustom(
     allowed_hosts: customHosts,
     mcp_url: customMcpUrl,
   });
+}
+
+/** The credential with its header format added; every field the value pattern names must be in it. */
+export function withCustomAuthHeader(
+  credential: string | Record<string, string>,
+  header: { name: string; value: string },
+): Record<string, string> {
+  const fields: Record<string, string> = typeof credential === 'string' ? { api_key: credential } : { ...credential };
+  const missing = customAuthHeaderPlaceholders(header.value).filter((key) => !fields[key]);
+  if (missing.length > 0) {
+    throw new InvalidRequestError(
+      `auth_header.value names ${missing.map((key) => `{{${key}}}`).join(', ')}, which the credential does not hold. ` +
+        `Its fields are: ${Object.keys(fields).join(', ')}.`,
+    );
+  }
+  return { ...fields, [CUSTOM_AUTH_HEADER_NAME_FIELD]: header.name, [CUSTOM_AUTH_HEADER_VALUE_FIELD]: header.value };
 }

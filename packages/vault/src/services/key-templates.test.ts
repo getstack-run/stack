@@ -129,3 +129,26 @@ describe('verifying a connection made with a key', () => {
     expect((await pending.verifier.verify('scon_x', 'op_x')).message).toContain('try again shortly');
   });
 });
+
+describe('custom services with their own header format', () => {
+  const proxy = new ProxyService();
+  const fal = JSON.stringify({ api_key: 'synthetic-fal', __stack_auth_header_name: 'Authorization', __stack_auth_header_value: 'Key {{api_key}}' });
+
+  it('sends the key the way the service takes it', () => {
+    expect(proxy.resolveAuthHeaders('custom_fal', fal)).toEqual({ authorization: 'Key synthetic-fal' });
+  });
+
+  it('keeps Bearer for a custom service with no format', () => {
+    expect(proxy.resolveAuthHeaders('custom_acme', 'synthetic-bare')).toEqual({ Authorization: 'Bearer synthetic-bare' });
+    expect(proxy.resolveAuthHeaders('custom_acme', JSON.stringify({ api_key: 'k' }))).toEqual({ Authorization: 'Bearer k' });
+  });
+
+  it('never applies a format to a catalogue service', () => {
+    expect(proxy.resolveAuthHeaders('openrouter', fal)).not.toEqual({ authorization: 'Key synthetic-fal' });
+  });
+
+  it('sends nothing when the format names a field the credential lost', () => {
+    const broken = JSON.stringify({ __stack_auth_header_name: 'Authorization', __stack_auth_header_value: 'Key {{api_key}}' });
+    expect(() => proxy.resolveAuthHeaders('custom_fal', broken)).toThrow();
+  });
+});

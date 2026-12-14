@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ANY_OF_BUDGET_MESSAGE, ANY_OF_MAX_GROUPS, Constraint, PlainConstraint, withinAnyOfBudget } from './passport.js';
 import { IntentRef } from '../intents/types.js';
+import { customAuthHeaderNameProblem, customAuthHeaderValueProblem, isReservedCredentialField } from '../constants/custom-auth-header.js';
 
 /**
  * A provider key such as `slack`, `okta` or `zendesk`.
@@ -119,7 +120,28 @@ export const ConnectCustomServiceInput = z.object({
   mcp_url: z.string().min(1).max(2048).optional(),
   /** What to call this connection. Omit it for the first connection of a service (it is named `default`); a second needs a name. */
   connection_name: ConnectionName.optional(),
+  /**
+   * How the credential is sent, when the service does not take `Authorization: Bearer <key>`: a header name and a
+   * value pattern naming the credential's fields, such as `Authorization` and `Key {{api_key}}`, or `X-Api-Key` and
+   * `{{api_key}}`. Omit it for Bearer. A bare credential string is the field `api_key`.
+   */
+  auth_header: z.object({
+    name: z.string().superRefine((name, ctx) => {
+      const problem = customAuthHeaderNameProblem(name);
+      if (problem) ctx.addIssue({ code: 'custom', message: `auth_header.name ${problem}` });
+    }),
+    value: z.string().superRefine((value, ctx) => {
+      const problem = customAuthHeaderValueProblem(value);
+      if (problem) ctx.addIssue({ code: 'custom', message: `auth_header.value ${problem}` });
+    }),
+  }).strict().optional(),
 }).refine(
+  (data) => typeof data.credential !== 'object' || !Object.keys(data.credential).some(isReservedCredentialField),
+  { message: 'credential field names starting with __stack_ are reserved', path: ['credential'] },
+).refine(
+  (data) => !data.auth_header || data.credential !== undefined,
+  { message: 'auth_header belongs to a connection: give the credential with it', path: ['auth_header'] },
+).refine(
   (data) => {
     const hasAuth = !!data.oauth_auth_url;
     const hasToken = !!data.oauth_token_url;

@@ -103,3 +103,25 @@ describe('connectService and connectApplication with an mcp_url', () => {
     await expect(connectService(ctx, 'op_one', 'free', { ...input, mcp_url: 'http://graph.acme.example/mcp' })).rejects.toThrow(/https/);
   });
 });
+
+describe('connectCustom with a header format', () => {
+  const FAL = { name: 'fal', credential: 'synthetic-fal', allowed_hosts: ['queue.fal.run'], auth_header: { name: 'Authorization', value: 'Key {{api_key}}' } };
+
+  it('keeps the format inside the encrypted credential, a bare key as api_key', async () => {
+    const { ctx } = harness();
+    await connectCustom(ctx, 'op_one', 'free', FAL);
+    const encrypt = (ctx as unknown as { kms: { encrypt: { mock: { calls: [string, unknown][] } } } }).kms.encrypt;
+    expect(JSON.parse(encrypt.mock.calls[0]![0])).toEqual({
+      api_key: 'synthetic-fal',
+      __stack_auth_header_name: 'Authorization',
+      __stack_auth_header_value: 'Key {{api_key}}',
+    });
+  });
+
+  it('refuses a format naming a field the credential lacks, and writes nothing', async () => {
+    const { ctx, serviceRepo } = harness();
+    await expect(connectCustom(ctx, 'op_one', 'free', { ...FAL, auth_header: { name: 'Authorization', value: 'Key {{secret}}' } }))
+      .rejects.toThrow(/secret/);
+    expect(serviceRepo.upsertCustomService).not.toHaveBeenCalled();
+  });
+});

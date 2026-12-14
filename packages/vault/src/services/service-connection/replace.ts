@@ -1,4 +1,13 @@
-import { ConflictError, InvalidRequestError, NotFoundError } from '@stack/shared';
+import {
+  ConflictError,
+  InvalidRequestError,
+  NotFoundError,
+  CUSTOM_AUTH_HEADER_NAME_FIELD,
+  CUSTOM_AUTH_HEADER_VALUE_FIELD,
+  customAuthHeaderFromFields,
+  customAuthHeaderPlaceholders,
+  isReservedCredentialField,
+} from '@stack/shared';
 import type { ServiceRepositoryTransaction } from '../../repositories/service-repo.js';
 import { parseCredentialObject } from '../credential-fields.js';
 import { assertConnectionAccess, type ServiceConnectionContext } from './context.js';
@@ -45,6 +54,33 @@ export async function replaceConnectionCredential(
   // The credential keeps the shape it was stored in: a connection made from a bare token stays a bare token (one field
   // given), and a structured one stays structured, so everything that reads it (header injection, the check) still can.
   const existing = await ctx.decryptCredential(conn.operator_id, conn.id, conn.credential_encrypted, conn.provider);
+  if (Object.keys(credential).some(isReservedCredentialField)) {
+    throw new InvalidRequestError('Credential field names starting with __stack_ are reserved.');
+  }
+  // A custom service's header format stays with the connection when its key is replaced, and the new key must still
+  // hold every field the format names, so the proxy never falls back to sending it in another shape.
+  const existingFields = parseCredentialObject<Record<string, string>>(existing);
+  const format = existingFields?.[CUSTOM_AUTH_HEADER_NAME_FIELD] !== undefined
+    ? {
+        [CUSTOM_AUTH_HEADER_NAME_FIELD]: existingFields[CUSTOM_AUTH_HEADER_NAME_FIELD]!,
+        [CUSTOM_AUTH_HEADER_VALUE_FIELD]: existingFields[CUSTOM_AUTH_HEADER_VALUE_FIELD] ?? '',
+      }
+    : null;
+  if (format) {
+    // One value given for a format that names one field is that field, whatever the form called it.
+    const named = customAuthHeaderPlaceholders(format[CUSTOM_AUTH_HEADER_VALUE_FIELD]);
+    const given = Object.values(credential);
+    const keyed = given.length === 1 && new Set(named).size === 1 ? { [named[0]!]: given[0]! } : credential;
+    credential = { ...keyed, ...format };
+    try {
+      customAuthHeaderFromFields(credential);
+    } catch {
+      throw new InvalidRequestError(
+        `This connection sends its key as ${format[CUSTOM_AUTH_HEADER_NAME_FIELD]}: ${format[CUSTOM_AUTH_HEADER_VALUE_FIELD]}; ` +
+          'give the new key under the field names it uses. The old key is unchanged.',
+      );
+    }
+  }
   const fields = Object.values(credential);
   const plaintext = parseCredentialObject(existing) === null && fields.length === 1 ? fields[0]! : JSON.stringify(credential);
   const verdict = await options.check(

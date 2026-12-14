@@ -54,6 +54,24 @@ describe('replacing the credential of a connection', () => {
     expect(h.kms.encrypt).toHaveBeenCalledWith('sk-new', expect.anything());
   });
 
+  it('keeps a custom service\'s header format, mapping one value onto the field it names', async () => {
+    const stored = JSON.stringify({ api_key: 'old', __stack_auth_header_name: 'Authorization', __stack_auth_header_value: 'Key {{api_key}}' });
+    const h = harness({ stored, provider: 'custom_fal' });
+    const check = vi.fn(async () => ({ status: 'unknown' as const }));
+    await h.service.replaceCredential('op_a', 'scon_a', { value: 'new' }, { check });
+    expect(JSON.parse((h.kms.encrypt.mock.calls[0] as unknown as [string])[0])).toEqual({
+      api_key: 'new', __stack_auth_header_name: 'Authorization', __stack_auth_header_value: 'Key {{api_key}}',
+    });
+  });
+
+  it('refuses a new key that lacks a field the header format names, and a reserved field name', async () => {
+    const stored = JSON.stringify({ id: 'a', secret: 'b', __stack_auth_header_name: 'X-Key', __stack_auth_header_value: '{{id}}:{{secret}}' });
+    const check = vi.fn(async () => ({ status: 'unknown' as const }));
+    await expect(harness({ stored }).service.replaceCredential('op_a', 'scon_a', { id: 'c', other: 'd' }, { check })).rejects.toThrow(/X-Key/);
+    await expect(harness().service.replaceCredential('op_a', 'scon_a', { __stack_auth_header_name: 'Host' }, { check })).rejects.toThrow(/reserved/);
+    expect(check).not.toHaveBeenCalled();
+  });
+
   it('refuses a key that fails the provider check and leaves the old one in place', async () => {
     const h = harness();
     const check = vi.fn(async () => ({ status: 'unhealthy' as const, message: 'Authentication failed (401)' }));

@@ -10,6 +10,7 @@ import {
   UnsafeUrlError,
   isHostAllowed,
   ConnectionNoAccessTokenError,
+  customAuthHeaderFromFields,
   SERVICE_MCP_ACCEPT,
   SERVICE_MCP_INITIALIZED_BODY,
   SERVICE_MCP_PROTOCOL_VERSION,
@@ -114,6 +115,14 @@ export class ProxyService {
     // Multi-field credentials arrive as a JSON object; a bare token is offered
     // as both `api_key` and `token`.
     const { fields, structured } = proxyFieldsFromCredential(credential);
+
+    // A custom service connected with its own header format (fal's `Authorization: Key <key>`, an `X-Api-Key`)
+    // sends exactly that. The name is lower case so it replaces any header of that name the caller set, and a format
+    // that cannot be honoured throws rather than sending the key in another shape.
+    if (provider.startsWith('custom_') && structured) {
+      const custom = customAuthHeaderFromFields(fields);
+      if (custom) return custom;
+    }
 
     // Try template-based auth headers first
     const templateKey = provider.replace(/^custom_/, '');

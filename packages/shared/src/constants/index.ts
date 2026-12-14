@@ -370,6 +370,9 @@ export * from './plan-limits.js';
 // Why a connection must be reconnected, and the words for it
 export * from './reconnect-reasons.js';
 
+// How a custom service's credential is sent
+export * from './custom-auth-header.js';
+
 // Credential templates
 export { CREDENTIAL_TEMPLATES, type CredentialTemplate, type CredentialField } from './credential-templates.js';
 
