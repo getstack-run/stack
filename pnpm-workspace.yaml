@@ -162,7 +162,12 @@ overrides:
   # lockfile's existing 7.3.2 (pnpm 11 quirk); bump manually next time.
   # 7.3.7 (2026-10-06) fixes GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv,
   # GHSA-9jrq-w75r-8gcw, GHSA-r825-w8mm-5pxw and GHSA-rq7h-c2jc-7f22.
-  vite: 7.3.7
+  # 7.3.8 fixes GHSA-p4f5-76q4-ffq7 (critical).
+  vite: 7.3.8
+  # GHSA-rfgr-cjwv-66j6 (moderate): fixed in 7.8.6 and 6.3.2. Keep each
+  # consumer on its own major.
+  'semver@>=7.0.0 <7.8.6': '7.8.6'
+  'semver@<6.3.2': '6.3.2'
   # @opentelemetry/core <2.8.0: unbounded memory allocation in W3C
   # Baggage propagation (moderate). Runtime via @sentry/node's OTel
   # instrumentation in the API.
