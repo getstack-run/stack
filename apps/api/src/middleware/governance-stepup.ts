@@ -70,7 +70,8 @@ export async function enforceGovernanceStepUp(
     chat?: GovernanceChatOffer;
   },
 ): Promise<void> {
-  if (request.isDashboardSession === true) return;
+  // A person signed in to the Console is the approval. An agent never is, whatever credential carried its request.
+  if (request.isDashboardSession === true && request.agentId === undefined) return;
 
   const approvalId = request.headers[GOVERNANCE_APPROVAL_HEADER] as string | undefined;
   if (

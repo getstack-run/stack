@@ -9,6 +9,7 @@ import type { PassportClaimsRepository } from '../../repositories/passport-claim
 import type { MissionPassportRevoker } from '../mission-service.js';
 import { withOperatorLock } from './context.js';
 import {
+  DEFAULT_PASSPORT_ROTATION,
   REVOCATION_CHANNEL,
   type PassportAuthorityTransaction,
   type PassportContext,
@@ -183,7 +184,18 @@ export function createMissionPassportRevoker(deps: {
  */
 export async function revokePassport(
   ctx: PassportContext,
-  input: { jti: string; operatorId: string; reason: string },
+  input: {
+    jti: string;
+    operatorId: string;
+    reason: string;
+    /**
+     * `chain` (the default): the Passport, everything delegated from it and, once rotation is enforced, every Passport
+     * of its refresh chain still usable, older and newer. `passport`: the Passport and what was delegated from it only,
+     * for a revocation that says this one token is stale (a grant or claim it carries changed) and nothing about the
+     * holder: its refreshed successor carries the current grants and must live on.
+     */
+    scope?: 'chain' | 'passport';
+  },
 ) {
   const { jti, operatorId, reason: revokeReason } = input;
 
@@ -204,7 +216,23 @@ export async function revokePassport(
         tx,
       );
       const cascadeResult = await cascadeRevokeChildren(ctx, jti, revokeReason, tx);
-      return { revokedClaims, cascadeResult };
+      // Enforced rotation: revoking any Passport of a refresh chain ends the chain, so a leaked old Passport revoked
+      // ends the one it was refreshed into. The other members' attached claims are kept: they record what was done
+      // under them. Observed rotation revokes as before rotation, the Passport and its delegated children only.
+      const chainId = record.chain_id ?? record.jti;
+      const chain =
+        input.scope !== 'passport' && (ctx.rotation ?? DEFAULT_PASSPORT_ROTATION).mode === 'enforce'
+          ? await revokeChainIn(ctx, record.operator_id, chainId, revokeReason, tx, { keepClaims: true })
+          : { chainId, revoked: [], claims: [], agents: {} };
+      return {
+        revokedClaims,
+        cascadeResult: {
+          passports: [...cascadeResult.passports, ...chain.revoked.map((row) => row.jti)],
+          claims: [...cascadeResult.claims, ...chain.claims],
+          rows: [...cascadeResult.rows, ...chain.revoked],
+          agents: { ...cascadeResult.agents, ...chain.agents },
+        },
+      };
     },
   );
   const outcome: PassportRevokeOutcome = {
@@ -273,6 +301,68 @@ async function markRevokedInRedis(ctx: PassportContext, jti: string, expiresAt: 
   }
 }
 
+/** What ending a refresh chain revoked, for the announcement and the security event. */
+export interface ChainRevocation {
+  chainId: string;
+  /** Every Passport revoked: the chain's live members and everything delegated from them. */
+  revoked: { jti: string; agent_id: string; expires_at: Date }[];
+  claims: { claim_id: string; claim_hash: string }[];
+  agents: Record<string, string>;
+}
+
+/**
+ * Revoke every live Passport of a refresh chain, and everything delegated from each, inside the caller's transaction
+ * (which holds the operator lock). `keepClaims` leaves their attached signed claims alone. The caller announces the
+ * result after the commit with `announceChainRevocation`.
+ */
+export async function revokeChainIn(
+  ctx: PassportContext,
+  operatorId: string,
+  chainId: string,
+  reason: string,
+  tx: PassportAuthorityTransaction,
+  options: { keepClaims?: boolean } = {},
+): Promise<ChainRevocation> {
+  const result: ChainRevocation = { chainId, revoked: [], claims: [], agents: {} };
+  const live = await ctx.passportRepo.findLiveChain(operatorId, chainId, tx);
+  for (const member of live) {
+    await ctx.passportRepo.revoke(member.jti, reason, tx);
+    result.revoked.push(member);
+    result.agents[member.jti] = member.agent_id;
+    if (!options.keepClaims) {
+      result.claims.push(
+        ...(await ctx.passportClaimsRepo.markAllRevokedByPassportId(member.jti, 'passport_revoked', new Date(), tx)),
+      );
+    }
+    const cascade = await cascadeRevokeChildren(ctx, member.jti, reason, tx, options);
+    for (const row of cascade.rows) {
+      result.revoked.push({ jti: row.jti, agent_id: cascade.agents[row.jti] ?? member.agent_id, expires_at: row.expires_at });
+    }
+    result.claims.push(...cascade.claims);
+    Object.assign(result.agents, cascade.agents);
+  }
+  return result;
+}
+
+/** Write the flags and publish one event for a chain ended inside a committed transaction. */
+export async function announceChainRevocation(
+  ctx: PassportContext,
+  operatorId: string,
+  revocation: ChainRevocation,
+  reason: string,
+): Promise<void> {
+  const [first, ...rest] = revocation.revoked;
+  if (!first) return;
+  await announceAfterFlags(ctx.redis, revocation.revoked, {
+    type: 'single',
+    operator_id: operatorId,
+    jti: first.jti,
+    cascaded: rest.map((row) => row.jti),
+    reason,
+    at: Date.now(),
+  });
+}
+
 /**
  * Revoke every unrevoked descendant, including expired refresh sources.
  * The caller synchronizes Redis after commit. Returns the list of jtis revoked
@@ -284,6 +374,7 @@ async function cascadeRevokeChildren(
   rootJti: string,
   reason: string,
   transaction: PassportAuthorityTransaction,
+  options: { keepClaims?: boolean } = {},
 ): Promise<{
   passports: string[];
   claims: { claim_id: string; claim_hash: string }[];
@@ -308,14 +399,17 @@ async function cascadeRevokeChildren(
       await ctx.passportRepo.revoke(child.jti, `${reason} (cascade from ${rootJti})`, transaction);
       rows.push(child);
       if (child.agent_id) agents[child.jti] = child.agent_id;
-      // Also revoke attached claims for the cascaded child.
-      const childClaims = await ctx.passportClaimsRepo.markAllRevokedByPassportId(
-        child.jti,
-        'parent_passport_revoked',
-        new Date(),
-        transaction,
-      );
-      revokedClaims.push(...childClaims);
+      // Also revoke attached claims for the cascaded child, unless the caller keeps them (a chain ended for a
+      // suspected theft keeps the signed record of the work done under it).
+      if (!options.keepClaims) {
+        const childClaims = await ctx.passportClaimsRepo.markAllRevokedByPassportId(
+          child.jti,
+          'parent_passport_revoked',
+          new Date(),
+          transaction,
+        );
+        revokedClaims.push(...childClaims);
+      }
       queue.push(child.jti);
       revokedPassports.push(child.jti);
     }

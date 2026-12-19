@@ -650,14 +650,14 @@ async function main(): Promise<void> {
 
   if (command === 'register') {
     stdout.write(`
-  STACK — Infrastructure for agents
-  ─────────────────────────────────
+  STACK: one account for your AI agents
+  ─────────────────────────────────────
 
   Get started at: ${DASHBOARD_URL}/get-started
 
   1. Start the 14-day trial at Stripe (card required), then sign in with the
      same email (magic link, no password)
-  2. Add STACK to your installed MCP clients:
+  2. Connect your AI clients (Claude Code, Codex, Cursor, Zed):
      ${C.cyan}${invokeHint('setup')}${C.reset}
 
 `);

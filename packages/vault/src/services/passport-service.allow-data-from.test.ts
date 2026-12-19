@@ -114,6 +114,8 @@ function makeStubs(grants: ReturnType<typeof grantResend>[], grantOwner?: string
     },
     findByJti: async (jti: string) => createdRows.find((row) => row.jti === jti) ?? null,
     findActiveChildren: async (_jti: string) => [],
+    // The refresh chain: every refresh here is a first refresh of its source.
+    markSuperseded: async () => true, findSuccessor: async () => null, findLiveChain: async () => [],
     revoke: async () => undefined,
     isRevoked: async () => false,
   } as unknown as ConstructorParameters<typeof PassportService>[0];

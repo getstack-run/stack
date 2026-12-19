@@ -86,6 +86,7 @@ function makeStubs(opts?: {
     findByJti: async () =>
       opts?.existingPassport ? { ...opts.existingPassport, revoked_at: null, revoked_reason: null } : null,
     findActiveChildren: async () => [],
+    markSuperseded: async () => true, findSuccessor: async () => null, findLiveChain: async () => [],
     revoke: async () => undefined,
     isRevoked: async () => false,
   } as unknown as ConstructorParameters<typeof PassportService>[0];

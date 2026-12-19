@@ -34,6 +34,20 @@ describe('api() response handling', () => {
     });
   });
 
+  it('reads a bearer given as a function on every call, so a session can move to a renewed Passport', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    let bearer = 'passport_one';
+    const { api } = createApiClient(BASE, () => bearer);
+
+    await api('GET', '/v1/agents');
+    bearer = 'passport_two';
+    await api('GET', '/v1/agents');
+
+    const sent = fetchMock.mock.calls.map(([, init]) => (init as RequestInit & { headers: Record<string, string> }).headers.Authorization);
+    expect(sent).toEqual(['Bearer passport_one', 'Bearer passport_two']);
+  });
+
   it('treats a 204 with no body as a success, not a parse error', async () => {
     respond(null, { status: 204 });
     const { api } = createApiClient(BASE, 'sk_test_key');

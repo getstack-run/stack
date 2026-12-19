@@ -143,6 +143,7 @@ export async function verifyPassportCore(
       jti: claims.jti,
       operatorId: claims.stk.operator_id,
       reason: staleGrantReason,
+      scope: 'passport',
     }).catch(() => {});
     throw new PassportRevokedError();
   }
@@ -164,6 +165,7 @@ export async function verifyPassportCore(
             jti: claims.jti,
             operatorId: claims.stk.operator_id,
             reason: `Identity claim ${claimEntry.claim_id} no longer valid`,
+            scope: 'passport',
           }).catch(() => {});
           throw new PassportRevokedError();
         }

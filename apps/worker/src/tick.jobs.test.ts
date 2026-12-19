@@ -32,6 +32,7 @@ vi.mock('./jobs/cmek-migration.js', () => h.rec(['runCmekMigrationTick']));
 vi.mock('./jobs/email-change-retry.js', () => h.rec(['runEmailChangeRetry']));
 vi.mock('./jobs/expire-dropoffs.js', () => h.rec(['expireDropoffs']));
 vi.mock('./jobs/expire-intent-approvals.js', () => h.rec(['expireIntentApprovals']));
+vi.mock('./jobs/expire-passport-successors.js', () => h.rec(['expirePassportSuccessors']));
 vi.mock('./jobs/inbound-retention.js', () => h.rec(['runInboundRetention']));
 vi.mock('./jobs/fleet-recovery.js', () => h.rec(['recoverFleets']));
 vi.mock('./jobs/identity-auto-revoke.js', () => h.rec(['autoRevokeExpiredClaims']));

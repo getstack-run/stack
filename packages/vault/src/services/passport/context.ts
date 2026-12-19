@@ -1,6 +1,7 @@
 import {
   acquireOAuthOperatorLock,
   PASSPORT_MAX_DELEGATION_DEPTH,
+  PASSPORT_ROTATION_OVERLAP_SECONDS,
   PassportExpiredError,
   PassportRevokedError,
   ServiceUnavailableError,
@@ -8,11 +9,12 @@ import {
 } from '@stack/shared';
 import type { PassportRepository } from '../../repositories/passport-repo.js';
 import type { OperatorRepository } from '../../repositories/operator-repo.js';
-import type {
-  PassportAuthorityTransaction,
-  PassportContext,
-  PassportJWTPayload,
-  PassportServiceDependencies,
+import {
+  DEFAULT_PASSPORT_ROTATION,
+  type PassportAuthorityTransaction,
+  type PassportContext,
+  type PassportJWTPayload,
+  type PassportServiceDependencies,
 } from './types.js';
 
 const REQUIRED_DEPENDENCIES: ReadonlyArray<{
@@ -127,6 +129,7 @@ export async function loadPassportLineage(
     ) {
       throw new PassportExpiredError();
     }
+    if (lineage.length === 0 && !allowExpiredSource) assertNotSuperseded(ctx, record);
     await requireActiveAgent(ctx, claims.stk.operator_id, record.agent_id, tx);
     lineage.push(record);
     jti = record.parent_passport_id;
@@ -134,6 +137,61 @@ export async function loadPassportLineage(
   }
   if (expectedDepth !== -1) throw new PassportRevokedError();
   return lineage;
+}
+
+const SUPERSEDED_USE_NOTED = new Map<string, number>();
+const SUPERSEDED_USE_NOTED_MAX = 10_000;
+const SUPERSEDED_USE_NOTE_MS = 24 * 60 * 60 * 1000;
+
+/** True the first time a replaced Passport's late use is seen in this process in a day. Bounded: the oldest go first. */
+export function firstSupersededUseToday(jti: string, now: number = Date.now()): boolean {
+  const noted = SUPERSEDED_USE_NOTED.get(jti);
+  if (noted !== undefined && now - noted < SUPERSEDED_USE_NOTE_MS) return false;
+  SUPERSEDED_USE_NOTED.delete(jti);
+  if (SUPERSEDED_USE_NOTED.size >= SUPERSEDED_USE_NOTED_MAX) {
+    const oldest = SUPERSEDED_USE_NOTED.keys().next().value;
+    if (oldest !== undefined) SUPERSEDED_USE_NOTED.delete(oldest);
+  }
+  SUPERSEDED_USE_NOTED.set(jti, now);
+  return true;
+}
+
+/**
+ * The Passport presented (never an ancestor: a delegated child keeps working under a parent that was refreshed) may be
+ * used for `PASSPORT_ROTATION_OVERLAP_SECONDS` after a refresh replaced it. Later, enforced rotation refuses it and
+ * observed rotation lets it through with a warning. A refresh reads its own source with `allowExpiredSource` and decides
+ * about a replaced source itself.
+ */
+function assertNotSuperseded(
+  ctx: PassportContext,
+  record: { jti: string; operator_id: string; agent_id: string; superseded_at: Date | null },
+): void {
+  if (!record.superseded_at) return;
+  if (record.superseded_at.getTime() + PASSPORT_ROTATION_OVERLAP_SECONDS * 1000 > Date.now()) return;
+  if ((ctx.rotation ?? DEFAULT_PASSPORT_ROTATION).mode === 'enforce') throw new PassportRevokedError();
+  // A client that keeps an old bearer uses it on every call; the note is asked for once a day per Passport and process,
+  // so those calls cost nothing more.
+  if (!firstSupersededUseToday(record.jti)) return;
+  // Observe: recorded once a day per Passport as a quiet note, never awaited on the request and never failing it.
+  void Promise.resolve()
+    .then(() =>
+      ctx.securityEvent().record({
+        operatorId: record.operator_id,
+        agentId: record.agent_id,
+        passportJti: record.jti,
+        signalType: 'passport_rotation_observed',
+        // Information: a checkout review counts no info flag, so the note never flags or blocks the agent.
+        severity: 'info',
+        message:
+          'A Passport a refresh had replaced was used after the overlap. Allowed while rotation is observed; refused once it is enforced.',
+        metadata: { finding: 'superseded_use' },
+        dedupKey: `passport_rotation:superseded_use:${record.jti}`,
+        dedupWindowSeconds: 24 * 60 * 60,
+        // Measurement for STACK while rotation is observed: shown with the account's events, told to nobody.
+        quiet: true,
+      }),
+    )
+    .catch(() => undefined);
 }
 
 /**

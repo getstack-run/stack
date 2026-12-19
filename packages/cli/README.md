@@ -1,19 +1,21 @@
 # @getstackrun/cli
 
-STACK from your terminal. The operator CLI mirrors nearly every STACK surface:
-register agents, issue passports, connect services and grant scoped
-credentials, manage your team, configure detectors and notifications, retrieve
-credentials for scripts and CI, and tail the live audit log. Sign in once via
-OAuth Device flow.
+STACK from your terminal. STACK is one account that lets your AI agents email,
+call, pay, send post, hire people and get things made. This CLI connects your AI
+clients to the account and runs nearly everything else from the terminal:
+agents, connected services, your team, usage and the activity log.
 
 ```sh
-# Sign in (browser opens, RFC 8628 Device flow)
+# Connect Claude Code, Codex, Cursor or Zed to your account (start here)
+npx @getstackrun/cli setup
+
+# Sign in from the terminal (browser opens, RFC 8628 Device flow)
 npx @getstackrun/cli auth login
 
-# Fastest path: register a safe bot, make one governed LLM call, see the proof
+# Try it from the terminal: register an agent, make one model call through your account
 npx @getstackrun/cli quickstart
 
-# Run a localhost LLM gateway — point any tool's baseURL at it, no key on the box
+# Run a localhost LLM gateway: point any tool's baseURL at it, no key on the box
 npx @getstackrun/cli proxy serve --agent familybot
 
 # Retrieve a credential for a script (operator-only, audited, revocable)
@@ -68,10 +70,10 @@ cannot drift. Prefix each command with `npx @getstackrun/cli`.
 
 | Command | What it does |
 | --- | --- |
-| `quickstart [--provider anthropic\|openai\|openrouter] [--agent <name>]` | Guided setup: register a safe bot, issue a passport, make one governed LLM call, print the audit row |
+| `setup [--clients claude,codex,cursor,zed,claude-desktop] [--groups agents,messaging]` | Connect your AI clients to your STACK account. Start here.<br>`Finds Claude Code, Codex, Cursor, Zed and Claude Desktop. In a terminal it asks which to connect. Run by an agent, it connects all of them and prints the sign-in step for the person.`<br>`Client names may be separated by commas or spaces.`<br>`--groups chooses the tool groups the client lists from its first list (a client that never refreshes its tool list needs it); omit it for the plain URL, or use all for every tool.` |
+| `quickstart [--provider anthropic\|openai\|openrouter] [--agent <name>]` | Try it from the terminal: register an agent, make one model call through your account and print the record |
 | `proxy serve --agent <name\|id>` | Run a localhost LLM gateway. Point any tool's baseURL at it (dummy key ok); STACK injects the real key. No key on the box.<br>`[--port 8788] [--provider anthropic\|openai\|openrouter] [--mission-ttl 3600]` |
-| `setup [--clients claude,codex,cursor] [--groups agents,messaging]` | Add STACK to one or several installed MCP clients<br>`Client names may be separated by commas or spaces.`<br>`--groups chooses the tool groups the client lists from its first list (a client that never refreshes its tool list needs it); omit it for the plain URL, or use all for every tool.` |
-| `register` | Print how to get started and the MCP install instructions |
+| `register` | Print how to start the trial and connect your AI clients |
 
 #### Account
 

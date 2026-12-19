@@ -28,7 +28,11 @@ export {
   type PassportAuthorityLookup,
   type PassportFleetLookup,
   type PassportJWTPayload,
+  type PassportRefreshCaller,
+  type PassportRotationSettings,
   type PassportServiceDependencies,
+  type PassportSuccessorSealer,
+  DEFAULT_PASSPORT_ROTATION,
 } from './passport-service.js';
 export {
   ServiceConnectionService,

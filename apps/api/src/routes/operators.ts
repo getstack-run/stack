@@ -29,6 +29,15 @@ export interface EffectiveAuthContext {
    * session is (ChatGPT lists no tool that moves money).
    */
   oauth_client_id?: string;
+  /**
+   * Present only when the caller is an agent that sent a STACK Passport: the Missions it was issued for (sorted, each once)
+   * and whether it carries a platform intent. The MCP transport compares them to let an agent's session carry on under
+   * a renewed Passport of the same Missions. They are the caller's own claims, which the caller already holds.
+   */
+  passport?: {
+    mission_ids: string[];
+    platform_intent: boolean;
+  };
 }
 
 export function getEffectiveAuthContext(request: FastifyRequest): EffectiveAuthContext {
@@ -37,10 +46,19 @@ export function getEffectiveAuthContext(request: FastifyRequest): EffectiveAuthC
     ...(request.oauthResource && request.oauthClientId ? { oauth_client_id: request.oauthClientId } : {}),
   };
   if (request.agentId) {
+    const passport = request.passportContext;
     return {
       principal: { type: 'agent', id: request.agentId },
       is_platform_staff: false,
       ...resource,
+      ...(passport
+        ? {
+          passport: {
+            mission_ids: [...new Set(passport.mission_ids)].sort(),
+            platform_intent: request.platformPassport !== undefined,
+          },
+        }
+        : {}),
     };
   }
   if (request.memberId) {

@@ -16,6 +16,8 @@ const HOP_BY_HOP_HEADER_NAMES = new Set([
 /** Explicit URL-template semantics. UI field type "text" is not a security classification. */
 const DESTINATION_FIELDS_BY_PROVIDER: Readonly<Record<string, ReadonlySet<string>>> = {
   algolia: new Set(['app_id']),
+  confluence: new Set(['site_url']),
+  jira: new Set(['site_url']),
   posthog: new Set(['host']),
   salesforce: new Set(['instance_url']),
   sentry: new Set(['organization']),

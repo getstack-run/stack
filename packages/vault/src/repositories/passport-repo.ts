@@ -1,9 +1,10 @@
-import { eq, and, isNull, gt, desc, lt, sql } from 'drizzle-orm';
+import { eq, and, isNull, isNotNull, gt, desc, lt, lte, or, sql } from 'drizzle-orm';
 import {
   type Database,
   acquireOAuthOperatorLock,
   agents,
   NotFoundError,
+  PASSPORT_REFRESH_GRACE_SECONDS,
   passports,
   securityEvents,
 } from '@stack/shared';
@@ -265,6 +266,69 @@ export class PassportRepository {
         parent_passport_id: true,
       },
     });
+  }
+
+  /**
+   * Mark a refresh's source as replaced and keep its successor sealed until `successorUntil`. Conditional on the
+   * source not being replaced already, so two refreshes of one source cannot both record a successor; the caller holds
+   * the operator lock, which serialises every refresh of the account. Returns whether this call marked it.
+   */
+  async markSuperseded(
+    jti: string,
+    input: { supersededAt: Date; successorEncrypted: string | null; successorUntil: Date | null },
+    transaction?: DbTransaction,
+  ): Promise<boolean> {
+    const rows = await (transaction ?? this.db)
+      .update(passports)
+      .set({
+        superseded_at: input.supersededAt,
+        successor_encrypted: input.successorEncrypted,
+        successor_until: input.successorUntil,
+      })
+      .where(and(eq(passports.jti, jti), isNull(passports.superseded_at)))
+      .returning({ jti: passports.jti });
+    return rows.length > 0;
+  }
+
+  /** The Passport a refresh of `sourceJti` made, if one was recorded. */
+  async findSuccessor(sourceJti: string, transaction?: DbTransaction) {
+    return (transaction ?? this.db).query.passports.findFirst({
+      where: eq(passports.refreshed_from, sourceJti),
+    });
+  }
+
+  /**
+   * Every unrevoked Passport of a refresh chain inside one operator that can still be used or renewed: not expired, or
+   * expired for less than the refresh grace. A Passport with no chain_id is the start of its own chain, so the chain's
+   * first Passport is matched by its jti. One expired past the grace is left alone: it can do nothing, and a chain
+   * renewed every 15 minutes for days would otherwise revoke hundreds of dead rows.
+   */
+  async findLiveChain(operatorId: string, chainId: string, transaction?: DbTransaction) {
+    return (transaction ?? this.db).query.passports.findMany({
+      where: and(
+        eq(passports.operator_id, operatorId),
+        isNull(passports.revoked_at),
+        gt(passports.expires_at, new Date(Date.now() - PASSPORT_REFRESH_GRACE_SECONDS * 1000)),
+        or(eq(passports.chain_id, chainId), and(isNull(passports.chain_id), eq(passports.jti, chainId))),
+      ),
+      columns: {
+        jti: true,
+        operator_id: true,
+        agent_id: true,
+        expires_at: true,
+        parent_passport_id: true,
+      },
+    });
+  }
+
+  /** Forget every sealed successor whose retry window has passed. Returns how many were cleared. */
+  async clearExpiredSuccessors(now: Date = new Date(), transaction?: DbTransaction): Promise<number> {
+    const rows = await (transaction ?? this.db)
+      .update(passports)
+      .set({ successor_encrypted: null })
+      .where(and(isNotNull(passports.successor_encrypted), lte(passports.successor_until, now)))
+      .returning({ jti: passports.jti });
+    return rows.length;
   }
 
   async findActiveByOperator(

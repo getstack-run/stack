@@ -27,9 +27,17 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     title: 'Get started',
     entries: [
       {
+        usage: 'setup [--clients claude,codex,cursor,zed,claude-desktop] [--groups agents,messaging]',
+        summary: 'Connect your AI clients to your STACK account. Start here.',
+        notes: [
+          'Finds Claude Code, Codex, Cursor, Zed and Claude Desktop. In a terminal it asks which to connect. Run by an agent, it connects all of them and prints the sign-in step for the person.',
+          'Client names may be separated by commas or spaces.',
+          '--groups chooses the tool groups the client lists from its first list (a client that never refreshes its tool list needs it); omit it for the plain URL, or use all for every tool.',
+        ],
+      },
+      {
         usage: 'quickstart [--provider anthropic|openai|openrouter] [--agent <name>]',
-        summary:
-          'Guided setup: register a safe bot, issue a passport, make one governed LLM call, print the audit row',
+        summary: 'Try it from the terminal: register an agent, make one model call through your account and print the record',
       },
       {
         usage: 'proxy serve --agent <name|id>',
@@ -38,13 +46,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         notes: ['[--port 8788] [--provider anthropic|openai|openrouter] [--mission-ttl 3600]'],
       },
       {
-        usage: 'setup [--clients claude,codex,cursor] [--groups agents,messaging]',
-        summary: 'Add STACK to one or several installed MCP clients',
-        notes: ['Client names may be separated by commas or spaces.', '--groups chooses the tool groups the client lists from its first list (a client that never refreshes its tool list needs it); omit it for the plain URL, or use all for every tool.'],
-      },
-      {
         usage: 'register',
-        summary: 'Print how to get started and the MCP install instructions',
+        summary: 'Print how to start the trial and connect your AI clients',
       },
     ],
   },
@@ -2125,6 +2128,10 @@ export interface Example {
 
 /** Worked examples printed by `--help`. `cli` steps get the invocation prefix. */
 export const HELP_EXAMPLES: readonly Example[] = [
+  {
+    comment: ['connect Claude Code, Codex, Cursor or Zed to your STACK account'],
+    steps: [{ cli: 'setup' }],
+  },
   {
     comment: ['enroll a freshly-registered agent so the SDK skips the dance'],
     steps: [{ cli: 'agent enroll research-pipeline' }],

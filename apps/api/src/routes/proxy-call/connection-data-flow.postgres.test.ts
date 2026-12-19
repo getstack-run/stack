@@ -81,7 +81,6 @@ describe.runIf(isDedicatedStackTestDatabase(databaseUrl))('data flow between two
     entitlements: { controlsEnabled: async () => true },
     proxy: {
       resolveAuthHeaders: (_service: string, raw: string) => ({ authorization: `Bearer ${raw}` }),
-      resolveTargetUrl: (url: string) => url,
     },
   }) as unknown as Services;
 
@@ -246,7 +245,6 @@ describe.runIf(isDedicatedStackTestDatabase(databaseUrl))('data flow between two
     entitlements: { controlsEnabled: async () => true },
     proxy: {
       resolveAuthHeaders: (_service: string, raw: string) => ({ authorization: `Bearer ${raw}` }),
-      resolveTargetUrl: (url: string) => url,
     },
   }) as unknown as Services;
 

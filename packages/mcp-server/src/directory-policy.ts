@@ -12,6 +12,9 @@
  * - OpenAI's publisher attestation says the app does not initiate or execute money transfers, crypto transfers or
  *   investment trades on behalf of users. A session whose OAuth client is ChatGPT, or whose client cannot be
  *   identified, never lists the money tools and cannot call them.
+ * - OpenAI's app guidelines also forbid collecting a credential through the chat (4.2b) and tools that run operations
+ *   they do not expose (6.2b). The same sessions never list `CHATGPT_HIDDEN_TOOLS`, are never asked for an agent's
+ *   Passport, and never list a tool that needs one (`directoryHidesAgentCredentials`).
  */
 
 import { toolsThatMoveMoney } from './tool-approval.js';
@@ -52,16 +55,56 @@ export function directoryClientKindOf(clientId: string | undefined): DirectoryCl
   return 'other';
 }
 
-/** The tools a directory session of this kind of client never lists. Fail closed: only `other` lists the money tools. */
+/**
+ * The tools a ChatGPT session never lists besides the money tools, by OpenAI's app guidelines:
+ *
+ * - A credential or a one-time code as a model argument (4.2b): a Passport to renew, check or delegate from, and the
+ *   code that proves a delivery address.
+ * - A tool that runs operations it does not expose one by one (6.2b): a call through a connection to any of the
+ *   service's endpoints, a service's own MCP tools, a paid tool provider's endpoints, any OpenRouter model, a skill.
+ *
+ * A tool that needs an agent's Passport is left out too, by `directoryHidesAgentCredentials`: the rule reads the tool's
+ * arguments, so it holds for a tool added later.
+ */
+export const CHATGPT_HIDDEN_TOOLS: readonly string[] = [
+  'stack_refresh_passport',
+  'stack_verify_passport',
+  'stack_delegate_passport',
+  'stack_verify_delivery_method',
+  'stack_proxy_request',
+  'stack_service_tools',
+  'stack_run_account_tool',
+  'stack_discover_account_tools',
+  'stack_inspect_account_tool',
+  'stack_call_openrouter',
+  'stack_invoke_skill',
+];
+
+/**
+ * The tools a directory session of this kind of client never lists. Fail closed: only `other` lists the money tools and
+ * the tools of `CHATGPT_HIDDEN_TOOLS`.
+ */
 export function directoryHiddenToolsFor(kind: DirectoryClientKind | undefined): ReadonlySet<string> {
-  return kind === 'other' ? new Set() : new Set(DIRECTORY_MONEY_TOOLS);
+  return kind === 'other' ? new Set() : new Set([...DIRECTORY_MONEY_TOOLS, ...CHATGPT_HIDDEN_TOOLS]);
+}
+
+/**
+ * Whether a directory session of this kind of client is never asked for an agent's Passport. In ChatGPT the person is
+ * signed in as the owner, and OpenAI's guidelines (4.2b) do not let an app collect a credential through the chat, so
+ * an optional `passport_token` is not offered (the tool acts as the owner) and a tool that cannot run without one is
+ * not listed. Claude's directory keeps both: a person there may hand a tool an agent's Passport to act as that agent.
+ * Fail closed: only `other` is asked. `undefined` is a session outside the directory profile, which always is.
+ */
+export function directoryHidesAgentCredentials(kind: DirectoryClientKind | undefined): boolean {
+  return kind !== undefined && kind !== 'other';
 }
 
 /**
  * Whether a directory session of this kind of client may not make images, video or speech with a model
  * (`stack_call_openrouter`). Claude's directory listing offers everything except AI generation of images, video and
- * audio; ChatGPT's offers it. Fail closed: only a client positively identified as ChatGPT may, so Claude and a client
- * that cannot be identified may not. `undefined` is a session outside the directory profile, which is never limited.
+ * audio. A ChatGPT session does not list the tool at all (`CHATGPT_HIDDEN_TOOLS`). Fail closed: only a client
+ * positively identified as ChatGPT may, so Claude and a client that cannot be identified may not. `undefined` is a
+ * session outside the directory profile, which is never limited.
  */
 export function directoryRefusesMediaGeneration(kind: DirectoryClientKind | undefined): boolean {
   return kind !== undefined && kind !== 'chatgpt';

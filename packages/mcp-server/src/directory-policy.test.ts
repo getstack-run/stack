@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { MCP_SURFACE_DIRECTORY, MCP_SURFACE_HEADER } from '@stack/shared';
 import { createApiClient } from './api-client.js';
-import { DIRECTORY_MONEY_TOOLS, directoryClientKindOf, directoryHiddenToolsFor } from './directory-policy.js';
+import {
+  CHATGPT_HIDDEN_TOOLS,
+  DIRECTORY_MONEY_TOOLS,
+  directoryClientKindOf,
+  directoryHiddenToolsFor,
+  directoryHidesAgentCredentials,
+} from './directory-policy.js';
 
 describe('directoryClientKindOf', () => {
   it('reads a client metadata document of ChatGPT as chatgpt', () => {
@@ -25,10 +31,22 @@ describe('directoryClientKindOf', () => {
     for (const id of [undefined, '', 'oc_abc123', 'http://claude.ai/c', 'not a url', 'cursor://anysphere.cursor-mcp/oauth/callback']) {
       expect(directoryClientKindOf(id), String(id)).toBe('unknown');
     }
-    expect(directoryHiddenToolsFor('unknown').size).toBe(DIRECTORY_MONEY_TOOLS.length);
-    expect(directoryHiddenToolsFor(undefined).size).toBe(DIRECTORY_MONEY_TOOLS.length);
-    expect(directoryHiddenToolsFor('chatgpt').size).toBe(DIRECTORY_MONEY_TOOLS.length);
+    const hidden = DIRECTORY_MONEY_TOOLS.length + CHATGPT_HIDDEN_TOOLS.length;
+    expect(directoryHiddenToolsFor('unknown').size).toBe(hidden);
+    expect(directoryHiddenToolsFor(undefined).size).toBe(hidden);
+    expect(directoryHiddenToolsFor('chatgpt').size).toBe(hidden);
     expect(directoryHiddenToolsFor('other').size).toBe(0);
+  });
+
+  it('never asks ChatGPT, or a client it cannot identify, for an agent\'s Passport; asks another client and the standard profile', () => {
+    expect(directoryHidesAgentCredentials('chatgpt')).toBe(true);
+    expect(directoryHidesAgentCredentials('unknown')).toBe(true);
+    expect(directoryHidesAgentCredentials('other')).toBe(false);
+    expect(directoryHidesAgentCredentials(undefined)).toBe(false);
+  });
+
+  it('keeps the ChatGPT-only tools apart from the money tools', () => {
+    expect(CHATGPT_HIDDEN_TOOLS.filter((name) => DIRECTORY_MONEY_TOOLS.includes(name))).toEqual([]);
   });
 });
 

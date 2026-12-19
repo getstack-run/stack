@@ -3,7 +3,7 @@ import { AGENT_JWT_ISSUER, InvalidApiKeyError, REDIS_COMMAND_TIMEOUT_MS } from '
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRedis } from '../config/wiring/infra.js';
 import { startSilentRedis } from '../test/silent-redis.js';
-import { registerOperatorRoutes } from './operators.js';
+import { getEffectiveAuthContext, registerOperatorRoutes } from './operators.js';
 import { fakeEntitlements } from '../test/entitlements.js';
 import { createErrorHandler } from '../middleware/error-handler.js';
 import { EngineRegistries } from '../config/registries.js';
@@ -300,5 +300,35 @@ describe('GET /v1/operators/me effective staff flag', () => {
       headers: { authorization: `Bearer ${oauthLikeToken('stack:mcp')}` },
     });
     expect(response.statusCode).toBe(401);
+  });
+});
+
+describe('getEffectiveAuthContext for an agent', () => {
+  const passportContext = (missionIds: string[]) => ({
+    jti: 'pp_one', operator_id: 'op_one', agent_id: 'agt_one', mission_ids: missionIds, intent_services: [], services: [],
+  });
+
+  it('names the Missions of a Passport, sorted and each once, so the MCP transport can compare a renewed one', () => {
+    const context = getEffectiveAuthContext({
+      operatorId: 'op_one', agentId: 'agt_one', passportContext: passportContext(['msn_b', 'msn_a', 'msn_b']),
+    } as never);
+    expect(context).toEqual({
+      principal: { type: 'agent', id: 'agt_one' },
+      is_platform_staff: false,
+      passport: { mission_ids: ['msn_a', 'msn_b'], platform_intent: false },
+    });
+  });
+
+  it('says when the Passport carries a platform intent', () => {
+    const context = getEffectiveAuthContext({
+      operatorId: 'op_one', agentId: 'agt_one', passportContext: passportContext([]),
+      platformPassport: { jti: 'pp_one', operator_id: 'op_one', agent_id: 'agt_one', platform_intent: {} },
+    } as never);
+    expect(context.passport).toEqual({ mission_ids: [], platform_intent: true });
+  });
+
+  it('names no Passport for an agent that signed in another way', () => {
+    const context = getEffectiveAuthContext({ operatorId: 'op_one', agentId: 'agt_one' } as never);
+    expect(context).toEqual({ principal: { type: 'agent', id: 'agt_one' }, is_platform_staff: false });
   });
 });

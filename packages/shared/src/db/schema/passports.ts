@@ -59,6 +59,15 @@ export const passports = pgTable(
     // mission revoked with reason=adversarial|cap_breach_hard → query
     // passports WHERE mission_ids @> ARRAY[ms_X] to find cascade targets.
     mission_ids: text('mission_ids').array(),
+    // The refresh chain (migration 0271). chain_id is the jti the chain started from, copied by every refresh; null
+    // means the chain is the Passport's own jti. refreshed_from is the Passport a refresh replaced (one successor each,
+    // by a unique index). superseded_at is when a refresh replaced this Passport, which is not a revocation. The
+    // successor is kept KMS-sealed until successor_until so a retry of the same refresh gets the same token.
+    chain_id: text('chain_id'),
+    refreshed_from: text('refreshed_from'),
+    superseded_at: timestamp('superseded_at', { withTimezone: true }),
+    successor_encrypted: text('successor_encrypted'),
+    successor_until: timestamp('successor_until', { withTimezone: true }),
   },
   (table) => [
     index('passport_agent_idx').on(table.agent_id),
@@ -67,6 +76,13 @@ export const passports = pgTable(
     uniqueIndex('passports_jti_operator_idx').on(table.jti, table.operator_id),
     check('passports_checkout_status_check', sql`${table.checkout_status} IN ('clean', 'flagged', 'blocked')`),
     // The worker's checkpoint_silence and expired_no_checkout scan (migration 0268).
+    index('passports_chain_idx').on(table.chain_id).where(sql`${table.chain_id} IS NOT NULL`),
+    uniqueIndex('passports_refreshed_from_idx')
+      .on(table.refreshed_from)
+      .where(sql`${table.refreshed_from} IS NOT NULL`),
+    index('passports_successor_sweep_idx')
+      .on(table.successor_until)
+      .where(sql`${table.successor_encrypted} IS NOT NULL`),
     index('passports_checkpoint_scan_idx')
       .on(table.expires_at)
       .where(sql`${table.revoked_at} IS NULL AND ${table.checked_out_at} IS NULL AND ${table.checkpoint_interval_seconds} > 0`),

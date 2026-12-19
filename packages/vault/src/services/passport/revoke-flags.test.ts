@@ -101,6 +101,7 @@ describe('revocation flag writes', () => {
         findByJti: vi.fn(async () => record),
         revoke: vi.fn(async () => undefined),
         findActiveChildren: vi.fn(async (parent: string) => (parent === 'ppt_root' ? [child] : [])),
+        findLiveChain: vi.fn(async () => []),
       },
       passportClaimsRepo: {
         markAllRevokedByPassportId: vi.fn(async (jti: string) => (jti === 'ppt_root' ? [{ claim_id: 'pc_1', claim_hash: 'h1' }] : [])),

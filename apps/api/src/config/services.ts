@@ -212,6 +212,7 @@ export async function createServices<H extends object = object>(
       fleetLookup: () => fleets.fleet,
     },
     planLimits,
+    kms,
   });
   const credentials = createCredentialServices({
     db,

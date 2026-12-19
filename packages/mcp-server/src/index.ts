@@ -74,7 +74,8 @@ function installTools(mcp: McpServer, catalogue: ToolCatalogue, tools: Record<st
  * The server is transport-agnostic — callers connect it to Streamable HTTP or stdio.
  *
  * @param apiBaseUrl - Base URL of the STACK API (e.g. http://localhost:3000)
- * @param apiKey - Operator API key for authentication
+ * @param apiKey - The session's credential, or a function that returns it on each API call (the hosted transport moves a
+ *   session to its agent's renewed Passport)
  * @param opts - Session context.
  *   `modules` is the set of tool groups to register; it defaults to the engine's
  *   (`ENGINE_TOOL_MODULES`), so a server built with no options can never
@@ -122,7 +123,7 @@ function installTools(mcp: McpServer, catalogue: ToolCatalogue, tools: Record<st
  */
 export function createStackMcpServer(
   apiBaseUrl: string,
-  apiKey: string,
+  apiKey: string | (() => string),
   opts: {
     isPlatformStaff?: boolean;
     profile?: McpProfile;
@@ -242,9 +243,11 @@ export {
   type ToolClass,
 } from './tool-approval.js';
 export {
+  CHATGPT_HIDDEN_TOOLS,
   DIRECTORY_MONEY_TOOLS,
   directoryClientKindOf,
   directoryHiddenToolsFor,
+  directoryHidesAgentCredentials,
   directoryRefusesMediaGeneration,
   type DirectoryClientKind,
 } from './directory-policy.js';

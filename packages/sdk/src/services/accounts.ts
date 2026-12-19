@@ -441,7 +441,7 @@ export interface WorkspaceExecInput {
   env?: Record<string, string>;
   /** Seconds the command may run while you wait for it; the default is 120 and STACK sets no longest. Not with `background`. */
   timeout_seconds?: number;
-  /** Start the command and get a `command_id` at once; read it later with `workspaces.command`. It has no timeout and runs until it ends. Not with `timeout_seconds` or `stack_access`. */
+  /** Start the command and get a `command_id` at once; read it later with `workspaces.command`. It has no timeout and runs until it ends, or until the workspace has gone 4 hours unused (reading it counts as use). Not with `timeout_seconds` or `stack_access`. */
   background?: boolean;
   /** Give the command a short-lived Passport of the agent (STACK_PASSPORT, STACK_API_URL) so code in the workspace reaches your connected services through STACK's proxy. Off by default; revoked when the command ends. */
   stack_access?: boolean;

@@ -3,9 +3,12 @@ import {
   ForbiddenError,
   PassportExpiredError,
   PassportRevokedError,
+  ServiceUnavailableError,
+  StackError,
   PASSPORT_DEFAULT_TTL_SECONDS,
   PASSPORT_MAX_TTL_SECONDS,
   PASSPORT_REFRESH_GRACE_SECONDS,
+  PASSPORT_ROTATION_OVERLAP_SECONDS,
   CHECKPOINT_DEFAULT_INTERVAL_SECONDS,
   resolveAllowDataFromGrant,
   allowDataFromIsSubset,
@@ -16,20 +19,53 @@ import { loadPassportLineage, requireActiveAgent, withActiveOperatorLock } from 
 import { fleetDeadline, validateFleet } from './fleet.js';
 import { identityClaimIdsForRefresh } from './identity-requirements.js';
 import { clampToMission, requireLiveMission } from './mission.js';
-import type { PassportContext } from './types.js';
+import {
+  DEFAULT_PASSPORT_ROTATION,
+  type PassportAuthorityTransaction,
+  type PassportContext,
+  type PassportJWTPayload,
+  type PassportRefreshCaller,
+} from './types.js';
+
+/** What a refresh found that enforce mode refuses and observe mode only reports. */
+export type RotationFinding = 'other_passport' | 'key_not_proven' | 'refresh_reuse';
+
+const FINDING_WORDS: Record<RotationFinding, string> = {
+  other_passport: 'A Passport presented as the bearer renewed another Passport, not itself',
+  key_not_proven:
+    "A Passport of an agent with its own key was renewed without the agent's key (only the Passport was presented)",
+  refresh_reuse:
+    "A Passport that a refresh had already replaced was renewed again after the retry window, with the owner's credential or the agent's key",
+};
+
+type SignedPassportResult = Awaited<ReturnType<PassportContext['signer']['sign']>>;
+
+type RefreshOutcome =
+  | { kind: 'signed'; result: SignedPassportResult; findings: RotationFinding[]; chainId: string }
+  | { kind: 'reuse_refused'; chainId: string; sourceJti: string };
 
 /**
  * Refresh a passport without expanding its signed authority.
  * For zero-downtime agents: refresh proactively before expiry (e.g. at 80% TTL).
  * Root tokens have a 24h recovery grace. Delegated tokens require a fresh
  * delegation when their original signed lifetime ends.
+ *
+ * Every refresh replaces the Passport it came from (`superseded_at`), which keeps verifying for
+ * `PASSPORT_ROTATION_OVERLAP_SECONDS`. Under `enforce` (the default), what the caller proved decides what it may renew
+ * (`caller`, from the API): a Passport as the bearer renews only itself and only while it is live; the token alone (a
+ * Passport bearer or the token exchange) does not renew a keyed agent's Passport; a retry
+ * inside the window answers the same new Passport; and a replaced Passport presented alone after the window is refused
+ * and the owner told, without ending the chain. The owner's credential or the agent's key renews a replaced Passport as
+ * a new one in the chain. `observe` answers every refresh as before rotation and records quiet notes instead.
  */
 export async function refreshPassport(
   ctx: PassportContext,
   operatorId: string,
   token: string,
   ttlSeconds?: number,
+  caller: PassportRefreshCaller = { kind: 'owner' },
 ) {
+  const rotation = ctx.rotation ?? DEFAULT_PASSPORT_ROTATION;
   const claims = await ctx.signer.verify(token, { ignoreExpiration: true });
   // A command's Passport is that command's credential: it ends with the command and is never renewed.
   if (claims.stk.workspace_command) throw new ForbiddenError('A workspace command Passport is not refreshed');
@@ -37,8 +73,30 @@ export async function refreshPassport(
   if (claims.stk.operator_id !== operatorId) {
     throw new ForbiddenError('Passport belongs to a different operator');
   }
+  const expired = Date.now() >= claims.exp * 1000;
+  // Found before the lock and reported with the others once the refresh is done.
+  const earlyFindings: RotationFinding[] = [];
+  if (caller.kind === 'passport') {
+    // A Passport as the bearer renews only itself, and only while it is live, once rotation is enforced: holding one
+    // Passport of an agent must not revive another (an expired one of another session or Mission may carry wider
+    // scope). Observed, renewing another is noted and goes through as before.
+    if (caller.jti !== claims.jti) {
+      if (rotation.mode === 'enforce') {
+        throw new ForbiddenError(
+          "A Passport renews only itself. Renew another Passport with the agent's key or the owner's credential",
+        );
+      }
+      earlyFindings.push('other_passport');
+    } else if (expired && rotation.mode === 'enforce') {
+      throw new PassportExpiredError();
+    }
+  }
+  if (caller.kind === 'token_exchange' && expired && rotation.tokenExchangeRefusesExpired) {
+    // The token alone is no proof once it has expired: an expired Passport is renewed by the agent's key or the owner.
+    throw new PassportExpiredError();
+  }
 
-  return withActiveOperatorLock(ctx, operatorId, async (tx, operator) => {
+  const outcome = await withActiveOperatorLock(ctx, operatorId, async (tx, operator): Promise<RefreshOutcome> => {
     const now = Date.now();
     if (now - claims.exp * 1000 > PASSPORT_REFRESH_GRACE_SECONDS * 1000) {
       throw new PassportExpiredError();
@@ -48,6 +106,38 @@ export async function refreshPassport(
     if (source.checked_out_at) throw new PassportRevokedError();
     const agent = await requireActiveAgent(ctx, operatorId, claims.stk.agent_id, tx);
     await validateFleet(ctx, claims);
+
+    const findings: RotationFinding[] = [...earlyFindings];
+    const chainId = source.chain_id ?? source.jti;
+    if ((caller.kind === 'passport' || caller.kind === 'token_exchange') && agent.pubkey && agent.enrolled_at) {
+      // Only the token was proved, and the agent has its own key: it proves the key on every refresh. An agent with no
+      // key of its own renews by its Passport for as long as its Mission is live, as before rotation.
+      findings.push('key_not_proven');
+    }
+    if (rotation.mode === 'enforce' && findings.includes('key_not_proven')) {
+      throw new ForbiddenError("This agent has its own key: renew its Passport with the agent's key or the owner's credential");
+    }
+
+    let refreshedFrom: string | null = source.jti;
+    if (source.superseded_at && rotation.mode === 'enforce') {
+      const answer = await answerRetry(ctx, operatorId, source, tx);
+      if (answer.kind === 'retry') return { kind: 'signed', result: answer.result, findings, chainId };
+      if (answer.kind === 'revoked') throw new PassportRevokedError();
+      if (caller.kind === 'passport' || caller.kind === 'token_exchange') {
+        // A replaced Passport, past its window, renewed on the strength of the token alone: whoever holds it now is
+        // either a client that lost its refresh's answer or someone who copied the token. Refused either way. The chain
+        // is not ended, so that anyone who once saw an old token cannot end the chain of the agent holding the new one;
+        // the owner is told after the transaction.
+        return { kind: 'reuse_refused', chainId, sourceJti: source.jti };
+      }
+    }
+    if (source.superseded_at) {
+      // The owner's credential or the agent's own key renews a replaced Passport as a new Passport in the same chain
+      // (its source already has its successor): those can issue a Passport anyway, so this is a lost answer retried,
+      // not a theft. Observed, every caller is answered so, as before rotation. Past the window it is noted.
+      if (source.superseded_at.getTime() + PASSPORT_ROTATION_OVERLAP_SECONDS * 1000 <= now) findings.push('refresh_reuse');
+      refreshedFrom = null;
+    }
 
     await verifyCarriedAuthorityRefs(ctx, claims);
 
@@ -185,6 +275,14 @@ export async function refreshPassport(
     ttl = clampToMission(ttl, mission);
     if (ttl <= 0) throw new PassportExpiredError();
     const result = await ctx.signer.sign(jti, payload, ttl);
+    // Enforced, the successor is sealed before anything is written, so a retry inside the window gets this same
+    // Passport; a key service that cannot seal in time fails the refresh whole, since a retry would otherwise read as a
+    // reuse and end the chain. Observed, nothing is sealed and the key service is not called: a retry makes a new
+    // Passport, as every refresh did before rotation.
+    const sealer = refreshedFrom && rotation.mode === 'enforce' ? ctx.successorSealer : undefined;
+    const sealed = sealer
+      ? await withinKeyServiceTime(sealer.seal({ operatorId, sourceJti: source.jti, token: result.token }))
+      : null;
     await ctx.passportRepo.create(
       {
         jti,
@@ -205,9 +303,27 @@ export async function refreshPassport(
         checkpoint_interval_seconds:
           accountability === 'enforced' ? checkpointInterval : source.checkpoint_interval_seconds,
         ...(claims.stk.mission_ids ? { mission_ids: claims.stk.mission_ids } : {}),
+        chain_id: chainId,
+        refreshed_from: refreshedFrom,
       },
       tx,
     );
+    if (refreshedFrom) {
+      const supersededAt = new Date();
+      const marked = await ctx.passportRepo.markSuperseded(
+        source.jti,
+        {
+          supersededAt,
+          successorEncrypted: sealed,
+          successorUntil: sealed
+            ? new Date(supersededAt.getTime() + PASSPORT_ROTATION_OVERLAP_SECONDS * 1000)
+            : null,
+        },
+        tx,
+      );
+      // The operator lock serialises refreshes, so the source was not replaced since it was read.
+      if (!marked) throw new PassportRevokedError();
+    }
     if (claims.stk.authority_refs) {
       await linkAuthorityRefs(
         ctx,
@@ -215,8 +331,117 @@ export async function refreshPassport(
         tx,
       );
     }
-    return result;
+    return { kind: 'signed', result, findings, chainId };
   });
+
+  if (outcome.kind === 'reuse_refused') {
+    await recordRotationEvent(ctx, claims, {
+      signalType: 'passport_refresh_reuse',
+      severity: 'warning',
+      message:
+        'A Passport that a refresh had already replaced was presented again to be renewed, with nothing but the token. It was refused. If the agent did not lose a refresh answer, someone else holds a copy of its Passport: revoke the agent\'s Passports.',
+      metadata: { chain_id: outcome.chainId, source_jti: outcome.sourceJti, caller: caller.kind },
+      // A client retrying a lost answer asks again and again: the owner is told once a day per chain.
+      dedupKey: `passport_refresh_reuse:${outcome.chainId}`,
+    });
+    throw new PassportRevokedError();
+  }
+  for (const finding of outcome.findings) {
+    await recordRotationEvent(ctx, claims, {
+      signalType: 'passport_rotation_observed',
+      // Information, not a warning: a checkout review counts no info flag, so a note never flags or blocks an agent.
+      severity: 'info',
+      message: `${FINDING_WORDS[finding]}. Allowed while rotation is observed; refused once it is enforced.`,
+      metadata: { finding, caller: caller.kind },
+      // Once a day per refresh chain: every refresh makes a new Passport, and a chain renewed every 15 minutes must not
+      // leave a hundred notes a day.
+      dedupKey: `passport_rotation:${finding}:${outcome.chainId}`,
+      quiet: true,
+    });
+  }
+  return outcome.result;
+}
+
+/**
+ * A refresh of a source that has a successor. Inside the window, with the successor still live, the sealed successor
+ * is the answer (same token, same jti, same expiry). Its successor revoked: the caller is told so and nothing else
+ * happens. Anything else is a reuse.
+ */
+async function answerRetry(
+  ctx: PassportContext,
+  operatorId: string,
+  source: { jti: string; successor_encrypted: string | null; successor_until: Date | null },
+  tx: PassportAuthorityTransaction,
+): Promise<{ kind: 'retry'; result: SignedPassportResult } | { kind: 'revoked' } | { kind: 'reuse' }> {
+  const successor = await ctx.passportRepo.findSuccessor(source.jti, tx);
+  if (!successor) return { kind: 'reuse' };
+  if (successor.revoked_at) return { kind: 'revoked' };
+  const open =
+    !successor.superseded_at &&
+    source.successor_encrypted !== null &&
+    source.successor_until !== null &&
+    source.successor_until.getTime() > Date.now() &&
+    ctx.successorSealer;
+  if (!open) return { kind: 'reuse' };
+  // A retry the key service cannot answer in time is retried, never read as a reuse that would end the chain.
+  const token = await withinKeyServiceTime(
+    open.open({ operatorId, sourceJti: source.jti, sealed: source.successor_encrypted! }),
+  );
+  const sealedClaims = await ctx.signer.verify(token, { ignoreExpiration: true }).catch(() => null);
+  if (!sealedClaims || sealedClaims.jti !== successor.jti) return { kind: 'reuse' };
+  return { kind: 'retry', result: { token, jti: successor.jti, expires_at: successor.expires_at } };
+}
+
+/** How long a refresh waits on the key service. The call is made under the operator's lock, so it must not hang it. */
+const KEY_SERVICE_WAIT_MS = 3_000;
+
+/** The key service's answer, or 503 when it fails or does not answer in time. */
+async function withinKeyServiceTime<T>(call: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('key service timeout')), KEY_SERVICE_WAIT_MS);
+  });
+  try {
+    return await Promise.race([call, late]);
+  } catch {
+    call.catch(() => undefined);
+    throw new ServiceUnavailableError('Passport refresh is temporarily unavailable, please retry');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A rotation event never fails the refresh it describes: the refresh has already committed. */
+async function recordRotationEvent(
+  ctx: PassportContext,
+  claims: PassportJWTPayload,
+  event: {
+    signalType: 'passport_refresh_reuse' | 'passport_rotation_observed';
+    severity: 'warning' | 'info';
+    message: string;
+    metadata: Record<string, unknown>;
+    dedupKey?: string;
+    /** A note for STACK's measurement: recorded and shown, never notified. */
+    quiet?: boolean;
+  },
+): Promise<void> {
+  try {
+    await ctx.securityEvent().record({
+      operatorId: claims.stk.operator_id,
+      agentId: claims.stk.agent_id,
+      passportJti: claims.jti,
+      signalType: event.signalType,
+      severity: event.severity,
+      message: event.message,
+      metadata: event.metadata,
+      ...(claims.stk.mission_ids ? { missionIds: claims.stk.mission_ids } : {}),
+      ...(event.dedupKey ? { dedupKey: event.dedupKey, dedupWindowSeconds: 24 * 60 * 60 } : {}),
+      ...(event.quiet ? { quiet: true } : {}),
+    });
+  } catch (error) {
+    if (error instanceof StackError) return;
+    console.warn('[passport-refresh] rotation event not recorded');
+  }
 }
 
 /**

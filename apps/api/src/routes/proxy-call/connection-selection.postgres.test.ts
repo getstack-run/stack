@@ -82,7 +82,6 @@ describe.runIf(isDedicatedStackTestDatabase(databaseUrl))('proxy connection sele
     claimRegistry: { recordIntentDenial: async () => undefined },
     proxy: {
       resolveAuthHeaders: (_service: string, raw: string) => ({ authorization: `Bearer ${raw}` }),
-      resolveTargetUrl: (url: string) => url,
     },
   }) as unknown as Services;
 

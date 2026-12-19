@@ -3,9 +3,12 @@ import {
   TOKEN_TYPE_STACK_PASSPORT,
   StackError,
 } from '@stack/shared';
+import type { FastifyReply } from 'fastify';
 import type { Services } from '../../config/services.js';
-import { sendOAuthError } from './responses.js';
+import { meterPassportUpkeep } from '../../middleware/meter.js';
+import { takeTokenExchangeSlot } from '../../lib/token-exchange-rate-limit.js';
 import { audit } from './records.js';
+import { sendOAuthError } from './responses.js';
 
 /**
  * RFC 8693 Token Exchange — Part of the Signed Primitive epic.
@@ -29,10 +32,15 @@ import { audit } from './records.js';
  * Future v2 work will accept those parameters and route narrowing
  * exchanges to passport-service.delegate() with the actor identifying
  * the child agent. v1 keeps semantics tight: refresh-only.
+ *
+ * The token is the only proof here, so the exchange renews only a live Passport (an expired one needs the agent's
+ * key or the owner, on `POST /v1/passports/refresh`), is held to its own rate limits (the endpoint is outside the
+ * global one: per source address, then per agent once the signature verified), is metered as the REST refresh is,
+ * and records the refresh as the REST refresh does.
  */
 export async function handleTokenExchangeGrant(
   services: Services,
-  _req: import('fastify').FastifyRequest,
+  req: import('fastify').FastifyRequest,
   reply: import('fastify').FastifyReply,
   body: Record<string, string | undefined>,
 ) {
@@ -91,30 +99,40 @@ export async function handleTokenExchangeGrant(
     );
   }
 
-  // Peek at the subject_token's claims to extract operator_id for routing.
-  // We do NOT trust this value cryptographically — passport-service.refresh
-  // verifies the signature internally and enforces operator_id matches the
-  // token's stk.operator_id claim. A forged operator_id here hits a clean
-  // ForbiddenError below.
-  let operatorId: string;
-  try {
-    const decoded = decodeJwtUnverified(subject_token);
-    const stk = decoded?.['stk'];
-    if (!stk || typeof stk !== 'object') {
-      return sendOAuthError(reply, 400, 'invalid_grant', 'subject_token is not a STACK passport');
-    }
-    const opId = (stk as Record<string, unknown>)['operator_id'];
-    if (typeof opId !== 'string') {
-      return sendOAuthError(reply, 400, 'invalid_grant', 'subject_token missing stk.operator_id');
-    }
-    operatorId = opId;
-  } catch {
-    return sendOAuthError(reply, 400, 'invalid_grant', 'subject_token is not a parseable JWT');
+  // A token that is not a JWT naming an operator gets the answers it always got, before anything is counted.
+  const peeked = peekOperator(subject_token);
+  if ('refusal' in peeked) return sendOAuthError(reply, 400, 'invalid_grant', peeked.refusal);
+
+  if (await refused(reply, () => takeTokenExchangeSlot({ redis: services.redis, scope: 'address', subject: req.ip }))) {
+    return reply;
   }
+
+  // The signature next: nothing read from the token is used, for a limit, a meter or a route, until it verifies. A
+  // signature that fails is the 401 the refresh always answered. Expiry is checked by the refresh, which says why.
+  let subject: Awaited<ReturnType<Services['signer']['verify']>>;
+  try {
+    subject = await services.signer.verify(subject_token, { ignoreExpiration: true });
+  } catch (err) {
+    if (err instanceof StackError && err.statusCode < 500) {
+      return sendOAuthError(reply, err.statusCode === 401 ? 401 : 400, 'invalid_grant', err.message);
+    }
+    throw err;
+  }
+  const operatorId = subject.stk.operator_id;
+  const agentId = subject.stk.agent_id;
+  const agentSubject = `${operatorId}\0${agentId}`;
+  if (await refused(reply, () => takeTokenExchangeSlot({ redis: services.redis, scope: 'agent', subject: agentSubject }))) {
+    return reply;
+  }
+
+  // The meter reads whose action this is from the request, as on the REST refresh.
+  req.operatorId = operatorId;
+  req.agentId = agentId;
+  if (await refused(reply, () => meterPassportUpkeep(services, req, agentId))) return reply;
 
   let refreshed;
   try {
-    refreshed = await services.passport.refresh(operatorId, subject_token);
+    refreshed = await services.passport.refresh(operatorId, subject_token, undefined, { kind: 'token_exchange' });
   } catch (err) {
     if (err instanceof StackError) {
       // Map StackError codes to RFC 6749 §5.2 OAuth error codes.
@@ -124,27 +142,24 @@ export async function handleTokenExchangeGrant(
           : err.code === 'FORBIDDEN'
             ? 'invalid_grant'
             : 'invalid_request';
+      // Every refusal of the refresh is answered as it was before rotation, a key service failure included.
       return sendOAuthError(reply, err.statusCode === 401 ? 401 : 400, oauthError, err.message);
     }
     throw err;
   }
 
+  // The record this endpoint always wrote, under the same action, so a count or a filter of it still reads the same.
+  // Best effort, as before: the refresh has committed, and a retry inside the minute gets the same Passport.
+  await audit(services, operatorId, 'oauth.token_exchange', {
+    subject_token_type,
+    requested_token_type: requested_token_type ?? TOKEN_TYPE_STACK_PASSPORT,
+    new_jti: refreshed.jti,
+  });
+
   const expiresInSec = Math.max(
     0,
     Math.floor((new Date(refreshed.expires_at).getTime() - Date.now()) / 1000),
   );
-
-  // Best-effort audit. The refresh itself already wrote an audit row;
-  // this second row records the OAuth-envelope wrapper for completeness.
-  try {
-    await audit(services, operatorId, 'oauth.token_exchange', {
-      subject_token_type,
-      requested_token_type: requested_token_type ?? TOKEN_TYPE_STACK_PASSPORT,
-      new_jti: refreshed.jti,
-    });
-  } catch {
-    // Audit failures are non-fatal at the OAuth surface.
-  }
 
   // RFC 8693 §2.2.1 response shape. token_type 'N_A' is per RFC when
   // the issued token is not an OAuth access_token in the traditional
@@ -159,10 +174,24 @@ export async function handleTokenExchangeGrant(
 }
 
 /**
- * Decode a JWT body without verifying. Used only to peek at the
- * operator_id claim before handing the full token to the verifier.
- * A forged token's claims are not trusted past the routing decision.
+ * The operator a token names, read without verifying, only to give a token that is not a STACK Passport the answers it
+ * always had. Nothing read here is trusted: the signature is verified before the token is counted, metered or renewed.
  */
+function peekOperator(token: string): { operatorId: string } | { refusal: string } {
+  let decoded: Record<string, unknown> | null;
+  try {
+    decoded = decodeJwtUnverified(token);
+  } catch {
+    return { refusal: 'subject_token is not a parseable JWT' };
+  }
+  const stk = decoded?.['stk'];
+  if (!stk || typeof stk !== 'object') return { refusal: 'subject_token is not a STACK passport' };
+  const operatorId = (stk as Record<string, unknown>)['operator_id'];
+  if (typeof operatorId !== 'string') return { refusal: 'subject_token missing stk.operator_id' };
+  return { operatorId };
+}
+
+/** Decode a JWT body without verifying. */
 function decodeJwtUnverified(token: string): Record<string, unknown> | null {
   const parts = token.split('.');
   if (parts.length < 2) return null;
@@ -171,5 +200,28 @@ function decodeJwtUnverified(token: string): Record<string, unknown> | null {
     return JSON.parse(json) as Record<string, unknown>;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Runs a step that may refuse (the rate limit, the meter) and, when it does, answers the refusal in the OAuth shape
+ * this endpoint uses, with its own status: 429 and 503 with Retry-After, 402 and 403 as the meter gives them. True when
+ * it refused. (A boolean, never the reply: Fastify's reply is thenable, and an async function returning it waits on it.)
+ */
+async function refused(reply: FastifyReply, step: () => Promise<void>): Promise<boolean> {
+  try {
+    await step();
+    return false;
+  } catch (err) {
+    if (!(err instanceof StackError)) {
+      // A limit or meter that failed in an unforeseen way is still answered in OAuth's shape, and nothing ran.
+      reply.header('retry-after', '5');
+      sendOAuthError(reply, 503, 'temporarily_unavailable', 'Token exchange is temporarily unavailable, please retry');
+      return true;
+    }
+    if (err.statusCode === 429) reply.header('retry-after', '60');
+    if (err.statusCode === 503) reply.header('retry-after', '5');
+    sendOAuthError(reply, err.statusCode, err.statusCode >= 500 ? 'temporarily_unavailable' : 'invalid_request', err.message);
+    return true;
   }
 }

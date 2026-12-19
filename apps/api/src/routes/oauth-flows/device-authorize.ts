@@ -7,6 +7,7 @@ import {
   deployment,
 } from '@stack/shared';
 import { env } from '../../config/env.js';
+import { isClientMetadataUrl } from '../../lib/oauth-cimd.js';
 import {
   hashToken, generateUserCode,
   audienceForResource, canonicalResource, isValidScope, stripRetiredScopes,
@@ -14,6 +15,7 @@ import {
 } from '../oauth-helpers.js';
 import type { OAuthFlowContext, OAuthHttpReply, OAuthHttpRequest } from './context.js';
 import { OAUTH_PARAMS_NOT_STRINGS, readOAuthParams, sendOAuthError } from './responses.js';
+
 
 // ─── /oauth/device/authorize (RFC 8628) ───────────────────────────
 export async function handleDeviceAuthorize(
@@ -35,6 +37,12 @@ export async function handleDeviceAuthorize(
 
   const client = await db.query.oauthClients.findFirst({ where: eq(oauthClients.id, client_id) });
   if (!client) return sendOAuthError(reply, 401, 'invalid_client');
+  // A device code is a sign-in a person approves for a program they cannot see. A client named by an address (a metadata
+  // document) never gets one: anyone can point at a well-known address, and the approval page would carry that address's
+  // borrowed name. A registered client gets one whatever grants it listed, as the open OAuth profile says (section 7.4).
+  if (client.metadata_url !== null || isClientMetadataUrl(client_id)) {
+    return sendOAuthError(reply, 400, 'unauthorized_client', 'A client named by a metadata document cannot use the device sign-in');
+  }
 
   const rawDeviceCode = ids.oauthDeviceCode();
   // user_code uniqueness — collisions theoretically possible across the

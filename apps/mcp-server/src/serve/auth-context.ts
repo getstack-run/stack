@@ -145,6 +145,7 @@ async function interpret(response: Response): Promise<AuthContext> {
       is_platform_staff?: unknown;
       oauth_resource?: unknown;
       oauth_client_id?: unknown;
+      passport?: unknown;
     };
     const principalType = context.principal?.type;
     const principalId = context.principal?.id;
@@ -163,10 +164,24 @@ async function interpret(response: Response): Promise<AuthContext> {
       isPlatformStaff: context.is_platform_staff,
       ...(typeof context.oauth_resource === 'string' ? { oauthResource: context.oauth_resource } : {}),
       ...(typeof context.oauth_client_id === 'string' ? { oauthClientId: context.oauth_client_id } : {}),
+      ...(principalType === 'agent' ? passportOf(context.passport) : {}),
     };
   } catch {
     return unavailable();
   }
+}
+
+/**
+ * The Passport an agent sent, as the API describes it: its Missions and whether it carries a platform intent. One that is
+ * missing or malformed is left out, so the session it opens can never move to another bearer (fail closed): it is refused
+ * as before.
+ */
+function passportOf(value: unknown): { passport: { missionIds: readonly string[]; platformIntent: boolean } } | Record<string, never> {
+  if (typeof value !== 'object' || value === null) return {};
+  const { mission_ids: missionIds, platform_intent: platformIntent } = value as { mission_ids?: unknown; platform_intent?: unknown };
+  if (!Array.isArray(missionIds) || !missionIds.every((id) => typeof id === 'string' && id.length > 0)) return {};
+  if (typeof platformIntent !== 'boolean') return {};
+  return { passport: { missionIds: [...new Set(missionIds as string[])].sort(), platformIntent } };
 }
 
 function unavailable(seconds: number = retryAfterSeconds(null)): AuthContext {

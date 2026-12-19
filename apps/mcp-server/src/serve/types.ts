@@ -27,8 +27,22 @@ export interface SessionEntry {
   transport: StreamableHTTPServerTransport;
   /** The session's tool server, which a wake-up notification is sent through. */
   server: ReturnType<typeof createStackMcpServer>;
+  /** The SHA-256 of the session's bearer: the one that opened it, or the renewed Passport it last moved to. */
   apiKeyHash: Buffer;
   bearerFingerprint: string;
+  /**
+   * What a renewed Passport must match for the session to carry on under it: the Missions of the agent's Passport that
+   * opened the session. Absent when the session was not opened by an agent's Passport, or by one with a platform intent:
+   * then any other bearer is answered 404, and the client opens a new session.
+   */
+  renewalKey?: string;
+  /** Moves the session to a renewed Passport: every API call of its tool server and its tool-set reads send it from now on. */
+  setBearer(bearer: string): void;
+  /**
+   * The fingerprints of the bearers the session moved away from, with when: an old Passport is still valid until it
+   * expires, and it never takes the session back. Kept longer than a Passport can live, then dropped.
+   */
+  retiredBearers?: Map<string, number>;
   principalFingerprint: string;
   isPlatformStaff: boolean;
   /** The endpoint that created the session. A session never crosses paths. */
@@ -70,6 +84,8 @@ export interface ValidAuthContext {
   oauthResource?: string;
   /** The OAuth client id signed into an OAuth MCP token; undefined otherwise. */
   oauthClientId?: string;
+  /** For an agent that sent a STACK Passport: its Missions (sorted, each once) and whether it carries a platform intent. */
+  passport?: { missionIds: readonly string[]; platformIntent: boolean };
 }
 
 interface InvalidAuthContext {

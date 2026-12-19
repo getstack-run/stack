@@ -2,6 +2,9 @@
 export const PASSPORT_DEFAULT_TTL_SECONDS = 15 * 60; // 15 minutes
 export const PASSPORT_MAX_TTL_SECONDS = 60 * 60; // 1 hour hard max
 export const PASSPORT_REFRESH_GRACE_SECONDS = 24 * 60 * 60; // 24 hour grace window after expiry
+// A refresh replaces the Passport it came from. The replaced one keeps verifying this long, and a retry of the same
+// refresh inside it answers the same new Passport.
+export const PASSPORT_ROTATION_OVERLAP_SECONDS = 60;
 export const PASSPORT_MAX_DELEGATION_DEPTH = 4;
 export const PASSPORT_ISSUER = 'getstack.run';
 

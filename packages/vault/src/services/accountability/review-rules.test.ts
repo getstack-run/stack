@@ -105,6 +105,9 @@ describe('review rules', () => {
     expect(determineReviewStatus([flag('undeclared_delegation', 'critical')], agent)).toBe('blocked');
     expect(determineReviewStatus([flag('no_checkpoints', 'warning')], { ...agent, on_warning: 'block' })).toBe(
       'blocked',
-    );
+    );    // A Passport rotation note (info while rotation is observed) never flags or blocks a checkout.
+    expect(
+      determineReviewStatus([flag('passport_rotation_observed', 'info')], { on_warning: 'block', on_critical: 'block' }),
+    ).toBe('clean');
   });
 });

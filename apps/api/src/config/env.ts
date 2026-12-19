@@ -115,6 +115,12 @@ export const env = resettableConfig(() => checked({
   // id on an install, which has none.
   STACK_SYSTEM_OPERATOR_ID: optional('STACK_SYSTEM_OPERATOR_ID', ''),
 
+  // Passport refresh rotation (apps/api/src/config/passport-rotation.ts). `observe` (default) or `enforce`; and
+  // whether the token exchange may renew an expired Passport, `refuse` (default) or `allow`. Any other value refuses
+  // to start.
+  PASSPORT_ROTATION_MODE: optional('PASSPORT_ROTATION_MODE', 'enforce'),
+  PASSPORT_TOKEN_EXCHANGE_EXPIRED: optional('PASSPORT_TOKEN_EXCHANGE_EXPIRED', 'refuse'),
+
   // cold archive. Read-only from the API; the worker writes.
   // Days of audit kept in Postgres; everything older is read back from
   // object storage on demand.

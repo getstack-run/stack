@@ -56,6 +56,10 @@ export type SignalType =
   | 'oauth_invalid_pkce' // warning: PKCE verifier did not match the stored challenge at /oauth/token
   | 'oauth_unknown_client' // info: /authorize or /token referenced a client_id with no row
   | 'oauth_redirect_uri_mismatch' // warning: redirect_uri presented at /authorize doesn't match registered set
+  // Passport refresh rotation, the oauth_* precedent: about the credential, not a behavioral detector, so NOT in the
+  // detector catalog.
+  | 'passport_refresh_reuse' // warning: a Passport a refresh had replaced was presented alone to be renewed again after its window; refused
+  | 'passport_rotation_observed' // info: what enforced rotation would refuse, seen while rotation is observed
   // Connect with STACK (platform-abuse signal, oauth_* precedent:
   // not a behavioral detector, so NOT in the detector catalog)
   | 'partner_connect_burst' // warning: kept for events recorded before partner connect was removed; nothing raises it now
@@ -152,9 +156,15 @@ export const DISMISSAL_SUPPRESS_SECONDS = 24 * 60 * 60;
 
 /**
  * Signals that never auto-block an agent, whatever its on_critical says: prompt-injection findings, in either direction,
- * except a leak in the agent's own output (`isOutputLeak`).
+ * except a leak in the agent's own output (`isOutputLeak`), and a Passport refresh reuse.
  */
-export const NEVER_AUTO_BLOCKING_SIGNALS: ReadonlySet<SignalType> = new Set<SignalType>(['prompt_injection', 'prompt_injection_output']);
+export const NEVER_AUTO_BLOCKING_SIGNALS: ReadonlySet<SignalType> = new Set<SignalType>([
+  'prompt_injection',
+  'prompt_injection_output',
+  // The refresh a reuse names was already refused; blocking the agent as well would turn a false positive (a client that
+  // lost a refresh's answer) into an outage of every Passport the agent holds.
+  'passport_refresh_reuse',
+]);
 
 /**
  * The output scan's findings that are a leak, not an injection: a credential in a known format (a cloud access key, a vendor

@@ -21,7 +21,6 @@ import {
 import type { ProxyRequestInput } from '@stack/shared';
 import {
   interpolate,
-  parseCredentialObject,
   proxyFieldsFromCredential,
   templateApplies,
 } from './credential-fields.js';
@@ -173,16 +172,6 @@ export class ProxyService {
     }
 
     return {};
-  }
-
-  /**
-   * Interpolate credential fields into the target URL.
-   * Supports {{instance_url}}, {{host}}, {{app_id}} etc.
-   */
-  resolveTargetUrl(url: string, credential: string): string {
-    // A bare token carries no host or instance fields, so the URL stays as given.
-    const fields = parseCredentialObject<Record<string, string>>(credential);
-    return fields ? interpolate(url, fields) : url;
   }
 
   /**
@@ -367,7 +356,7 @@ export class ProxyService {
    * array only if you intend every destination to be refused.
    *
    * The check runs on `finalUrl`, after query merging and after
-   * `resolveTargetUrl` has interpolated any `{{instance_url}}` placeholder,
+   * the caller has filled any `{{instance_url}}` placeholder (`resolveProxyDestination`),
    * because that is the string actually handed to `fetch`.
    */
   async forward(

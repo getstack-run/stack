@@ -43,7 +43,23 @@ import type { AuthContextCache } from './auth-cache.js';
 import type { ServerSettings } from './settings.js';
 import type { LoadedGroupsMemory } from './loaded-groups-memory.js';
 import type { ToolPiecesStore } from './tool-pieces-store.js';
-import type { SessionState, SessionToolSet } from './types.js';
+import type { SessionState, SessionToolSet, ValidAuthContext } from './types.js';
+
+/**
+ * What a renewed Passport must match for a session to carry on under it, or undefined when the bearer may never move a
+ * session: only an agent's own STACK Passport with no platform intent and no OAuth resource can, and only to another
+ * Passport of the same agent issued for exactly the same Missions. Whoever holds such a Passport could open a session with
+ * the same rights anyway, so carrying the old one on grants nothing new.
+ */
+/** How long a session refuses a bearer it moved away from: longer than a Passport can live (one hour), so it has expired by then. */
+export const RETIRED_BEARER_TTL_MS = 2 * 60 * 60 * 1000;
+
+export function renewalKeyOf(context: ValidAuthContext): string | undefined {
+  if (!context.principalFingerprint.startsWith('agent:')) return undefined;
+  if (!context.passport || context.passport.platformIntent) return undefined;
+  if (context.oauthResource !== undefined || context.isPlatformStaff) return undefined;
+  return JSON.stringify(context.passport.missionIds);
+}
 
 /**
  * The request pipeline for every path: CORS and Origin, health, discovery,
@@ -380,18 +396,30 @@ export function createHttpRequestHandler(
         return;
       }
 
-      // A new OAuth access token is a new MCP session identity. Return the
-      // MCP session-expired status so clients rebuild the session and the
-      // tool server captures the new token. Never rebind or delete the old
-      // session here: a leaked session id without its bearer must not be a
-      // session-destruction primitive.
-      if (!apiKeyMatches(apiKey, entry.apiKeyHash)) {
+      // A session belongs to its bearer. Any other bearer gets the MCP session-expired status, so the client opens a new
+      // session, and the old one is left alone: a leaked session id without its bearer must never end or take a session.
+      // The one exception is an agent's renewed Passport (a Passport lasts an hour at most): a valid Passport of the same
+      // agent for the same Missions carries the session on, and from then on the old bearer no longer works on it.
+      const ownBearer = apiKeyMatches(apiKey, entry.apiKeyHash);
+      if (!ownBearer && (entry.renewalKey === undefined || entry.retiredBearers?.has(bearerFingerprint))) {
         sendSessionNotFound(res);
         return;
       }
 
       const authContext = await authenticate();
       if (deadline.signal.aborted) return;
+      if (
+        !ownBearer
+        && (
+          authContext.status !== 'valid'
+          || authContext.principalFingerprint !== entry.principalFingerprint
+          || renewalKeyOf(authContext) !== entry.renewalKey
+        )
+      ) {
+        // Not a renewed Passport of the session's agent and Missions, or STACK could not say: refused like any other bearer.
+        sendSessionNotFound(res);
+        return;
+      }
       if (authContext.status === 'valid') directoryLog.client(authContext.oauthClientId);
       if (!answerUnlessAccepted(res, oauthEnabled, endpoint, authContext)) return;
 
@@ -413,6 +441,31 @@ export function createHttpRequestHandler(
         // Rebuild the MCP server so its registered tool set matches that context.
         sendSessionNotFound(res);
         return;
+      }
+      if (ownBearer) {
+        // The session moved to a renewed Passport while this bearer was checked: the old bearer no longer works on it.
+        if (!apiKeyMatches(apiKey, entry.apiKeyHash)) {
+          sendSessionNotFound(res);
+          return;
+        }
+      } else {
+        // The renewed Passport takes the session over: its hash binds the session, its fingerprint counts the session's
+        // limits, and the tool server and tool-set reads send it on every API call from now on.
+        // A bearer the session moved away from while this one was checked never takes it back.
+        if (entry.retiredBearers?.has(bearerFingerprint)) {
+          sendSessionNotFound(res);
+          return;
+        }
+        const retired = entry.retiredBearers ?? new Map<string, number>();
+        for (const [fingerprint, at] of retired) {
+          if (at <= now() - RETIRED_BEARER_TTL_MS) retired.delete(fingerprint);
+        }
+        retired.set(entry.bearerFingerprint, now());
+        entry.retiredBearers = retired;
+        entry.apiKeyHash = apiKeyHash;
+        entry.bearerFingerprint = bearerFingerprint;
+        entry.setBearer(apiKey);
+        settings.logger.info?.('MCP session moved to a renewed Passport');
       }
 
       // A session that lists by who is connected and which pieces are on answers `tools/list` from the pieces of its
@@ -477,6 +530,9 @@ export function createHttpRequestHandler(
     let partialClosed = false;
     // The session's share of what its principal's sessions read together; given up when the session ends.
     let sessionToolSet: SessionToolSet | undefined;
+    // The bearer the session's API calls send: the one that opened it, until it moves to a renewed Passport.
+    let sessionBearer = apiKey;
+    const bearerOfSession = () => sessionBearer;
     try {
       const authContext = await authenticate();
       if (deadline.signal.aborted) return;
@@ -551,7 +607,7 @@ export function createHttpRequestHandler(
         ? await createSessionToolSet(extension.toolSets, toolPieces, {
           principal: authContext.principalFingerprint,
           apiUrl,
-          bearer: apiKey,
+          bearer: bearerOfSession,
           fetchImpl,
           timeoutMs: authValidationTimeoutMs,
           audience: authContext.principalFingerprint.startsWith('agent:') ? 'agent' : 'owner',
@@ -566,7 +622,7 @@ export function createHttpRequestHandler(
         : undefined;
       sessionToolSet = toolSet;
       if (deadline.signal.aborted) return;
-      const server = createStackMcpServer(apiUrl, apiKey, {
+      const server = createStackMcpServer(apiUrl, bearerOfSession, {
         isPlatformStaff: authContext.isPlatformStaff,
         ...(toolSet ? { toolSet: toolSet.controller } : {}),
         profile: endpoint.profile,
@@ -616,6 +672,7 @@ export function createHttpRequestHandler(
 
       directoryLog.session(transport.sessionId);
       if (!transport.sessionId) return;
+      const renewalKey = renewalKeyOf(authContext);
       if (transports.has(transport.sessionId)) {
         throw new Error('MCP transport generated a duplicate session id');
       }
@@ -624,6 +681,10 @@ export function createHttpRequestHandler(
         server,
         apiKeyHash,
         bearerFingerprint,
+        ...(renewalKey !== undefined ? { renewalKey } : {}),
+        setBearer: (next: string) => {
+          sessionBearer = next;
+        },
         principalFingerprint: authContext.principalFingerprint,
         isPlatformStaff: authContext.isPlatformStaff,
         profile: endpoint.profile,

@@ -47,8 +47,8 @@
 //   outer try/catch as a "sustained issue" only after 3 consecutive
 //   transient errors.
 
-import { and, gte, lt, isNotNull, inArray } from 'drizzle-orm';
-import { auditLog, type Database } from '@stack/shared';
+import { and, eq, gte, lt, isNotNull, inArray } from 'drizzle-orm';
+import { auditLog, passports, type Database } from '@stack/shared';
 import { safeErrorSummary } from '@stack/shared';
 import type { BehavioralGenomeService } from './behavioral-genome-service.js';
 import type { Redis } from 'ioredis';
@@ -103,12 +103,15 @@ export async function maybeRunBehavioralGenomeRollup(
       }
       if (eligibleIds.length === 0) return;
     }
+    // Only Passports with a row of the same operator: an audit row can name a token STACK never stored (one it
+    // refused), and a genome claim for it would break the claim's foreign key and be counted as a failure every day.
     rows = await db
       .selectDistinct({
         passport_jti: auditLog.passport_jti,
         operator_id: auditLog.operator_id,
       })
       .from(auditLog)
+      .innerJoin(passports, and(eq(passports.jti, auditLog.passport_jti), eq(passports.operator_id, auditLog.operator_id)))
       .where(eligibleIds ? and(inWindow, inArray(auditLog.operator_id, eligibleIds)) : inWindow)
       .limit(250);
   } catch (err) {

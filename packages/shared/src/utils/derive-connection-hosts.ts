@@ -9,9 +9,9 @@
 //
 // Asking the operator to type it would be absurd, because they already gave
 // it to us. Those credential templates literally carry the host in a field:
-// `{{instance_url}}`, `{{url}}`, `{{host}}`, `{{app_id}}`. The proxy's own
-// `resolveTargetUrl` interpolates those same fields to build the outbound
-// URL, so a host derived this way is by construction the host the proxy will
+// `{{instance_url}}`, `{{url}}`, `{{host}}`, `{{app_id}}`. The proxy fills
+// those same fields into the outbound URL (`resolveProxyDestination`),
+// so a host derived this way is by construction the host the proxy will
 // actually reach. No question asked, and no guessing.
 //
 // Returns null when nothing can be derived. Null is not permission — the

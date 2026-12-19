@@ -86,7 +86,8 @@ export function renderEntry(entry: CommandEntry, p: Palette): string[] {
 /** The full `--help` text. */
 export function renderHelp(p: Palette = PLAIN_PALETTE, apiUrl: string = DEFAULT_API_URL): string {
   const out: string[] = [
-    'STACK. Command over every AI agent you deploy, from your terminal.',
+    'STACK. One account that lets your AI agents email, call, pay, send post,',
+    'hire people and get things made.',
     `${p.gray}https://getstack.run${p.reset}`,
     '',
     `${p.white}Usage${p.reset}`,

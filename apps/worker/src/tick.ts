@@ -11,6 +11,7 @@ import { runCmekMigrationTick } from './jobs/cmek-migration.js';
 import { runEmailChangeRetry } from './jobs/email-change-retry.js';
 import { expireDropoffs } from './jobs/expire-dropoffs.js';
 import { expireIntentApprovals } from './jobs/expire-intent-approvals.js';
+import { expirePassportSuccessors } from './jobs/expire-passport-successors.js';
 import { runInboundRetention } from './jobs/inbound-retention.js';
 import { recoverFleets } from './jobs/fleet-recovery.js';
 import { autoRevokeExpiredClaims } from './jobs/identity-auto-revoke.js';
@@ -105,6 +106,8 @@ export async function runTick<Parts extends object = object>(
   await run('expire_dropoffs', () => expireDropoffs(rt));
   // Intent approvals nobody decided before their time ran out end as expired.
   await run('expire_intent_approvals', () => expireIntentApprovals(rt));
+  // A refreshed Passport kept sealed for its source's retry window is forgotten once the window passed.
+  await run('expire_passport_successors', () => expirePassportSuccessors(rt));
   await slot('afterDropoffs');
 
   await run('oauth_retry_cleanup', () => runOAuthRetryCleanup(rt));

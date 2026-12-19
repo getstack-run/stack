@@ -23,6 +23,7 @@ function makeService(options: { wiring?: PassportTestWiring } = {}) {
     isRevoked: vi.fn(async () => false),
     revoke: vi.fn(async () => undefined),
     findActiveChildren: vi.fn(async () => []),
+    findLiveChain: vi.fn(async () => []),
   };
   const agentRepo = {
     findById: vi.fn(async (id: string) => ({ id, operator_id: 'op_owner', status: 'active', passport_blocked: false })),

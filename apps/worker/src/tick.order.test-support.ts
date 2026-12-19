@@ -15,6 +15,7 @@ export const ENGINE_ORDER = [
   'maybeRunArchiveStoreProbe',
   'expireDropoffs',
   'expireIntentApprovals',
+  'expirePassportSuccessors',
   'runOAuthRetryCleanup',
   'runOperatorErasureRetry',
   'runEmailChangeRetry',

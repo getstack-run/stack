@@ -38,6 +38,13 @@ describe('adoptPassportAgent', () => {
     expect(request.isPartner).toBe(false);
   });
 
+  it('is no longer a Console session, so a browser-only check cannot take the agent for a signed-in person', async () => {
+    const request = requestOf({ 'x-passport-token': 'pp.jwt' }, { isDashboardSession: true, memberId: 'mem_standard' });
+    await adoptPassportAgent(servicesOf(async () => claimsOf()), request);
+    expect(request.agentId).toBe('agt_michael');
+    expect(request.isDashboardSession).toBe(false);
+  });
+
   it('leaves the owner as the owner when no Passport is presented', async () => {
     const request = requestOf({});
     await adoptPassportAgent(servicesOf(async () => { throw new Error('must not verify'); }), request);

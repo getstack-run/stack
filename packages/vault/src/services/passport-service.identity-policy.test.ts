@@ -70,6 +70,7 @@ describe('passport identity policy', () => {
     const service = new PassportService(
       {
         isRevoked: vi.fn(async () => false), create,
+        markSuperseded: async () => true, findSuccessor: async () => null, findLiveChain: async () => [],
         findByJti: vi.fn(async () => ({
           jti: 'ppt_old', operator_id: 'op_one', agent_id: 'agt_one',
           session_id: 'ses_one', delegation_depth: 0, parent_passport_id: null,

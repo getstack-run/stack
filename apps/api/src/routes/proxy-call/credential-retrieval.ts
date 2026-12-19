@@ -1,5 +1,6 @@
 import { defaultHostsForProvider } from '@stack/shared';
 import type { Services } from '../../config/services.js';
+import { resolveProxyDestination } from '../../lib/prepared-proxy-request.js';
 import type {
   FleetAdmission,
   ParsedProxyRequest,
@@ -44,8 +45,11 @@ export async function retrieveProxyCredential(
   // 7. Build auth headers
   const authHeaders = services.proxy.resolveAuthHeaders(input.service, rawCredential);
 
-  // 8. Resolve target URL (may contain {{instance_url}} etc.)
-  const resolvedUrl = services.proxy.resolveTargetUrl(input.url, rawCredential);
+  // 8. Resolve the target URL. Only a field that names the destination
+  // ({{instance_url}}, {{account_sid}} and the like) is filled in, the same
+  // rule as a write: a secret field in the URL would travel to the provider
+  // and could come back to the agent in an error that names the path.
+  const resolvedUrl = resolveProxyDestination(input.service, input.url, rawCredential);
 
   // 8a. Credential-to-destination binding. The connection's own
   // declaration wins; the catalog default is the fallback so a provider

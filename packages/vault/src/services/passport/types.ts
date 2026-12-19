@@ -182,7 +182,51 @@ export interface PassportServiceDependencies {
   securityEvent: () => SecurityEventService;
   authorityLookup: () => PassportAuthorityLookup;
   fleetLookup: () => PassportFleetLookup;
+  /**
+   * Seals the Passport a refresh made, so a retry of that refresh within the rotation overlap gets the same token.
+   * Without one no successor is kept: a retry is a second refresh, which observe mode lets through and enforce mode
+   * cannot run (the service refuses to be built in enforce mode without it).
+   */
+  successorSealer?: PassportSuccessorSealer;
+  /** How refresh rotation is enforced. Absent: observe, and the anonymous revival of an expired Passport refused. */
+  rotation?: PassportRotationSettings;
 }
+
+/** Seals and opens a refresh's successor under the operator and the jti it replaced. */
+export interface PassportSuccessorSealer {
+  seal(input: { operatorId: string; sourceJti: string; token: string }): Promise<string>;
+  open(input: { operatorId: string; sourceJti: string; sealed: string }): Promise<string>;
+}
+
+/**
+ * `enforce` (the default) refuses a superseded Passport used past the overlap, a replaced Passport renewed again by the
+ * token alone, a Passport bearer renewing another, and a keyed agent's refresh carried only by a Passport; it seals each
+ * successor for the retry window, and a revoke ends the chain.
+ * `observe` answers as before rotation and records each of those as a quiet info note.
+ * `tokenExchangeRefusesExpired` is its own switch: the token exchange renews only a Passport that has not expired.
+ */
+export interface PassportRotationSettings {
+  mode: 'observe' | 'enforce';
+  tokenExchangeRefusesExpired: boolean;
+}
+
+export const DEFAULT_PASSPORT_ROTATION: PassportRotationSettings = {
+  mode: 'enforce',
+  tokenExchangeRefusesExpired: true,
+};
+
+/**
+ * Who asked for a refresh, as the API proved it. `owner`: the account's key, a Console session or an OAuth token.
+ * `agent_key`: the agent's own signed JWT. `agent_session`: an agent identity STACK established without the Passport
+ * (a fleet session, a workload). `passport`: the bearer was a Passport, `jti` its id. `token_exchange`: nothing but
+ * the token itself.
+ */
+export type PassportRefreshCaller =
+  | { kind: 'owner' }
+  | { kind: 'agent_key' }
+  | { kind: 'agent_session' }
+  | { kind: 'passport'; jti: string }
+  | { kind: 'token_exchange' };
 
 /** The state every Passport operation reads. Built once by PassportService. */
 export interface PassportContext extends PassportServiceDependencies {

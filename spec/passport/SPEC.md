@@ -168,7 +168,7 @@ The reference implementation is `evaluateConstraint` in `@stack/shared`; a servi
 
 - A Passport MUST NOT live longer than the maximum lifetime, nor longer than its Mission, nor (when delegated) longer than any ancestor.
 - `accountability` sets how the issuer supervises the agent. `enforced` Passports live as long as the checkpoint interval (never more than the maximum) and are extended only by a passing checkpoint; `logged` and `standard` Passports live for the requested lifetime. A delegated Passport MUST NOT be less accountable than its parent (`enforced` above `logged` above `standard`).
-- An expired Passport can be exchanged for a fresh one within the refresh grace period, subject to section 7.
+- An expired Passport can be exchanged for a fresh one within the refresh grace period, subject to section 7; an issuer should require the agent's own key or the operator's credential for an expired one, and let a Passport alone renew only itself, and only while it is live.
 
 ## 7. Issuing and refreshing
 
@@ -185,6 +185,16 @@ An issuer:
 5. MUST sign the claims only after validating them against the claims schema, so that it never mints a token its own verifier would reject.
 
 **Refresh** (`POST /v1/passports/refresh`): the body is [`schemas/RefreshPassportInput.json`](schemas/RefreshPassportInput.json). The token may be expired, but only within the refresh grace period. A refreshed Passport MUST NOT carry anything the old one did not. The issuer MUST re-check that the Mission is live, the agent is active and not checked out, and that each connection is still active; the new scopes are the old scopes that the current grant still covers, the constraints are the old ones plus the grant's, and a connection that is gone or has no scope left is dropped. A delegated Passport cannot be extended beyond its original signed lifetime: when that ends, the holder obtains a fresh delegation from a valid parent.
+
+A refresh replaces the Passport it came from. An issuer:
+
+1. MUST record which Passport each refresh was made from, and the chain of Passports one refresh after another made.
+2. SHOULD let the replaced Passport keep verifying for a short overlap (the reference issuer: 60 s) so calls already in flight complete, and SHOULD answer a retry of the same refresh inside that overlap with the same new Passport rather than a second one.
+3. SHOULD refuse a refresh of a Passport already replaced, after the overlap, when its only proof is that Passport (as the caller's credential, or the token exchange), and tell the operator: either a client lost the answer to its refresh or someone else holds a copy. It SHOULD NOT revoke the chain for it, so that anyone who once saw an old Passport cannot end the chain of the agent that holds the new one. A refresh carried by the agent's own key or the operator's credential MAY renew a replaced Passport as a new member of the chain.
+4. SHOULD refuse to renew an expired Passport on the strength of that Passport alone, and SHOULD refuse a refresh in which a Passport presented as the caller's credential is not the Passport being refreshed.
+5. Revoking any Passport of a chain SHOULD revoke the members of the chain that can still be used or renewed. A revocation that says only that one token is stale (a grant or a claim it carries changed) need not.
+
+An issuer MAY run rules 2 to 5 in a measuring mode first, recording what it would refuse or revoke without doing it, so that it learns whether a real client depends on the old behaviour. The reference issuer enforces them by default; `PASSPORT_ROTATION_MODE=observe` is its measuring mode, in which its OAuth token exchange, where the token is the only proof, still refuses an expired Passport.
 
 ## 8. Delegation
 

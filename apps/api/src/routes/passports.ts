@@ -15,7 +15,7 @@ import {
   pagePassportList,
   type AuthorityReference,
 } from '@stack/shared';
-import { PassportRevokeFlagsError, type PassportRevokeOutcome } from '@stack/vault';
+import { PassportRevokeFlagsError, type PassportRefreshCaller, type PassportRevokeOutcome } from '@stack/vault';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { auditCtx } from '../middleware/audit.js';
@@ -95,6 +95,22 @@ export function assertPassportIssueActor(
       throw new ForbiddenError('Agent context may not select identity claims');
     }
   }
+}
+
+/**
+ * What a refresh request proved, for the refresh rules: a Passport as the bearer renews only itself, the agent's own
+ * key or an agent identity STACK established another way renews its own Passports, and anything else is the owner's
+ * credential (a key, a Console session or an OAuth token).
+ */
+export function refreshCallerOf(request: {
+  agentId?: string;
+  freshAgentProof?: boolean;
+  passportContext?: { jti: string };
+}): PassportRefreshCaller {
+  if (request.passportContext) return { kind: 'passport', jti: request.passportContext.jti };
+  if (request.freshAgentProof === true) return { kind: 'agent_key' };
+  if (request.agentId) return { kind: 'agent_session' };
+  return { kind: 'owner' };
 }
 
 /** A continuation belongs to the bearer principal, even within one operator. */
@@ -343,7 +359,12 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
     assertPassportContinuationActor(request, previous);
 
     await meterPassportUpkeep(services, request, previous.stk.agent_id);
-    const signed = await services.passport.refresh(request.operatorId, input.token, input.ttl_seconds);
+    const signed = await services.passport.refresh(
+      request.operatorId,
+      input.token,
+      input.ttl_seconds,
+      refreshCallerOf(request),
+    );
 
     await services.audit.write({
       ctx: auditCtx(request, { agent_id: previous.stk.agent_id, passport_jti: signed.jti }),

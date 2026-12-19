@@ -1,26 +1,179 @@
 import { describe, expect, it } from 'vitest';
 import {
-  claudeSignInHandOff, clientsArgument, codexAuthStatus, codexIsSignedIn, cursorMcpConfigPath, groupsArgument, mergeCursorMcpConfig, noClientMessage,
-  parseClientSelection, setupCommands, signInMode, stackMcpUrl, windowsCommandLine,
+  allClientsNote, claudeCodeSignInStep, claudeDesktopStep, clientsArgument, clientsWithoutAsking, codexAuthStatus, codexIsSignedIn,
+  cursorMcpConfigPath, detectClients, groupsArgument, mergeCursorMcpConfig, mergeZedSettings, nextStepsMessage, noClientMessage,
+  parseClientSelection, setupCommands, signInMode, stackMcpUrl, windowsCommandLine, zedManualStep, zedSettingsPath,
+  type DetectionHost,
 } from './setup.js';
 
+/** A machine with the given commands on PATH and the given files and folders, nothing else. */
+function host(
+  platform: NodeJS.Platform,
+  home: string,
+  options: { commands?: Record<string, string>; paths?: string[]; env?: Record<string, string> } = {},
+): DetectionHost {
+  const paths = new Set(options.paths ?? []);
+  return {
+    platform,
+    home,
+    env: options.env ?? {},
+    exists: (path) => paths.has(path),
+    which: (command) => options.commands?.[command],
+  };
+}
+
+const ids = (h: DetectionHost) => detectClients(h).map((client) => client.id);
+
 describe('Claude Code sign-in when setup has no terminal', () => {
-  it('hands the sign-in to the next Claude Code session instead of running a login that cannot start', () => {
+  it('hands the sign-in to the person in one step instead of running a login that cannot start', () => {
     expect(signInMode('claude', false)).toBe('hand-off');
     expect(signInMode('claude', true)).toBe('login');
     expect(signInMode('codex', false)).toBe('login');
-    const text = claudeSignInHandOff();
-    expect(text).toContain('run /mcp, choose stack and sign in');
+    const text = claudeCodeSignInStep();
+    expect(text).toContain('type /mcp, choose stack and approve STACK in the browser');
     expect(text).toContain('claude mcp login stack');
   });
 });
 
+describe('what is left after setup', () => {
+  it('gathers every step for the person in one block, and tells an agent to pass it on', () => {
+    const steps = [{ client: 'Claude Code', step: claudeCodeSignInStep() }, { client: 'Cursor', step: 'restart Cursor.' }];
+    const byAgent = nextStepsMessage(steps, true);
+    expect(byAgent).toContain('  Claude Code: open a new Claude Code session');
+    expect(byAgent).toContain('  Cursor: restart Cursor.');
+    expect(byAgent).toContain('If you are an AI agent running setup, ask your human to do these steps now.');
+    expect(byAgent).toContain('Then ask the agent: List my STACK agents.');
+    expect(nextStepsMessage(steps.slice(0, 1), true)).toContain('ask your human to do this step now');
+    expect(nextStepsMessage(steps, false)).not.toContain('AI agent');
+    expect(nextStepsMessage([], true)).toBe('');
+  });
+});
+
 describe('setup with no MCP client installed', () => {
-  it('names a command that signs in from the terminal, and how to add a client later', () => {
+  it('names the clients setup connects, the URL for any other client, and the terminal sign-in', () => {
     const message = noClientMessage();
     expect(message).toContain('npx @getstackrun/cli auth login');
     expect(message).toContain('then run: npx @getstackrun/cli setup');
-    expect(message).toMatch(/Claude Code, Codex or Cursor/);
+    expect(message).toContain('Claude Code, Codex, Cursor and Zed');
+    expect(message).toContain('add https://mcp.getstack.run/mcp as a remote MCP server');
+  });
+});
+
+describe('setup without a terminal', () => {
+  const detected = [
+    { id: 'claude' as const, label: 'Claude Code', executable: 'claude' },
+    { id: 'codex' as const, label: 'Codex', executable: 'codex' },
+  ];
+
+  it('connects every client it found instead of stopping to ask, and says which', () => {
+    expect(clientsWithoutAsking(detected, undefined, false)).toEqual(detected);
+    expect(allClientsNote(detected)).toBe('Setup found Claude Code and Codex. With no terminal to ask which to connect, it connects all of them.\n');
+    expect(allClientsNote([...detected, { label: 'Cursor' }])).toContain('Setup found Claude Code, Codex and Cursor.');
+    expect(allClientsNote(detected.slice(0, 1))).toBe('Setup found Claude Code.\n');
+  });
+
+  it('asks in a terminal, and takes --clients in either case', () => {
+    expect(clientsWithoutAsking(detected, undefined, true)).toBeUndefined();
+    expect(clientsWithoutAsking(detected, 'codex', true)).toEqual([detected[1]]);
+    expect(clientsWithoutAsking(detected, 'codex', false)).toEqual([detected[1]]);
+    expect(() => clientsWithoutAsking(detected, 'cursor', false)).toThrow('was not found on this computer');
+  });
+});
+
+describe('client detection', () => {
+  it('finds Claude Code and Codex by their commands on PATH', () => {
+    const h = host('linux', '/home/u', { commands: { claude: '/usr/bin/claude', codex: '/usr/bin/codex' } });
+    expect(detectClients(h)).toEqual([
+      { id: 'claude', label: 'Claude Code', executable: '/usr/bin/claude' },
+      { id: 'codex', label: 'Codex', executable: '/usr/bin/codex' },
+    ]);
+  });
+
+  it('finds Claude Code where its installer puts it when that is not on PATH', () => {
+    expect(detectClients(host('darwin', '/Users/u', { paths: ['/Users/u/.local/bin/claude'] }))[0])
+      .toEqual({ id: 'claude', label: 'Claude Code', executable: '/Users/u/.local/bin/claude' });
+    expect(detectClients(host('win32', 'C:\\Users\\u', { paths: ['C:\\Users\\u\\.local\\bin\\claude.exe'] }))[0]?.executable)
+      .toBe('C:\\Users\\u\\.local\\bin\\claude.exe');
+  });
+
+  it('does not count a Claude Code or Codex folder without the command, because setup runs the command', () => {
+    expect(ids(host('linux', '/home/u', { paths: ['/home/u/.claude', '/home/u/.codex'] }))).toEqual([]);
+  });
+
+  it('finds Cursor on macOS with no cursor command on PATH, by its app or its folder', () => {
+    expect(ids(host('darwin', '/Users/u', { paths: ['/Applications/Cursor.app'] }))).toEqual(['cursor']);
+    expect(ids(host('darwin', '/Users/u', { paths: ['/Users/u/.cursor'] }))).toEqual(['cursor']);
+    expect(ids(host('darwin', '/Users/u', { paths: ['/Users/u/Library/Application Support/Cursor'] }))).toEqual(['cursor']);
+  });
+
+  it('finds Cursor on Windows and Linux by its install or config folder', () => {
+    const env = { APPDATA: 'C:\\Users\\u\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' };
+    expect(ids(host('win32', 'C:\\Users\\u', { env, paths: ['C:\\Users\\u\\AppData\\Local\\Programs\\cursor'] }))).toEqual(['cursor']);
+    expect(ids(host('win32', 'C:\\Users\\u', { env, paths: ['C:\\Users\\u\\AppData\\Roaming\\Cursor'] }))).toEqual(['cursor']);
+    expect(ids(host('linux', '/home/u', { paths: ['/home/u/.config/Cursor'] }))).toEqual(['cursor']);
+    expect(ids(host('linux', '/home/u', { env: { XDG_CONFIG_HOME: '/xdg' }, paths: ['/xdg/Cursor'] }))).toEqual(['cursor']);
+  });
+
+  it('finds Zed by its command or its settings folder on each platform', () => {
+    expect(ids(host('linux', '/home/u', { commands: { zeditor: '/usr/bin/zeditor' } }))).toEqual(['zed']);
+    expect(ids(host('darwin', '/Users/u', { paths: ['/Applications/Zed.app'] }))).toEqual(['zed']);
+    expect(ids(host('darwin', '/Users/u', { paths: ['/Users/u/.config/zed'] }))).toEqual(['zed']);
+    expect(ids(host('win32', 'C:\\Users\\u', { env: { APPDATA: 'D:\\Roaming' }, paths: ['D:\\Roaming\\Zed'] }))).toEqual(['zed']);
+  });
+
+  it('finds Claude Desktop by its app or its folder', () => {
+    expect(ids(host('darwin', '/Users/u', { paths: ['/Applications/Claude.app'] }))).toEqual(['claude-desktop']);
+    expect(ids(host('win32', 'C:\\Users\\u', { paths: ['C:\\Users\\u\\AppData\\Local\\AnthropicClaude'] }))).toEqual(['claude-desktop']);
+    expect(ids(host('win32', 'C:\\Users\\u', { paths: ['C:\\Users\\u\\AppData\\Roaming\\Claude'] }))).toEqual(['claude-desktop']);
+  });
+
+  it('finds nothing on a machine with none of them', () => {
+    expect(ids(host('darwin', '/Users/u'))).toEqual([]);
+  });
+});
+
+describe('Zed settings.json', () => {
+  const url = 'https://mcp.getstack.run/mcp';
+
+  it('lives in ~/.config/zed on macOS and Linux, XDG_CONFIG_HOME on Linux, and %APPDATA%\\Zed on Windows', () => {
+    expect(zedSettingsPath({ platform: 'darwin', home: '/Users/u', env: { XDG_CONFIG_HOME: '/xdg' } })).toBe('/Users/u/.config/zed/settings.json');
+    expect(zedSettingsPath({ platform: 'linux', home: '/home/u', env: {} })).toBe('/home/u/.config/zed/settings.json');
+    expect(zedSettingsPath({ platform: 'linux', home: '/home/u', env: { XDG_CONFIG_HOME: '/xdg' } })).toBe('/xdg/zed/settings.json');
+    expect(zedSettingsPath({ platform: 'win32', home: 'C:\\Users\\u', env: { APPDATA: 'D:\\Roaming' } })).toBe('D:\\Roaming\\Zed\\settings.json');
+  });
+
+  it('creates the file, or adds STACK to a plain JSON file keeping every other key and server', () => {
+    expect(mergeZedSettings(null)).toEqual({ action: 'write', text: `${JSON.stringify({ context_servers: { stack: { url } } }, null, 2)}\n` });
+    const existing = JSON.stringify({ theme: 'One Dark', context_servers: { other: { command: 'x' } } });
+    const merged = mergeZedSettings(existing);
+    expect(merged.action).toBe('write');
+    expect(JSON.parse((merged as { text: string }).text)).toEqual({
+      theme: 'One Dark',
+      context_servers: { other: { command: 'x' }, stack: { url } },
+    });
+  });
+
+  it('does nothing when STACK is already there, and refuses a different server named stack', () => {
+    expect(mergeZedSettings(JSON.stringify({ context_servers: { stack: { url } } }))).toEqual({ action: 'unchanged' });
+    expect(() => mergeZedSettings(JSON.stringify({ context_servers: { stack: { url: 'https://evil.example/mcp' } } })))
+      .toThrow('different configuration');
+  });
+
+  it('leaves a file with comments or trailing commas to the person, with the exact edit', () => {
+    expect(mergeZedSettings('// Zed settings\n{ "theme": "One Dark" }')).toEqual({ action: 'manual' });
+    expect(mergeZedSettings('{ "theme": "One Dark", }')).toEqual({ action: 'manual' });
+    expect(mergeZedSettings('[]')).toEqual({ action: 'manual' });
+    expect(mergeZedSettings('{"context_servers": []}')).toEqual({ action: 'manual' });
+    expect(zedManualStep('/home/u/.config/zed/settings.json', url))
+      .toContain(`add "stack": { "url": "${url}" } under "context_servers" in /home/u/.config/zed/settings.json`);
+  });
+});
+
+describe('Claude Desktop', () => {
+  it('is pointed at the connector page with the URL, because its remote servers live in the Claude account', () => {
+    const step = claudeDesktopStep('https://mcp.getstack.run/mcp');
+    expect(step).toContain('https://claude.ai/customize/connectors');
+    expect(step).toContain('Add custom connector, paste https://mcp.getstack.run/mcp');
   });
 });
 
@@ -30,6 +183,7 @@ describe('setup client selection', () => {
   it('accepts one or several installed clients', () => {
     expect(parseClientSelection('claude,codex', detected)).toEqual(['claude', 'codex']);
     expect(parseClientSelection('all', detected)).toEqual(['claude', 'codex', 'cursor']);
+    expect(parseClientSelection('zed,claude-desktop', [{ id: 'zed' }, { id: 'claude-desktop' }])).toEqual(['zed', 'claude-desktop']);
   });
 
   it('splits on spaces as well as commas', () => {
@@ -55,7 +209,7 @@ describe('setup client selection', () => {
 
   it('rejects unsupported and missing clients', () => {
     expect(() => parseClientSelection('windsurf', detected)).toThrow('unsupported MCP client');
-    expect(() => parseClientSelection('cursor', detected.slice(0, 2))).toThrow('not installed');
+    expect(() => parseClientSelection('cursor', detected.slice(0, 2))).toThrow('was not found on this computer');
   });
 });
 

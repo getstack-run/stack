@@ -19,16 +19,17 @@ function stubDb() {
   const reads: unknown[] = [];
   const db = {
     selectDistinct: (columns: Record<string, unknown>) => ({
-      from: () => ({
-        where: (condition: unknown) => {
+      from: () => {
+        const where = (condition: unknown) => {
           reads.push(condition);
           if (!('passport_jti' in columns)) {
             const operatorIds = [...new Set(ACTIVITY.map((row) => row.operator_id))];
             return Promise.resolve(operatorIds.map((operator_id) => ({ operator_id })));
           }
           return { limit: async () => ACTIVITY };
-        },
-      }),
+        };
+        return { where, innerJoin: () => ({ where }) };
+      },
     }),
   };
   return { db: db as never, reads };

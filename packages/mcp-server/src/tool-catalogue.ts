@@ -5,7 +5,7 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { z } from 'zod';
 import { zodToJsonSchema } from '@stack/shared';
 import type { ApiFn, ApiRawFn } from './api-client.js';
-import { directoryHiddenToolsFor, type DirectoryClientKind } from './directory-policy.js';
+import { directoryHidesAgentCredentials, directoryHiddenToolsFor, type DirectoryClientKind } from './directory-policy.js';
 import { exposureOf, LOAD_ON_DEMAND_META, type ToolExposure, type ToolGroupsLoaded } from './exposure.js';
 import {
   annotationsOf,
@@ -80,7 +80,8 @@ export interface ToolCatalogue {
  * schema is the same for every session of a profile: what is the session's own (the bearer, the operator, the state) lives
  * in the handler, never in the schema. A Zod object carries dozens of bound methods and a schema per argument, so a copy
  * per session cost megabytes of heap for the whole catalogue; one shared copy costs it once. Keyed by the module that
- * registers the tool, then by the profile and the tool's name.
+ * registers the tool, then by the profile, the shape variant (a directory session that is never asked for an agent's
+ * Passport registers a shape without `passport_token`) and the tool's name.
  */
 const SHARED_INPUT_SCHEMAS = new WeakMap<McpToolModule, Map<string, z.ZodTypeAny>>();
 
@@ -91,6 +92,7 @@ const SHARED_INPUT_SCHEMAS = new WeakMap<McpToolModule, Map<string, z.ZodTypeAny
 function sharedInputSchema(
   owner: McpToolModule | undefined,
   profile: McpProfile,
+  variant: string,
   name: string,
   shape: z.ZodRawShape,
   refuseUnknownArguments: string | undefined,
@@ -105,13 +107,24 @@ function sharedInputSchema(
     byName = new Map();
     SHARED_INPUT_SCHEMAS.set(owner, byName);
   }
-  const key = `${profile}:${name}`;
+  const key = `${profile}:${variant}:${name}`;
   let schema = byName.get(key);
   if (!schema) {
     schema = build();
     byName.set(key, schema);
   }
   return schema;
+}
+
+/**
+ * The shape without its `passport_token`, for a session that is never asked for an agent's Passport, or `null` when the
+ * tool requires one (its schema refuses a call without it). Without the token the handler acts as the signed-in owner.
+ */
+function withoutPassportToken(shape: z.ZodRawShape): z.ZodRawShape | null {
+  const passport = shape.passport_token as z.ZodTypeAny;
+  if (!passport.safeParse(undefined).success) return null;
+  const { passport_token: _passport, ...rest } = shape;
+  return rest;
 }
 
 const catalogues = new WeakMap<readonly McpToolModule[], Map<string, ToolCatalogue>>();
@@ -152,6 +165,8 @@ function buildCatalogue(
   const approvalRows = directoryApprovalOf(modules);
   // A directory session's own list: the money tools stay out unless its client is positively identified as another one.
   const directoryHidden = profile === 'directory' ? directoryHiddenToolsFor(directoryClient) : new Set<string>();
+  // A ChatGPT session (or one whose client cannot be identified) is never asked for an agent's Passport.
+  const withoutPassport = profile === 'directory' && directoryHidesAgentCredentials(directoryClient);
   const exposure = exposureOf(modules);
   // The SDK's own server holds the registrations, so the list it makes is exactly the list a server that registered
   // them itself would make. It is never connected to a transport.
@@ -177,7 +192,13 @@ function buildCatalogue(
       // A directory lists how approval works in the tool itself: one sentence for each tool that is not read-only.
       const approvalSentence = profile === 'directory' && !annotation.readOnlyHint ? directoryApprovalSentence(name, approvalRows) : undefined;
       const registeredDescription = approvalSentence ? `${baseDescription} ${approvalSentence}` : baseDescription;
-      const inputSchema: z.ZodRawShape = forDirectory?.shape ?? shape;
+      let inputSchema: z.ZodRawShape = forDirectory?.shape ?? shape;
+      if (withoutPassport && Object.hasOwn(inputSchema, 'passport_token')) {
+        const shapeWithout = withoutPassportToken(inputSchema);
+        // The tool cannot run without an agent's Passport, so this session never lists it.
+        if (!shapeWithout) return;
+        inputSchema = shapeWithout;
+      }
       const toolExposure = exposure[name];
       if (!toolExposure) throw new Error(`MCP tool ${name} has no exposure entry`);
       const registered = master.registerTool(
@@ -190,7 +211,7 @@ function buildCatalogue(
           // refused before the handler runs and is never echoed. The SDK takes
           // a Zod object here; the cast only satisfies the shape-typed callback.
           // The object is built once per process and shared by every session.
-          inputSchema: sharedInputSchema(registering, profile, name, inputSchema, options?.refuseUnknownArguments) as unknown as z.ZodRawShape,
+          inputSchema: sharedInputSchema(registering, profile, withoutPassport ? 'no-passport' : 'all', name, inputSchema, options?.refuseUnknownArguments) as unknown as z.ZodRawShape,
           annotations: {
             title: annotation.title,
             readOnlyHint: annotation.readOnlyHint,

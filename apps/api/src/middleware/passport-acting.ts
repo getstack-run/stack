@@ -12,7 +12,8 @@ import type { Services } from '../config/services.js';
  * The Passport must be live (signature, expiry, revocation: `passport.verify`) and belong to the same customer as the
  * credential. Any other Passport (another customer's, revoked, expired, made for a workspace command or for platform
  * staff) refuses the call; it is never ignored and never falls back to the owner. The adopted agent carries none of the
- * operator's authority flags: it is no admin, no staff and no partner, and governance routes refuse an agent context.
+ * operator's authority flags: it is no admin, no staff, no partner and no Console session, and governance routes
+ * refuse an agent context.
  *
  * A request that already is an agent's (an agent JWT, a Passport as the bearer) is left as it is.
  */
@@ -45,4 +46,7 @@ export async function adoptPassportAgent(services: Pick<Services, 'passport'>, r
   request.isAdmin = false;
   request.isPlatformStaff = false;
   request.isPartner = false;
+  // Nor is it a person signed in to the Console: a route that trusts a browser session (the governance step-up, the
+  // trust switch, a wallet owner's sign-in) must not take an agent's request for one.
+  request.isDashboardSession = false;
 }

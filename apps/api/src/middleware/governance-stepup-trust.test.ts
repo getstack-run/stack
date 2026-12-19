@@ -93,3 +93,18 @@ describe('governance step-up and the trust switch', () => {
     expect(s.write).not.toHaveBeenCalled();
   });
 });
+
+describe('governance step-up and a Console session', () => {
+  it('a person signed in to the Console is the approval', async () => {
+    const s = services(false);
+    await expect(enforceGovernanceStepUp(s.value, { ...OWNER_KEY, isDashboardSession: true } as never, input('account_agent_request'))).resolves.toBeUndefined();
+    expect(s.requireApproval).not.toHaveBeenCalled();
+  });
+
+  it('an agent is never the approval, even on a request that came with a Console session', async () => {
+    const s = services(false);
+    const actingAsAgent = { ...OWNER_KEY, isDashboardSession: true, memberId: 'mem_standard', agentId: 'agt_one' };
+    await expect(enforceGovernanceStepUp(s.value, actingAsAgent as never, input('account_agent_request'))).rejects.toThrow('approval required');
+    expect(s.requireApproval).toHaveBeenCalledTimes(1);
+  });
+});

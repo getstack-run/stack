@@ -35,6 +35,7 @@ import {
 import type {
   PassportContext,
   PassportJWTPayload,
+  PassportRefreshCaller,
   PassportServiceDependencies,
 } from './passport/types.js';
 import { verifyPassportCore, type VerifyOptions } from './passport/verify.js';
@@ -49,7 +50,11 @@ export {
   type PassportAuthorityLookup,
   type PassportFleetLookup,
   type PassportJWTPayload,
+  type PassportRefreshCaller,
+  type PassportRotationSettings,
   type PassportServiceDependencies,
+  type PassportSuccessorSealer,
+  DEFAULT_PASSPORT_ROTATION,
 } from './passport/types.js';
 ;
 export {
@@ -86,6 +91,9 @@ export class PassportService {
     dependencies: PassportServiceDependencies,
   ) {
     assertPassportDependencies(dependencies);
+    if (dependencies.rotation?.mode === 'enforce' && !dependencies.successorSealer) {
+      throw new Error('PassportService enforces refresh rotation only with a successor sealer');
+    }
     this.ctx = {
       passportRepo,
       agentRepo,
@@ -189,8 +197,17 @@ export class PassportService {
     return delegatePassport(this.ctx, operatorId, input);
   }
 
-  async refresh(operatorId: string, token: string, ttlSeconds?: number) {
-    return refreshPassport(this.ctx, operatorId, token, ttlSeconds);
+  /**
+   * Renew a Passport. `caller` is what the request proved (the API classifies it); STACK's own callers that act with
+   * the owner's authority leave it out.
+   */
+  async refresh(operatorId: string, token: string, ttlSeconds?: number, caller?: PassportRefreshCaller) {
+    return refreshPassport(this.ctx, operatorId, token, ttlSeconds, caller);
+  }
+
+  /** Forget the sealed successors whose retry window has passed (the worker's sweep). */
+  async clearExpiredSuccessors(now?: Date): Promise<number> {
+    return this.ctx.passportRepo.clearExpiredSuccessors(now);
   }
 
   /**
@@ -198,7 +215,7 @@ export class PassportService {
    * operator it acts for; a Passport owned by any other operator is reported as
    * not found, so a jti never reveals whether another tenant holds it.
    */
-  async revoke(input: { jti: string; operatorId: string; reason: string }) {
+  async revoke(input: { jti: string; operatorId: string; reason: string; scope?: 'chain' | 'passport' }) {
     return revokePassport(this.ctx, input);
   }
 

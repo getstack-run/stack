@@ -66,6 +66,157 @@ afterEach(async () => {
   await closeServers();
 });
 
+describe('an agent session under a renewed Passport', () => {
+  // What the fake API says about each bearer: the agent, the Missions of its Passport and whether it has a platform intent.
+  const PASSPORTS: Record<string, { agent: string; missions?: string[]; platformIntent?: boolean } | 'revoked'> = {
+    'passport-a': { agent: 'agt_1', missions: ['msn_2', 'msn_1'] },
+    'passport-b': { agent: 'agt_1', missions: ['msn_1', 'msn_2'] },
+    'passport-c': { agent: 'agt_1', missions: ['msn_1', 'msn_2'] },
+    'passport-other-mission': { agent: 'agt_1', missions: ['msn_1'] },
+    'passport-other-agent': { agent: 'agt_2', missions: ['msn_1', 'msn_2'] },
+    'passport-platform': { agent: 'agt_1', missions: ['msn_1', 'msn_2'], platformIntent: true },
+    'agent-no-passport': { agent: 'agt_1' },
+    'passport-revoked': 'revoked',
+  };
+  const API = 'https://api.test';
+  const contextOf = (authorization: string | null): Response => {
+    const known = PASSPORTS[(authorization ?? '').replace(/^Bearer /, '')];
+    if (!known || known === 'revoked') return new Response(JSON.stringify({ error: { code: 'INVALID_API_KEY' } }), { status: 401 });
+    return new Response(JSON.stringify({
+      principal: { type: 'agent', id: known.agent },
+      is_platform_staff: false,
+      ...(known.missions ? { passport: { mission_ids: known.missions, platform_intent: known.platformIntent ?? false } } : {}),
+    }), { status: 200 });
+  };
+  const start = () => startServer({
+    apiUrl: API,
+    mcpResource: 'https://mcp.test/mcp',
+    oauthEnabled: true,
+    fetchImpl: async (_input, init) => contextOf(new Headers(init?.headers).get('authorization')),
+  });
+  const list = (id: number) => ({ jsonrpc: '2.0', id, method: 'tools/list', params: {} });
+  const open = async (baseUrl: string, bearer: string): Promise<string> => {
+    const response = await initialize(baseUrl, bearer);
+    assert.equal(response.status, 200);
+    await response.text();
+    const sessionId = response.headers.get('mcp-session-id');
+    assert.ok(sessionId);
+    return sessionId;
+  };
+
+  it('carries the session on under a renewed Passport of the same agent and Missions, with no reconnect', async () => {
+    const { server, baseUrl } = await start();
+    const sessionId = await open(baseUrl, 'passport-a');
+
+    const renewed = await requestExistingSession(baseUrl, 'passport-b', sessionId, list(2));
+    assert.equal(renewed.status, 200);
+    await renewed.text();
+    assert.equal(server.sessionCount(), 1, 'no new session is opened');
+
+    // A second renewal carries it on again.
+    const again = await requestExistingSession(baseUrl, 'passport-c', sessionId, list(3));
+    assert.equal(again.status, 200);
+    await again.text();
+    assert.equal(server.sessionCount(), 1);
+  });
+
+  it('sends the renewed Passport on every API call the session makes from then on', async () => {
+    const { baseUrl } = await start();
+    const sessionId = await open(baseUrl, 'passport-a');
+    const passThrough = globalThis.fetch;
+    const toolBearers: string[] = [];
+    mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith(API)) return passThrough(input, init);
+      toolBearers.push(new Headers(init?.headers).get('authorization') ?? '');
+      return new Response('{}', { status: 200 });
+    });
+    const call = (bearer: string, id: number) => requestExistingSession(baseUrl, bearer, sessionId, {
+      jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'stack_list_agents', arguments: {} },
+    });
+
+    const before = await call('passport-a', 2);
+    assert.equal(before.status, 200);
+    await before.text();
+    const after = await call('passport-b', 3);
+    assert.equal(after.status, 200);
+    await after.text();
+
+    assert.deepEqual(toolBearers, ['Bearer passport-a', 'Bearer passport-b']);
+  });
+
+  it('refuses the old Passport on the session once it has moved', async () => {
+    const { server, baseUrl } = await start();
+    const sessionId = await open(baseUrl, 'passport-a');
+    const renewed = await requestExistingSession(baseUrl, 'passport-b', sessionId, list(2));
+    assert.equal(renewed.status, 200);
+    await renewed.text();
+
+    const old = await requestExistingSession(baseUrl, 'passport-a', sessionId, list(3));
+    assert.equal(old.status, 404);
+    assert.deepEqual(await old.json(), { error: 'Session not found', message: SESSION_NOT_FOUND_MESSAGE });
+    assert.equal(server.sessionCount(), 1, 'the refused bearer does not end the session');
+    const current = await requestExistingSession(baseUrl, 'passport-b', sessionId, list(4));
+    assert.equal(current.status, 200);
+    await current.text();
+
+    // After a further renewal, neither earlier Passport takes the session back, though both are still valid.
+    const third = await requestExistingSession(baseUrl, 'passport-c', sessionId, list(5));
+    assert.equal(third.status, 200);
+    await third.text();
+    for (const [i, earlier] of ['passport-a', 'passport-b'].entries()) {
+      const back = await requestExistingSession(baseUrl, earlier, sessionId, list(6 + i));
+      assert.equal(back.status, 404, `${earlier} must not take the session back`);
+      await back.text();
+    }
+  });
+
+  for (const [name, bearer] of [
+    ['a Passport of another Mission', 'passport-other-mission'],
+    ['a Passport of another agent', 'passport-other-agent'],
+    ['a Passport with a platform intent', 'passport-platform'],
+    ['an agent credential that is not a Passport', 'agent-no-passport'],
+    ['a revoked Passport', 'passport-revoked'],
+    ['a bearer STACK does not know', 'made-up-bearer'],
+  ] as const) {
+    it(`answers ${name} 404 and leaves the session to its own Passport`, async () => {
+      const { server, baseUrl } = await start();
+      const sessionId = await open(baseUrl, 'passport-a');
+
+      const response = await requestExistingSession(baseUrl, bearer, sessionId, list(2));
+      assert.equal(response.status, 404);
+      assert.deepEqual(await response.json(), { error: 'Session not found', message: SESSION_NOT_FOUND_MESSAGE });
+      assert.equal(server.sessionCount(), 1, 'a leaked session id cannot end the session');
+      const own = await requestExistingSession(baseUrl, 'passport-a', sessionId, list(3));
+      assert.equal(own.status, 200, 'the session is still bound to the Passport that opened it');
+      await own.text();
+    });
+  }
+
+  it('never moves a session that a Passport with a platform intent opened, nor one an agent opened without a Passport', async () => {
+    const { baseUrl } = await start();
+    for (const opener of ['passport-platform', 'agent-no-passport']) {
+      const sessionId = await open(baseUrl, opener);
+      const response = await requestExistingSession(baseUrl, 'passport-b', sessionId, list(2));
+      assert.equal(response.status, 404, `${opener} opened a session that must not move`);
+      await response.text();
+    }
+  });
+
+  it('never moves an operator\'s session, even to a valid token of the same operator', async () => {
+    const { baseUrl } = await startServer({
+      apiUrl: API,
+      mcpResource: 'https://mcp.test/mcp',
+      oauthEnabled: true,
+      fetchImpl: async () => authContextResponse({ type: 'operator', id: 'op_test' }),
+    });
+    const sessionId = await open(baseUrl, 'operator-token-a');
+    const response = await requestExistingSession(baseUrl, 'operator-token-b', sessionId, list(2));
+    assert.equal(response.status, 404);
+    await response.text();
+  });
+});
+
 describe('STACK MCP HTTP authentication', () => {
   it('advertises the reviewed routine tool scope without high-impact management grants', async () => {
     const { baseUrl } = await startServer({
@@ -288,7 +439,7 @@ describe('STACK MCP HTTP authentication', () => {
     assert.equal(server.sessionCount(), 0);
   });
 
-  it('rebuilds after a bearer change and keeps the new session bound', async () => {
+  it('rebuilds after an operator\'s bearer change and keeps the new session bound', async () => {
     const validationUrls: string[] = [];
     const { server, baseUrl } = await startServer({
       apiUrl: 'https://api.test',

@@ -339,9 +339,11 @@ export const FORWARDED_CLIENT_HEADER = 'x-stack-forwarded-client';
 
 export function createApiClient(
   apiBaseUrl: string,
-  apiKey: string,
+  apiKey: string | (() => string),
   hooks: { confirmApproval?: ConfirmApproval; forwardedClient?: ForwardedClientHeader; surface?: string } = {},
 ): { api: ApiFn; apiRaw: ApiRawFn } {
+  // The session's bearer, read on every call: a transport that moves a session to a renewed Passport passes a getter.
+  const bearerOf = typeof apiKey === 'function' ? apiKey : () => apiKey;
   const apiRaw: ApiRawFn = async (method, path, body, extraHeaders) => {
     // Inside a tool call the request stops when the call's deadline passes, and one that may run past what `fetch` waits
     // for a response (a long workspace command) goes by a request that has no wait of its own.
@@ -351,7 +353,7 @@ export function createApiClient(
     const forwardedClient = hooks.forwardedClient?.();
     const headers = {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
+      Authorization: `Bearer ${bearerOf()}`,
       ...(forwardedClient ? { [FORWARDED_CLIENT_HEADER]: forwardedClient } : {}),
       // Which surface the session is on, so the API can hold a money action for a person on the directory's. It is set
       // before the tool's own headers and a tool never sets it, and the API only ever reads it to ask for more.

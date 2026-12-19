@@ -11,11 +11,13 @@ import {
   type ClaimRegistryService,
   type IdentityVerificationService,
   type IntentDeviationGrader,
+  type KmsService,
   type PassportServiceDependencies,
   type PassportSigner,
   type PlanLimitsReader,
 } from '@stack/vault';
 import { env } from '../env.js';
+import { kmsSuccessorSealer, passportRotationFromEnv } from '../passport-rotation.js';
 import type { RedisClient } from './infra.js';
 import type { CoreRepositories } from './repositories.js';
 
@@ -52,8 +54,10 @@ export function createAgentsAndPassports(deps: {
   lookups: PassportLookups;
   /** How many agents a tier may register. */
   planLimits: PlanLimitsReader;
+  /** Seals a refresh's successor for the retry window. */
+  kms: Pick<KmsService, 'encrypt' | 'decrypt'>;
 }): AgentsAndPassports {
-  const { db, redis, signer, repos, identity, claimMatcher, lookups, planLimits } = deps;
+  const { db, redis, signer, repos, identity, claimMatcher, lookups, planLimits, kms } = deps;
   const agent = new AgentService(repos.agentRepo, repos.operatorRepo, planLimits);
   const passport = new PassportService(
     repos.passportRepo,
@@ -71,6 +75,8 @@ export function createAgentsAndPassports(deps: {
       // attachClaim and the cascade that revokes attached claims with a passport.
       passportClaimsRepo: repos.passportClaimsRepo,
       ...lookups,
+      successorSealer: kmsSuccessorSealer(kms),
+      rotation: passportRotationFromEnv(env),
     },
   );
   return { agent, passport };
