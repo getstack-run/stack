@@ -9,7 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import { DEFAULT_LOADER, DIRECTORY_MONEY_TOOLS } from '../src/mcp-listing.mjs';
+import { DEFAULT_LOADER, listedToUnidentifiedClient } from '../src/mcp-listing.mjs';
 
 const ALWAYS_LOAD = 'anthropic/alwaysLoad';
 
@@ -65,10 +65,10 @@ export function referenceOpen(catalog, defects = {}) {
     const apply = () => {
       let changed = false;
       for (const { entry, tool } of registered.values()) {
-        // The directory profile is narrowed only by client: this server cannot identify one, so it leaves out the money tools.
+        // The directory profile is narrowed only by client: this server cannot identify one, so it lists what ChatGPT is listed.
         const visible = profile === 'directory' || !onDemand || defects.startWithEverything || state.loaded || inCore(tool);
         const rules = defects.loadIgnoresPieces && state.loaded ? tool.audience !== 'owner' || state.audience === 'owner' : listed(tool, state);
-        const on = defects.listEverything ? true : profile === 'directory' ? !DIRECTORY_MONEY_TOOLS.includes(tool.name) : rules && visible;
+        const on = defects.listEverything ? true : profile === 'directory' ? listedToUnidentifiedClient(tool) : rules && visible;
         if (entry.enabled !== on) {
           changed = true;
           // A plain assignment sends nothing: exactly one notice is sent below.

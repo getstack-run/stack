@@ -129,10 +129,18 @@ test('a hand-edited catalogue schema is caught', async (t) => {
 
 test('a specification version without a matching changelog entry is caught', async (t) => {
   const dir = copyOfSpec(t);
-  edit(dir, 'spec/record/SPEC.md', (text) => text.replace('**Version:** 2.0.0', '**Version:** 2.1.0'));
+  // The spec's own version, read rather than written here, so the case still bites after the next release of the spec.
+  let current;
+  let next;
+  edit(dir, 'spec/record/SPEC.md', (text) => text.replace(/\*\*Version:\*\* (\d+)\.(\d+)\.(\d+)/, (_all, major, minor) => {
+    current = _all.slice('**Version:** '.length);
+    next = `${major}.${Number(minor) + 1}.0`;
+    return `**Version:** ${next}`;
+  }));
   const result = await check(dir);
   assert.equal(result.status, 1);
-  assert.match(result.output, /2\.1\.0.*2\.0\.0|first release/s);
+  const escape = (version) => version.replaceAll('.', '\\.');
+  assert.match(result.output, new RegExp(`${escape(next)}.*${escape(current)}|first release`, 's'));
 });
 
 test('a generated block that the code no longer fills is caught', async (t) => {

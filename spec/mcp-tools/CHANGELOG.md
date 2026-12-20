@@ -2,6 +2,14 @@
 
 This specification follows semantic versioning applied to the tool catalog (see section 9 of the specification). `tools.json` is regenerated from the code with every change; this file records what a client or integrator needs to know.
 
+## 3.3.0 - 2026-12-19
+
+A change to the directory profile as a ChatGPT session, or one whose client cannot be identified, sees it, and new brain titles. No tool is removed or renamed.
+
+- Changed: such a session is no longer listed `stack_refresh_passport`, `stack_verify_passport`, `stack_delegate_passport`, `stack_verify_delivery_method`, `stack_proxy_request`, `stack_service_tools`, `stack_run_account_tool`, `stack_discover_account_tools`, `stack_inspect_account_tool`, `stack_call_openrouter` or `stack_invoke_skill`, nor any tool that cannot run without an agent's Passport. Their `directory_clients` name `claude` only.
+- Changed: in such a session an optional `passport_token` is left out of every tool, which then acts as the signed-in owner; a token sent anyway is dropped.
+- Changed: the titles of the four brain tools, in every profile, say what the brain is: `stack_brain_add` "Make drive files searchable", `stack_brain_remove` "Stop drive files being searchable", `stack_brain_search` "Search the account's searchable files", `stack_brain_list` "List the searchable drive files"; their descriptions say the brain is the drive files the account made searchable.
+
 ## 3.2.0 - 2026-11-29
 
 An addition: an account can hold several phone numbers. No tool is removed or renamed and every new input is optional.

@@ -47,6 +47,17 @@ export const DIRECTORY_MONEY_TOOLS = Object.freeze([
 ]);
 
 /**
+ * Whether a directory session whose client cannot be identified is listed this tool. Such a session is treated as ChatGPT
+ * (spec/mcp-tools/SPEC.md section 4), so a catalog that says which clients are listed each directory tool
+ * (`directory_clients`) decides: only a tool that names `chatgpt`. A catalog without the field leaves out the money tools
+ * alone. The suite opens its directory sessions without naming a client.
+ */
+export function listedToUnidentifiedClient(tool) {
+  if (Array.isArray(tool.directory_clients)) return tool.directory_clients.includes('chatgpt');
+  return !DIRECTORY_MONEY_TOOLS.includes(tool.name);
+}
+
+/**
  * The listing rule of section 11, written from the specification. An `owner` tool is for an owner's
  * or a member's session only and is listed whether or not its piece is on; an `agent` tool is for an
  * agent's session only; a tool with no pieces is the core; a tool of pieces is listed while a piece
@@ -180,14 +191,14 @@ export async function runMcpListingSuite(options) {
       },
     },
     {
-      id: 'ML10', level: 'MUST', title: 'the directory profile is narrowed only by client and carries no hint: the same list for an agent with nothing on and an owner with everything on, without the money tools for a client that is not identified',
+      id: 'ML10', level: 'MUST', title: 'the directory profile is narrowed only by client and carries no hint: the same list for an agent with nothing on and an owner with everything on, and for a client that is not identified only the tools whose directory_clients name chatgpt',
       async run() {
         const a = await session('agent', [], 'directory');
         const b = await session('owner', pieces, 'directory');
         const listedA = (await a.listTools()).map((t) => t.name);
         const listedB = (await b.listTools()).map((t) => t.name);
         assert(sameNames(listedA, listedB), `the directory list depends on the session: ${diff(listedA, listedB)}`);
-        const expected = tools.filter((t) => t.profiles.includes('directory') && !DIRECTORY_MONEY_TOOLS.includes(t.name)).map((t) => t.name);
+        const expected = tools.filter((t) => t.profiles.includes('directory') && listedToUnidentifiedClient(t)).map((t) => t.name);
         const inCatalog = listedA.filter((n) => names.has(n));
         assert(sameNames(expected, inCatalog), `the directory list differs from the catalog's: ${diff(expected, inCatalog)}`);
         const hinted = (await a.listTools()).filter((t) => t._meta?.[ALWAYS_LOAD_KEY] !== undefined).map((t) => t.name);

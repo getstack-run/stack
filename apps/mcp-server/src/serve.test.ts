@@ -1664,11 +1664,15 @@ describe('directory endpoint', () => {
     const names = await toolNamesAt(baseUrl, '/directory', 'directory-token', sessionId);
     assert.ok(names.includes('stack_list_agents'));
     assert.ok(names.includes('stack_revoke_passport'));
-    // Everything the engine serves is listed, the tools that were left out before included; only the staff tools stay out.
-    for (const served of ['stack_proxy_request', 'stack_connect_service', 'stack_issue_passport']) {
+    // The engine's tools are listed, the ones that were left out before included; the staff tools stay out. This client
+    // cannot be identified, so it is listed what ChatGPT is: no tool that takes a Passport or runs operations it does not
+    // expose one by one (directory-policy.ts).
+    for (const served of ['stack_connect_service', 'stack_issue_passport']) {
       assert.ok(names.includes(served), served);
     }
-    assert.ok(!names.includes('stack_repo_state'));
+    for (const hidden of ['stack_repo_state', 'stack_proxy_request', 'stack_refresh_passport', 'stack_delegate_passport']) {
+      assert.ok(!names.includes(hidden), hidden);
+    }
   });
 
   it('refuses a /mcp token on /directory with the directory challenge', async () => {
