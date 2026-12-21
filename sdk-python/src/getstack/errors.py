@@ -411,6 +411,24 @@ class BudgetNeedsControlsError(ForbiddenError):
         StackError.__init__(self, message, "BUDGET_NEEDS_CONTROLS", 403, details)
 
 
+class TopUpRequiredError(StackError):
+    """On pay-as-you-go, a piece waits for the account's first top-up (402).
+
+    The USDC wallet and a website open only once the first top-up has checked who owns the
+    account. ``needs`` names the piece and ``min_amount_cents`` is the least a top-up may be.
+    The details say how to ask for one; an agent's request sends the checkout page to the owner.
+    """
+
+    def __init__(self, message: str = "Top-up required", details: dict[str, Any] | None = None):
+        super().__init__(message, "TOPUP_REQUIRED", 402, details)
+        self.needs: str | None = _detail_str(self.details, "needs")
+        topup = (self.details or {}).get("topup")
+        minimum = topup.get("min_amount_cents") if isinstance(topup, dict) else None
+        self.min_amount_cents: int | None = (
+            minimum if isinstance(minimum, int) and not isinstance(minimum, bool) else None
+        )
+
+
 class PlatformSubscriptionRequiredError(StackError):
     """Every agent call needs the platform subscription trialing or active (402).
 
@@ -655,6 +673,7 @@ _CODE_MAP: dict[str, Callable[[str, dict[str, Any]], StackError]] = {
     "MAKING_UNAVAILABLE": MakingUnavailableError,
     "BUDGET_NEEDS_CONTROLS": BudgetNeedsControlsError,
     "PLATFORM_SUBSCRIPTION_REQUIRED": PlatformSubscriptionRequiredError,
+    "TOPUP_REQUIRED": TopUpRequiredError,
     "CONTROLS_REQUIRED": ControlsRequiredError,
     "SHARED_MAIL_DAILY_LIMIT": SharedMailDailyLimitError,
     "TELEGRAM_SEND_REFUSED": TelegramSendRefusedError,

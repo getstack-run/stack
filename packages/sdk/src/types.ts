@@ -994,10 +994,11 @@ export interface ScanResponse {
 }
 
 /**
- * The plan an account is on. `platform`: the platform plan is live (or a live grant stands in for it); `internal`:
- * STACK's own account; `contract`: a self-managed engine install; `none`: no live plan.
+ * The plan an account is on. `platform`: the platform plan is live (or a live grant stands in for it); `payg`:
+ * pay-as-you-go, no monthly price, the plan of every account held directly without a live platform plan; `internal`:
+ * STACK's own account; `contract`: a self-managed engine install; `none`: a partner-managed account with no paid plan.
  */
-export type AccountPlan = 'platform' | 'internal' | 'contract' | 'none';
+export type AccountPlan = 'platform' | 'payg' | 'internal' | 'contract' | 'none';
 
 export interface ScanUsage {
   /** The plan the account is on (a tenant reports the plan its billing account resolves to). */

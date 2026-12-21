@@ -129,6 +129,11 @@ export interface NotificationSendMeter {
     channelType: string,
     message?: { to: string; body: string },
   ): Promise<{ allowed: boolean; reason?: string }>;
+  /**
+   * Whether one mail to the account owner's own sign-in address may go (`mailOwner`): counted as an action, never charged
+   * and never refused for want of credit, only past the day's cap. Absent: such a mail goes through `authorizeSend`.
+   */
+  authorizeOwnerMail?(operatorId: string): Promise<{ allowed: boolean; reason?: string }>;
 }
 
 /** The least time between two sends of a verification code to one delivery method. */
@@ -281,6 +286,14 @@ export class NotificationService {
     return verdict.allowed;
   }
 
+  private async authorizeOwnerMail(operatorId: string, message: { to: string; body: string }): Promise<boolean> {
+    if (!this.sendMeter) return true;
+    if (!this.sendMeter.authorizeOwnerMail) return this.authorizeSend(operatorId, 'email', message);
+    const verdict = await this.sendMeter.authorizeOwnerMail(operatorId);
+    if (!verdict.allowed) console.warn('[NOTIFICATION] owner mail refused:', operatorId, verdict.reason ?? 'day cap');
+    return verdict.allowed;
+  }
+
   private requireDeliveryProvider(channelType: string): void {
     if (channelType === 'sms' && !this.smsTransport) {
       throw new ServiceUnavailableError('Notification delivery is temporarily unavailable');
@@ -365,8 +378,9 @@ export class NotificationService {
   /**
    * Mail one event to the owner of the account, at the address the owner signs in with, for an event that no delivery
    * method of the account received. The recipient is read here from the account's own row and is never given by a
-   * caller. It is the ordinary mail service (so a staging deployment's allow-list applies) and the ordinary send cap
-   * and meter (`authorizeSend`, as any notification email). A white-label tenant's sign-in address is a placeholder
+   * caller. It is the ordinary mail service (so a staging deployment's allow-list applies). It is never charged and
+   * never refused for want of credit, on any plan, because it carries what the owner must act on (an approval, the link
+   * to add credit): only the day's cap stops it (`authorizeOwnerMail`). A white-label tenant's sign-in address is a placeholder
    * that reaches nobody, so nothing is sent to it. Answers whether a mail went; throws when the mail service fails.
    */
   async mailOwner(event: NotificationEvent): Promise<boolean> {
@@ -378,7 +392,7 @@ export class NotificationService {
       .limit(1);
     if (!owner || owner.email.toLowerCase().endsWith(TENANT_PLACEHOLDER_EMAIL_DOMAIN)) return false;
     const email = this.renderEmail(event);
-    if (!(await this.authorizeSend(event.operatorId, 'email', { to: owner.email, body: email.text }))) return false;
+    if (!(await this.authorizeOwnerMail(event.operatorId, { to: owner.email, body: email.text }))) return false;
     await this.emailService.sendEmail(owner.email, email.subject, email.text, email.html, { skipSignature: true });
     return true;
   }

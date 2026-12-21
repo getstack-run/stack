@@ -351,6 +351,28 @@ export class BudgetNeedsControlsError extends StackError {
 }
 
 /**
+ * 402 `TOPUP_REQUIRED`: on pay-as-you-go, a piece that moves money outside
+ * STACK's wallet or puts something on the public web (the USDC wallet, a
+ * website) opens only after the account's first top-up, which checks who owns
+ * it. `needs` names the piece; `minAmountCents` is the least a top-up may be.
+ * The details carry how to ask for one (`topup.tool`, `topup.api`, `topup.url`):
+ * an agent's request sends the checkout page to the owner.
+ */
+export class TopUpRequiredError extends StackError {
+  readonly needs: string;
+  readonly minAmountCents: number | null;
+  constructor(message: string, status: number, details?: unknown) {
+    super(message, 'TOPUP_REQUIRED', status, details);
+    this.name = 'TopUpRequiredError';
+    const all = errorDetails(details);
+    this.needs = text(all['needs']);
+    const topup = all['topup'];
+    const min = topup && typeof topup === 'object' ? (topup as Record<string, unknown>)['min_amount_cents'] : undefined;
+    this.minAmountCents = typeof min === 'number' ? min : null;
+  }
+}
+
+/**
  * 402 `PLATFORM_SUBSCRIPTION_REQUIRED`: every agent call, an agent account's
  * or not, needs the platform subscription trialing or active (a contract plan
  * never does). `subscriptionStatus` is its status now (none, incomplete,
@@ -763,6 +785,8 @@ export function apiError(message: string, code: string, status: number, details?
       return new BudgetNeedsControlsError(message, status, details);
     case 'PLATFORM_SUBSCRIPTION_REQUIRED':
       return new PlatformSubscriptionRequiredError(message, status, details);
+    case 'TOPUP_REQUIRED':
+      return new TopUpRequiredError(message, status, details);
     case 'SHARED_MAIL_DAILY_LIMIT':
       return new SharedMailDailyLimitError(message, status, details);
     case 'EMAIL_ATTACHMENTS_TOO_LARGE':

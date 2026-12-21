@@ -4,12 +4,14 @@ export const OperatorTier = z.enum(['free', 'developer', 'pro', 'business', 'ent
 export type OperatorTier = z.infer<typeof OperatorTier>;
 
 /**
- * The plan an account is on, as every customer readout names it. STACK has one plan, the platform subscription.
- * `platform`: it is live (trialing, active or past due), or a live grant stands in for it. `internal`: STACK's own account.
- * `contract`: a self-managed engine install, where every operator is on the contract plan. `none`: no live plan (lapsed,
- * cancelled or never started). Read through the billing account, never from `operators.tier`.
+ * The plan an account is on, as every customer readout names it. `platform`: the platform subscription is live
+ * (trialing, active or past due), or a live grant stands in for it. `payg`: pay-as-you-go, no monthly price, which every
+ * account a customer holds directly is on when it has no live platform subscription (never started, lapsed or cancelled).
+ * `internal`: STACK's own account. `contract`: a self-managed engine install, where every operator is on the contract plan.
+ * `none`: a partner-managed account its partner has not paid a plan for. Read through the billing account, never from
+ * `operators.tier`.
  */
-export const ACCOUNT_PLANS = ['platform', 'internal', 'contract', 'none'] as const;
+export const ACCOUNT_PLANS = ['platform', 'payg', 'internal', 'contract', 'none'] as const;
 export const AccountPlan = z.enum(ACCOUNT_PLANS);
 export type AccountPlan = z.infer<typeof AccountPlan>;
 

@@ -220,6 +220,17 @@ export const CataloguePricing = z
     rule: z.string().max(300),
     included_actions_per_month: z.number().int().min(0),
     bands: z.array(CatalogueActionBand).min(1).max(12),
+    /**
+     * The same for pay-as-you-go, the plan of an account held directly without the monthly plan: its own included actions
+     * and price. Absent from a document built before pay-as-you-go existed.
+     */
+    pay_as_you_go: z
+      .object({
+        included_actions_per_month: z.number().int().min(0),
+        bands: z.array(CatalogueActionBand).min(1).max(12),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

@@ -19,6 +19,7 @@ import {
   ToolsUnavailableError,
   BudgetNeedsControlsError,
   PlatformSubscriptionRequiredError,
+  TopUpRequiredError,
   PhoneNumberNotHeldError,
   PhoneNumberRequiredError,
   RecipientOptedOutError,
@@ -717,6 +718,7 @@ describe('AccountsService calls and tools', () => {
   it.each([
     ['BUDGET_NEEDS_CONTROLS', 403, {}, BudgetNeedsControlsError, {}],
     ['PLATFORM_SUBSCRIPTION_REQUIRED', 402, { status: 'lapsed' }, PlatformSubscriptionRequiredError, { subscriptionStatus: 'lapsed' }],
+    ['TOPUP_REQUIRED', 402, { needs: 'The USDC wallet', topup: { min_amount_cents: 500, tool: 'stack_start_wallet_top_up' } }, TopUpRequiredError, { needs: 'The USDC wallet', minAmountCents: 500 }],
     [
       'UNBOUNDED_SEND_RULE',
       400,

@@ -67,6 +67,50 @@
           },
           "minItems": 1,
           "maxItems": 12
+        },
+        "pay_as_you_go": {
+          "type": "object",
+          "properties": {
+            "included_actions_per_month": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bands": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "up_to": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "usd_micros_per_action": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "up_to",
+                  "usd_micros_per_action"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 12
+            }
+          },
+          "required": [
+            "included_actions_per_month",
+            "bands"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

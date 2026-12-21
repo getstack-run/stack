@@ -45,6 +45,7 @@ from getstack.errors import (
     ToolPriceRefusedError,
     ToolRunRejectedError,
     ToolsUnavailableError,
+    TopUpRequiredError,
     UnboundedSendRuleError,
 )
 
@@ -761,6 +762,13 @@ ERROR_CASES = [
         {"status": "lapsed"},
         PlatformSubscriptionRequiredError,
         {"subscription_status": "lapsed"},
+    ),
+    (
+        402,
+        "TOPUP_REQUIRED",
+        {"needs": "The USDC wallet", "topup": {"min_amount_cents": 500, "tool": "stack_start_wallet_top_up"}},
+        TopUpRequiredError,
+        {"needs": "The USDC wallet", "min_amount_cents": 500},
     ),
     (429, "SHARED_MAIL_DAILY_LIMIT", {"limit": 20}, SharedMailDailyLimitError, {"limit": 20}),
     (
