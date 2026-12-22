@@ -90,7 +90,8 @@ overrides:
   # 4.13.7 (2026-09-04) fixes GHSA-hxh3-vqpv-xpqv.
   # 4.13.16 (2026-11-01) fixes GHSA-3gg2-335m-rxc6, GHSA-46wx-v44x-9hh2,
   # GHSA-4h7h-rv7c-7m2v, GHSA-4m76-xfj5-7975, GHSA-h7mg-cq63-vhpq and GHSA-5r4p-p66f-jhc7.
-  hono: 4.13.16
+  # 4.13.26: GHSA-fchq-xxfc-3c5m (low).
+  hono: 4.13.26
   # GHSA-82fw-gwwq-j7x9: redirect mocks could read files outside the
   # configured test root. Pin centrally so every workspace test runner is
   # patched without changing the manifests of separately published packages.
@@ -118,7 +119,8 @@ overrides:
   # 1.20.0 (2026-08-26) fixes the 2026-09 cluster: SSRF, socket hijacking,
   # HTTP/2 control bypass and several DoS paths (GHSA-542g-h47m-68v8 et al.).
   # Reached at runtime via posthog-node 4.x in the API and worker.
-  'axios@>=1.0.0 <1.20.0': '1.20.0'
+  # 1.21.0: GHSA-6746-99mh-37fc (high).
+  'axios@>=1.0.0 <1.21.0': '1.21.0'
   # GHSA-fph4-wmhf-6fwf and related URI host-confusion vulnerabilities;
   # CVE-2026-84292 (authority serialization) and CVE-2026-84394 (bracket
   # host confusion), fixed in 3.1.7 and 4.1.4 (2026-09-02).

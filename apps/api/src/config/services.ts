@@ -39,6 +39,7 @@ import { EngineRegistries } from './registries.js';
 import { NO_METER } from '../lib/action-meter.js';
 import { decisionAnnouncer } from '../lib/decision-reached.js';
 import { NO_ANALYTICS } from '../lib/analytics-sink.js';
+import { NO_CONNECTION_LISTENER } from '../lib/connection-listener.js';
 import { NO_BROWSER_SESSIONS, NO_CONSOLE_BRIDGE } from '../lib/browser-session.js';
 import { NO_IDENTITY_CHARGE } from '../lib/identity-verification-charge.js';
 import { CUSTOMER_KEY_ONLY } from '../lib/model-access-policy.js';
@@ -263,6 +264,7 @@ export async function createServices<H extends object = object>(
         modelAccessPolicy: CUSTOMER_KEY_ONLY,
         generatedFiles: NO_GENERATED_FILES,
         analytics: NO_ANALYTICS,
+        connections: NO_CONNECTION_LISTENER,
       };
   // The price shown beside each identity provider is the deployment's; an install shows none.
   identity.setVerificationPricing((providerKey) => seams.identityVerificationCharge.priceCents(providerKey));
@@ -480,6 +482,7 @@ export async function createServices<H extends object = object>(
     identityVerificationCharge: seams.identityVerificationCharge,
     modelAccessPolicy: seams.modelAccessPolicy,
     generatedFiles: seams.generatedFiles,
+    connections: seams.connections,
     smsTransport: notificationSeams.sms,
     registries,
     auditObjectStore,

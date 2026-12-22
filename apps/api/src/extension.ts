@@ -57,6 +57,7 @@ import {
 } from '@stack/vault';
 import { NO_METER, type ActionMeter } from './lib/action-meter.js';
 import { NO_ANALYTICS, type AnalyticsSink } from './lib/analytics-sink.js';
+import { NO_CONNECTION_LISTENER, type ConnectionListener } from './lib/connection-listener.js';
 import { NO_BROWSER_SESSIONS, NO_CONSOLE_BRIDGE, type BrowserSessions, type ConsoleBridge } from './lib/browser-session.js';
 import { NO_IDENTITY_CHARGE, type IdentityVerificationCharge } from './lib/identity-verification-charge.js';
 import { CUSTOMER_KEY_ONLY, type ModelAccessPolicy } from './lib/model-access-policy.js';
@@ -339,6 +340,8 @@ export interface DeploymentSeams {
   /** Where an image or a file a model made is saved (the agent's drive). Null: it is returned to the caller. */
   generatedFiles: GeneratedFileSink | null;
   analytics: AnalyticsSink;
+  /** Told when a person's AI app completes a connection. */
+  connections: ConnectionListener;
 }
 
 /**
@@ -396,6 +399,7 @@ export function assertHostedSeams(
     | 'modelAccessPolicy'
     | 'generatedFiles'
     | 'analytics'
+    | 'connections'
     | 'registries'
     | 'accountDetection'
     | 'agentAccounts'
@@ -416,6 +420,7 @@ export function assertHostedSeams(
   if (services.modelAccessPolicy === CUSTOMER_KEY_ONLY) missing.push('modelAccessPolicy');
   if (services.generatedFiles === NO_GENERATED_FILES) missing.push('generatedFiles');
   if (services.analytics === NO_ANALYTICS) missing.push('analytics');
+  if (services.connections === NO_CONNECTION_LISTENER) missing.push('connections');
   if (services.accountDetection === NO_ACCOUNT_DETECTION) missing.push('accountDetection');
   if (services.agentAccounts === NO_ACCOUNT_LIFECYCLE) missing.push('agentAccounts');
   if (services.accountModelBilling === NO_ACCOUNT_CALL_SETTLEMENT) missing.push('accountModelBilling');

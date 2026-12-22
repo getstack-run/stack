@@ -5,6 +5,7 @@ import type { ControlEventsDelivery, ControlPolicyRepository, ControlPolicyServi
 import type { DropoffService } from '@stack/dropoff';
 import type { ProviderOAuthService } from '../../services/provider-oauth-service.js';
 import type { AnalyticsSink } from '../../lib/analytics-sink.js';
+import type { ConnectionListener } from '../../lib/connection-listener.js';
 import type { ActionMeter } from '../../lib/action-meter.js';
 import type { BrowserSessions, ConsoleBridge } from '../../lib/browser-session.js';
 import type { IdentityVerificationCharge } from '../../lib/identity-verification-charge.js';
@@ -272,6 +273,8 @@ export interface Services {
    * first_service_connected, mcp_setup_completed). Silent no-op when no
    * POSTHOG_API_KEY env var is set. The deployment supplies the sink. */
   analytics: AnalyticsSink;
+  /** Told, and never waited for, when a person's AI app completes a connection. */
+  connections: ConnectionListener;
   /** DossierService. Mission-scoped post-mortem narrative
    * read/write surface. The dashboard reads through findByMission; create
    * + update go through the POST /v1/missions/:id/dossier route. */

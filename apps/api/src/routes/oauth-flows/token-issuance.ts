@@ -4,8 +4,10 @@ import {
   OAUTH_ACCESS_TOKEN_TTL_SECONDS_API,
   OAUTH_ACCESS_TOKEN_AUDIENCE_API,
   OAUTH_ACCESS_TOKEN_AUDIENCE_MCP,
+  safeErrorSummary,
 } from '@stack/shared';
 import type { Services } from '../../config/services.js';
+import type { McpConnection } from '../../lib/connection-listener.js';
 
 // ─── Token mint helper ───────────────────────────────────────────────
 
@@ -62,13 +64,17 @@ export async function prepareTokenPair(
   };
 }
 
+/** An app has its tokens. Nothing here is awaited, so nothing here can delay or fail the answer that carries them. */
 export function recordMcpSetupCompleted(
   services: Services,
-  operatorId: string,
-  clientId: string,
+  connection: McpConnection,
   audience: typeof OAUTH_ACCESS_TOKEN_AUDIENCE_API | typeof OAUTH_ACCESS_TOKEN_AUDIENCE_MCP,
 ): void {
-  if (audience === OAUTH_ACCESS_TOKEN_AUDIENCE_MCP) {
-    void services.analytics.fireOnce(operatorId, 'mcp_setup_completed', { client_id: clientId });
-  }
+  if (audience !== OAUTH_ACCESS_TOKEN_AUDIENCE_MCP) return;
+  void services.analytics.fireOnce(connection.operatorId, 'mcp_setup_completed', { client_id: connection.clientId });
+  void Promise.resolve()
+    .then(() => services.connections.connected(connection))
+    .catch((error: unknown) => {
+      console.error('[oauth] the connection listener failed', safeErrorSummary(error));
+    });
 }

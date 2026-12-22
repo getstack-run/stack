@@ -70,7 +70,7 @@ export async function handleAuthorizationCodeGrant(
     return sendOAuthError(reply, 400, 'invalid_grant', 'PKCE verification failed');
   }
   const row = claim.row;
-  recordMcpSetupCompleted(services, row.operator_id, row.client_id, aud);
+  recordMcpSetupCompleted(services, { operatorId: row.operator_id, memberId: row.member_id, clientId: row.client_id }, aud);
 
   await audit(services, row.operator_id, 'oauth.token_issue', {
     grant_type: 'authorization_code',

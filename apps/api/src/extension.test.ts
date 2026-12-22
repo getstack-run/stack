@@ -15,6 +15,7 @@ import { NO_METER } from './lib/action-meter.js';
 import { NO_ANALYTICS } from './lib/analytics-sink.js';
 import { NO_BROWSER_SESSIONS, NO_CONSOLE_BRIDGE } from './lib/browser-session.js';
 import { NO_IDENTITY_CHARGE } from './lib/identity-verification-charge.js';
+import { NO_CONNECTION_LISTENER } from './lib/connection-listener.js';
 import { NO_GENERATED_FILES } from './lib/generated-files.js';
 import { CUSTOMER_KEY_ONLY } from './lib/model-access-policy.js';
 import { EngineRegistries } from './config/registries.js';
@@ -53,6 +54,7 @@ function installSeams(): Seams {
     modelAccessPolicy: CUSTOMER_KEY_ONLY,
     generatedFiles: NO_GENERATED_FILES,
     analytics: NO_ANALYTICS,
+    connections: NO_CONNECTION_LISTENER,
     accountDetection: NO_ACCOUNT_DETECTION,
     agentAccounts: NO_ACCOUNT_LIFECYCLE,
     accountModelBilling: NO_ACCOUNT_CALL_SETTLEMENT,
@@ -89,6 +91,7 @@ function hostedSeams(): Seams {
     },
     generatedFiles: { save: async () => ({ id: 'drv' }) },
     analytics: { ...NO_ANALYTICS },
+    connections: { ...NO_CONNECTION_LISTENER },
     accountDetection: { ...NO_ACCOUNT_DETECTION },
     agentAccounts: { ...NO_ACCOUNT_LIFECYCLE },
     accountModelBilling: { ...NO_ACCOUNT_CALL_SETTLEMENT },
@@ -136,6 +139,7 @@ describe('assertHostedSeams', () => {
       'modelAccessPolicy',
       'generatedFiles',
       'analytics',
+      'connections',
       'accountDetection',
       'agentAccounts',
       'accountModelBilling',
@@ -165,6 +169,7 @@ describe('assertHostedSeams', () => {
     ['modelAccessPolicy', { modelAccessPolicy: CUSTOMER_KEY_ONLY }],
     ['generatedFiles', { generatedFiles: NO_GENERATED_FILES }],
     ['analytics', { analytics: NO_ANALYTICS }],
+    ['connections', { connections: NO_CONNECTION_LISTENER }],
     ['accountDetection', { accountDetection: NO_ACCOUNT_DETECTION }],
     ['agentAccounts', { agentAccounts: NO_ACCOUNT_LIFECYCLE }],
     ['accountModelBilling', { accountModelBilling: NO_ACCOUNT_CALL_SETTLEMENT }],

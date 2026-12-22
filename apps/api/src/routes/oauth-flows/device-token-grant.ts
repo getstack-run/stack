@@ -68,7 +68,7 @@ export async function handleDeviceTokenGrant(
     return sendOAuthError(reply, 400, 'invalid_grant', claim.description);
   }
   const claimed = claim.row;
-  recordMcpSetupCompleted(services, claimed.operator_id!, claimed.client_id, aud);
+  recordMcpSetupCompleted(services, { operatorId: claimed.operator_id!, memberId: claimed.member_id ?? null, clientId: claimed.client_id }, aud);
 
   await audit(services, claimed.operator_id!, 'oauth.token_issue', {
     grant_type: 'device_code',
