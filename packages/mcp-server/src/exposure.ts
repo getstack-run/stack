@@ -253,7 +253,9 @@ export class ToolSetController {
 
   /**
    * Switch groups on. A name that is not a group of this session, and a group already on, is reported and changes nothing.
-   * One list-changed notice is sent when the list changed, however many groups were switched on.
+   * One list-changed notice is sent when the list changed, however many groups were switched on, and also when a group asked
+   * for is already on: a caller that asks again did not find its tools, because the notice that listed them was lost (sent as
+   * the connection reset) or never came (a reconnect started the group on from memory, and the client kept its old list).
    */
   loadGroups(requested: readonly string[]): ToolGroupsLoaded {
     const known = new Set<string>();
@@ -275,7 +277,7 @@ export class ToolSetController {
       return added.length > 0 ? { group, added } : { group, added, unavailable: this.whyNothingAdded(group) };
     });
     const changed = listed.length + unlisted.length > 0;
-    if (changed) this.mcp?.sendToolListChanged();
+    if (changed || alreadyLoaded.length > 0) this.mcp?.sendToolListChanged();
     const order = this.options.groups?.connectOrder ?? [];
     const on = [...this.loadedGroups].filter((group) => known.has(group) && order.includes(group)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
     if (switchedOn.length > 0) this.options.onGroupsLoaded?.(on);
