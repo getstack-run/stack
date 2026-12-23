@@ -101,7 +101,11 @@ class AsyncWakesService:
         return cast("dict[str, Any]", await self._client.request("GET", f"{_agent(agent_id)}/wake/schedules"))
 
     async def create_schedule(self, agent_id: str, schedule: dict[str, Any]) -> dict[str, Any]:
-        """``name``, ``cron`` (five fields, no more often than every 5 minutes), ``task``, optional ``time_zone``."""
+        """``name``, ``cron`` (five fields, no more often than every 5 minutes), ``task``, optional ``time_zone``.
+
+        Optional ``run``, ``{"workspace_id", "command", "cwd"}``: switch the agent's computer on at each fire and start
+        the command there. The schedule's ``last_run`` says how the last one went.
+        """
         return cast(
             "dict[str, Any]",
             await self._client.request(

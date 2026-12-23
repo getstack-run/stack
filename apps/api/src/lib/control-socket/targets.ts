@@ -44,13 +44,24 @@ export const controlTargets = {
     return { service: input.service, connection_id: input.connectionId, method: input.method, host, path };
   },
 
-  toolRun(input: { provider: string; endpoint: string; tool?: string }): Target {
-    return { provider: input.provider, endpoint: input.endpoint, ...(input.tool ? { tool: input.tool } : {}) };
+  /**
+   * A paid tool. A run that pays a person says so and names who when STACK can read it, with a digest of its input, so an
+   * approval of its amount covers that payment and no other.
+   */
+  toolRun(input: { provider: string; endpoint: string; tool?: string; payout?: { payee: string | null; inputSha256: string } }): Target {
+    return {
+      provider: input.provider, endpoint: input.endpoint, ...(input.tool ? { tool: input.tool } : {}),
+      ...(input.payout ? { money: 'payout', payee: input.payout.payee, input_sha256: input.payout.inputSha256 } : {}),
+    };
   },
 
-  /** A job through STACK on RentAHuman: what is being done and, for a post, how many seats; never the job's words. */
-  rentahuman(input: { operation: 'post' | 'pay'; seats?: number; jobId?: string }): Target {
-    return { provider: 'rentahuman', operation: input.operation, ...(input.seats !== undefined ? { seats: input.seats } : {}), ...(input.jobId ? { job_id: input.jobId } : {}) };
+  /** A job through STACK on RentAHuman: what is being done, for a post how many seats, for a payment which worker and the bonuses marked as earned; never the job's words. */
+  rentahuman(input: { operation: 'post' | 'pay'; endpoint?: string; seats?: number; jobId?: string; applicationId?: string | null; payee?: string | null; bonuses?: { units: number; inputSha256: string } }): Target {
+    return {
+      provider: 'rentahuman', operation: input.operation, ...(input.endpoint ? { endpoint: input.endpoint } : {}), ...(input.seats !== undefined ? { seats: input.seats } : {}), ...(input.jobId ? { job_id: input.jobId } : {}),
+      ...(input.operation === 'pay' ? { application_id: input.applicationId ?? null, payee: input.payee ?? null } : {}),
+      ...(input.bonuses ? { bonus_units: input.bonuses.units, input_sha256: input.bonuses.inputSha256 } : {}),
+    };
   },
 
   /** Everyone the email reaches: To, Cc and Bcc alike, once each (the decider is told who, never in which of them). */
@@ -287,8 +298,9 @@ export const controlTargets = {
   },
 
   /** An order: the supplier, how it is paid, the design and the price. */
-  makingOrder(input: { supplier: string; payment: string; designSha256: string; quantity: number; country: string; totalCents: number }): Target {
+  makingOrder(input: { quoteId: string; supplier: string; payment: string; designSha256: string; quantity: number; country: string; totalCents: number }): Target {
     return {
+      quote_id: input.quoteId,
       supplier: input.supplier,
       payment: input.payment,
       design_sha256: input.designSha256,

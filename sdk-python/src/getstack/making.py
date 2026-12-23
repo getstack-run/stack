@@ -10,8 +10,9 @@ Two ways an order is paid, by supplier:
 * ``checkout_page`` (``afn``, ``craftcloud``): the order comes back with ``checkout``, a hosted page. The
   agent pays on it with the account's card checkout, which the customer approves on their own device.
 * ``customer_account`` (``gelato``, ``prodigi``, ``printful``, ``lulu``): the supplier charges the
-  customer's own account there. The order is held (``awaiting_approval``) until the customer approves it
-  with ``approve_order``. STACK's own money never pays a supplier.
+  customer's own account there. The first order with a supplier, and every one under ``ask_first``, is held
+  (``awaiting_approval``) until the customer approves it with ``approve_order``; others are placed at once.
+  STACK's own money never pays a supplier.
 
 Uploading, quoting and ordering are the account's agent acting under its Passport (``passport_token``,
 required, sent as ``X-Passport-Token``). Reads and ``cancel_order`` work for the agent or its operator.
@@ -79,7 +80,7 @@ class MakingService:
         )
 
     def order(self, account_id: str, quote_id: str, *, passport_token: str) -> dict[str, Any]:
-        """Order a quote. A ``customer_account`` order comes back ``awaiting_approval``; a ``checkout_page``
+        """Order a quote. A ``customer_account`` order is placed or ``awaiting_approval``; a ``checkout_page``
         order comes back with ``checkout``. Ordering the same quote again returns the same order."""
         return cast(
             "dict[str, Any]",

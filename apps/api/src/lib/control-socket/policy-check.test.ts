@@ -54,6 +54,7 @@ function fakes(effective: EffectivePolicy | null) {
       created: true,
       approvalUrl: 'https://example.test/app/approve/gvr_1',
     })),
+    latestForCall: vi.fn(async () => null as Awaited<ReturnType<ControlReviewService['latestForCall']>>),
     reserve: vi.fn(async () => ({ state: 'unknown' as const, review: null }) as Awaited<ReturnType<ControlReviewService['reserve']>>),
     consume: vi.fn(async () => true),
     release: vi.fn(async () => true),
@@ -227,6 +228,26 @@ describe('the hosted policy check', () => {
       expect(callDigestOf(a, call, AGENT)).toBe(callDigestOf(b, { ...call, target: b.request.target }, AGENT));
       expect(callDigestOf(a, call, AGENT)).not.toBe(callDigestOf(a, { ...call, amountCents: 5_001 }, AGENT));
       expect(callDigestOf(a, call, AGENT)).not.toBe(callDigestOf(a, call, 'agt_other'));
+      // A wallet payment signed again after its ten minutes is the same payment; another amount or address is not.
+      const pay = { ...call, action: 'wallet.payment' as const, target: { payee: '0xabc', amount: '2500000', valid_before: '100' } };
+      expect(callDigestOf(a, pay, AGENT)).toBe(callDigestOf(a, { ...pay, target: { ...pay.target, valid_before: '900' } }, AGENT));
+      expect(callDigestOf(a, pay, AGENT)).not.toBe(callDigestOf(a, { ...pay, target: { ...pay.target, payee: '0xdef' } }, AGENT));
+      expect(callDigestOf(a, pay, AGENT)).not.toBe(callDigestOf(a, { ...pay, target: { ...pay.target, amount: '2500001' } }, AGENT));
+    });
+
+    it("a reference to another review of the same call's holds does not hide this call's own approval", async () => {
+      const f = fakes(holding());
+      f.reviews.reserve.mockResolvedValueOnce({ state: 'mismatch', review: null } as never)
+        .mockResolvedValueOnce({ state: 'reserved', review: { id: 'crv_own' } as never, ownerHash: 'c'.repeat(64) });
+      f.reviews.latestForCall.mockResolvedValueOnce({ id: 'crv_own', status: 'approved' } as never);
+      const result = await new HostedDecider([f.check]).decide(checkout({ retryRef: 'crv_payee' }));
+      expect(result).toMatchObject({ verdict: 'allow', approvedReview: 'crv_own' });
+      expect(f.reviews.open).not.toHaveBeenCalled();
+      // One the owner has not approved stays held.
+      const g = fakes(holding());
+      g.reviews.reserve.mockResolvedValueOnce({ state: 'mismatch', review: null } as never);
+      g.reviews.latestForCall.mockResolvedValueOnce({ id: 'crv_own', status: 'pending' } as never);
+      expect(await g.check.evaluate(checkout({ retryRef: 'crv_payee' }))).toMatchObject({ verdict: 'deny' });
     });
 
     it('a pending review keeps refusing, with the same reference', async () => {

@@ -120,7 +120,7 @@ overrides:
   # HTTP/2 control bypass and several DoS paths (GHSA-542g-h47m-68v8 et al.).
   # Reached at runtime via posthog-node 4.x in the API and worker.
   # 1.21.0: GHSA-6746-99mh-37fc (high).
-  'axios@>=1.0.0 <1.21.0': '1.21.0'
+  'axios@>=1.0.0 <1.22.0': '1.22.0'
   # GHSA-fph4-wmhf-6fwf and related URI host-confusion vulnerabilities;
   # CVE-2026-84292 (authority serialization) and CVE-2026-84394 (bracket
   # host confusion), fixed in 3.1.7 and 4.1.4 (2026-09-02).

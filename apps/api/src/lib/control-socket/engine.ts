@@ -72,6 +72,8 @@ export type Asked =
       evidence: PolicyRefusalEvidence | null;
       /** What an allowed action leaves open; the caller runs these once the outcome is known. */
       settle: SettleHook[];
+      /** The review a person approved for exactly this call, when STACK's own controls held it and the owner said yes. */
+      approvedReview: string | null;
     };
 
 export interface ControlDecisionEngineDeps {
@@ -232,6 +234,7 @@ export class ControlDecisionEngine {
       charged,
       evidence,
       settle,
+      approvedReview: kind === 'hosted' && result.verdict === 'allow' ? (result.approvedReview ?? null) : null,
     };
   }
 

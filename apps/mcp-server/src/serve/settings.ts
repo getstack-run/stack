@@ -14,6 +14,7 @@ import {
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_SESSION_IDLE_TTL_MS,
   DEFAULT_SESSION_SWEEP_INTERVAL_MS,
+  DEFAULT_LOADED_GROUPS_TTL_MS,
   DEFAULT_SSE_KEEPALIVE_MS,
   DIRECTORY_PATH,
   MACHINE_ID,
@@ -33,6 +34,7 @@ export interface ServerSettings {
   fetchImpl: typeof fetch;
   now: () => number;
   sessionIdleTtlMs: number;
+  toolGroupsMemoryTtlMs: number;
   sessionSweepIntervalMs: number;
   authValidationTimeoutMs: number;
   maxSessionsPerBearer: number;
@@ -88,6 +90,7 @@ export function resolveServerSettings(options: StackMcpHttpServerOptions): Serve
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? Date.now;
   const sessionIdleTtlMs = options.sessionIdleTtlMs ?? DEFAULT_SESSION_IDLE_TTL_MS;
+  const toolGroupsMemoryTtlMs = options.toolGroupsMemoryTtlMs ?? DEFAULT_LOADED_GROUPS_TTL_MS;
   const sessionSweepIntervalMs = options.sessionSweepIntervalMs ?? DEFAULT_SESSION_SWEEP_INTERVAL_MS;
   const authValidationTimeoutMs = options.authValidationTimeoutMs ?? DEFAULT_AUTH_VALIDATION_TIMEOUT_MS;
   const maxSessionsPerBearer = options.maxSessionsPerBearer ?? DEFAULT_MAX_SESSIONS_PER_BEARER;
@@ -120,6 +123,9 @@ export function resolveServerSettings(options: StackMcpHttpServerOptions): Serve
 
   if (!Number.isFinite(sessionIdleTtlMs) || sessionIdleTtlMs <= 0) {
     throw new Error('sessionIdleTtlMs must be a positive number');
+  }
+  if (!Number.isFinite(toolGroupsMemoryTtlMs) || toolGroupsMemoryTtlMs <= 0) {
+    throw new Error('toolGroupsMemoryTtlMs must be a positive number');
   }
   if (!Number.isFinite(sessionSweepIntervalMs) || sessionSweepIntervalMs <= 0) {
     throw new Error('sessionSweepIntervalMs must be a positive number');
@@ -162,6 +168,7 @@ export function resolveServerSettings(options: StackMcpHttpServerOptions): Serve
     fetchImpl,
     now,
     sessionIdleTtlMs,
+    toolGroupsMemoryTtlMs,
     sessionSweepIntervalMs,
     authValidationTimeoutMs,
     maxSessionsPerBearer,

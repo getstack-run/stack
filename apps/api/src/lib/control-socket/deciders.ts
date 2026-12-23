@@ -43,6 +43,7 @@ export class HostedDecider implements Decider {
   async decide(context: DecisionContext): Promise<DecisionResult> {
     const settle: SettleHook[] = [];
     let policyRef: string | null | undefined;
+    let approvedReview: string | undefined;
     try {
       for (const check of this.checks) {
         if (!check.appliesTo(context.request.action.type)) continue;
@@ -53,8 +54,9 @@ export class HostedDecider implements Decider {
         }
         settle.push(...(result.settle ?? []));
         policyRef ??= result.policyRef;
+        approvedReview ??= result.approvedReview;
       }
-      return { verdict: 'allow', ...(policyRef ? { policyRef } : {}), ...(settle.length > 0 ? { settle } : {}) };
+      return { verdict: 'allow', ...(policyRef ? { policyRef } : {}), ...(settle.length > 0 ? { settle } : {}), ...(approvedReview ? { approvedReview } : {}) };
     } catch {
       await runSettle(settle, { ok: false, handedBack: true });
       return { verdict: 'unavailable', cause: 'hosted_failure' };

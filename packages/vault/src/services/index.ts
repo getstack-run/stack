@@ -27,6 +27,7 @@ export {
   type MissionLookup,
   type PassportAuthorityLookup,
   type PassportFleetLookup,
+  type PassportIssueCaller,
   type PassportJWTPayload,
   type PassportRefreshCaller,
   type PassportRotationSettings,

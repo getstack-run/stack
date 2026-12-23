@@ -57,7 +57,7 @@ export const MissionLimitBehaviorInput = {
   cap_time_zone: z.string().min(1).max(64).refine(isIanaTimeZone, 'cap_time_zone must be an IANA time zone, such as Europe/Stockholm').optional(),
 };
 
-/** What the owner pre-approves of the Mission's print-on-demand orders, in cents across all of them; null: none. The wallet bounds what is spent. */
+/** Retired: a total of print orders pre-approved on a Mission. The API refuses an amount; null clears an old one. */
 export const MakingOrdersAllowance = z.number().int().nonnegative().nullable();
 
 export const SetMissionMakingAllowanceInput = z.object({

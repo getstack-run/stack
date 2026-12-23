@@ -599,6 +599,8 @@ export function createHttpRequestHandler(
       const remembered = sessionGroups
         ? (await groupsMemory.recall(authContext.principalFingerprint)).filter((group) => sessionGroups.connectOrder.includes(group))
         : [];
+      // A session that starts with them counts as use: the memory's time starts again, so a principal that keeps connecting keeps them.
+      if (remembered.length > 0) void groupsMemory.remember(authContext.principalFingerprint, remembered);
       const startGroups = [...new Set([...(connectGroups as readonly string[]), ...remembered])];
       if (deadline.signal.aborted) return;
       // Who is connected and which pieces are on decide which tools are listed, on both profiles. Without a deployment
@@ -622,13 +624,15 @@ export function createHttpRequestHandler(
         : undefined;
       sessionToolSet = toolSet;
       if (deadline.signal.aborted) return;
+      const directoryClient = directoryClientKindOf(authContext.oauthClientId);
+      const instructions = endpoint.profile === 'standard' ? extension?.instructions : extension?.directoryInstructions?.(directoryClient);
       const server = createStackMcpServer(apiUrl, bearerOfSession, {
         isPlatformStaff: authContext.isPlatformStaff,
         ...(toolSet ? { toolSet: toolSet.controller } : {}),
         profile: endpoint.profile,
         // Only a client positively identified as another than ChatGPT lists the money tools of the directory profile; one
         // that cannot be identified is treated as ChatGPT (`directoryClientKindOf`).
-        ...(endpoint.profile === 'directory' ? { directoryClient: directoryClientKindOf(authContext.oauthClientId) } : {}),
+        ...(endpoint.profile === 'directory' ? { directoryClient } : {}),
         // The engine serves the engine's tools and opens an approval's page for the person; a deployment adds its own.
         modules: extension?.modules ?? ENGINE_TOOL_MODULES,
         ...(extension?.confirmer ? { confirmer: extension.confirmer } : {}),
@@ -636,8 +640,11 @@ export function createHttpRequestHandler(
         ...(extension?.resultHandoff ? { resultHandoff: extension.resultHandoff } : {}),
         // An agent's own session can be sent a wake-up; an operator's chat never is.
         ...(extension?.wakeNotifications && authContext.principalFingerprint.startsWith('agent:') ? { wakeNotifications: true } : {}),
-        // Where the guides are, told at initialize; never on the directory profile, whose text was reviewed.
-        ...(extension?.instructions && endpoint.profile === 'standard' ? { instructions: extension.instructions } : {}),
+        // What a client is told at initialize: where the guides are on the standard profile; on the directory profile, what
+        // this kind of client is not served.
+        ...(instructions ? { instructions } : {}),
+        ...(endpoint.profile === 'directory' && extension?.paymentRefusal ? { paymentRefusal: extension.paymentRefusal } : {}),
+        ...(endpoint.profile === 'directory' && extension?.agentPassports ? { agentPassports: extension.agentPassports } : {}),
         // Each API call of the session says which end client it is made for, signed fresh, so the API's request allowance
         // counts that client alone. Without a key, or without a valid address on the request, no header is sent.
         ...(forwardedClientKey

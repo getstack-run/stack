@@ -77,6 +77,7 @@ export function createAgentsAndPassports(deps: {
       ...lookups,
       successorSealer: kmsSuccessorSealer(kms),
       rotation: passportRotationFromEnv(env),
+      platformMonitorAgentIds: platformMonitorAgentIdsFromEnv(env.STACK_PLATFORM_MONITOR_AGENT_IDS),
     },
   );
   return { agent, passport };
@@ -115,4 +116,9 @@ export function createAccountability(deps: {
   accountability.setClaimRegistryService(claimRegistry);
   accountability.setBehavioralGenomeService(behavioralGenome);
   return accountability;
+}
+
+/** The agents named for a platform monitor Passport, from a comma-separated list; PassportService refuses a bad entry. */
+export function platformMonitorAgentIdsFromEnv(value: string): string[] {
+  return value.split(',').map((id) => id.trim()).filter((id) => id.length > 0);
 }

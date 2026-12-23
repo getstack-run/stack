@@ -25,8 +25,10 @@ function harness() {
     revokeBySession: vi.fn(async (_operatorId: string, _sessionId: string, _reason: string) => ({ revoked_count: 3 })),
     listActive: vi.fn(async (_operatorId: string, _filter: { agent_id?: string; session_id?: string }) => []),
   };
+  const told = vi.fn(async (_event: { operatorId: string; agentId: string | null }) => undefined);
   const services = {
     passport,
+    registries: { passportsRevoked: { list: () => [told] } },
     agent: { getById: vi.fn(async () => ({})) },
     authority: { listPassportAuthorityRefsForPassports: vi.fn(async () => new Map()) },
     audit: { write: vi.fn(async () => undefined) },
@@ -35,7 +37,7 @@ function harness() {
   apps.push(app);
   app.setErrorHandler(createErrorHandler());
   registerPassportRoutes(app, services as unknown as Services);
-  return { app, passport, audit: services.audit };
+  return { app, passport, told, audit: services.audit };
 }
 
 function post(app: ReturnType<typeof Fastify>, url: string, payload?: unknown) {
@@ -175,9 +177,10 @@ describe('bulk revoke reason bodies', () => {
     ['a null reason (Python SDK)', { reason: null }, 'Bulk revoke by operator'],
     ['a reason', { reason: 'rotated' }, 'rotated'],
   ])('revoke-agent accepts %s', async (_name, payload, reason) => {
-    const { app, passport } = harness();
+    const { app, passport, told } = harness();
     const response = await post(app, '/v1/passports/revoke-agent/agt_1', payload);
     expect(response.statusCode).toBe(200);
+    expect(told).toHaveBeenCalledExactlyOnceWith({ operatorId: 'op_owner', agentId: 'agt_1' });
     expect(passport.revokeAllForAgent).toHaveBeenCalledWith('agt_1', reason);
   });
 
@@ -186,9 +189,11 @@ describe('bulk revoke reason bodies', () => {
     ['a null reason (Python SDK)', { reason: null }, 'Session revoked by operator'],
     ['a reason', { reason: 'rotated' }, 'rotated'],
   ])('revoke-session accepts %s', async (_name, payload, reason) => {
-    const { app, passport } = harness();
+    const { app, passport, told } = harness();
     const response = await post(app, '/v1/passports/revoke-session/ses_1', payload);
     expect(response.statusCode).toBe(200);
+    // One session ended is not every Passport.
+    expect(told).not.toHaveBeenCalled();
     expect(passport.revokeBySession).toHaveBeenCalledWith('op_owner', 'ses_1', reason);
   });
 });

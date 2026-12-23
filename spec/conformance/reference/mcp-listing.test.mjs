@@ -21,7 +21,9 @@ const mustFailed = (report) => report.results.filter((r) => r.status === 'fail' 
 function engineOpen() {
   return async function open({ audience, pieces, profile }) {
     const toolSet = profile === 'standard' ? new ToolSetController(audience, pieces) : undefined;
-    const server = createStackMcpServer('http://api.test', 'sk_test_unused', { profile, ...(toolSet ? { toolSet } : {}) });
+    // The catalog is of a deployment that obtains an agent's Passport for a client never asked for one, so its tools are listed.
+    const agentPassports = { passportFor: async () => 'passport_unused', refused: () => {} };
+    const server = createStackMcpServer('http://api.test', 'sk_test_unused', { profile, agentPassports, ...(toolSet ? { toolSet } : {}) });
     const client = new Client({ name: 'listing-suite', version: '0.0.0' });
     const handlers = [];
     client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {

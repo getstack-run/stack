@@ -366,7 +366,7 @@ describe('PassportService.issue — exactly one live Mission', () => {
     const result = await svc.issue(OPERATOR_ID, {
       agent_id: ACTIVE_AGENT.id,
       intent: { summary: 'staff check', services: [], platform_intent: 'staff' },
-    });
+    }, { kind: 'owner', staff: true });
     const claims = await signer.verify(result.token);
     expect(claims.stk.platform_intent).toBe('staff');
     expect(claims.stk.mission_ids).toBeUndefined();
@@ -380,7 +380,7 @@ describe('PassportService.issue — exactly one live Mission', () => {
       agent_id: ACTIVE_AGENT.id,
       mission_ids: ['ms_ok'],
       intent: { summary: 'staff check', services: [], platform_intent: 'staff' },
-    })).rejects.toBeInstanceOf(ForbiddenError);
+    }, { kind: 'owner', staff: true })).rejects.toBeInstanceOf(ForbiddenError);
   });
 });
 

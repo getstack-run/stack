@@ -337,10 +337,17 @@ export type ForwardedClientHeader = () => string | undefined;
 /** The header that tells the API which end client a call is made for, so its request allowance counts that client alone. */
 export const FORWARDED_CLIENT_HEADER = 'x-stack-forwarded-client';
 
+/** Whether a refusal is about the credential or the agent behind it, so the same Passport would be refused again. */
+function refusesPassport(response: ApiResponse): boolean {
+  if (response.ok) return false;
+  const code = errorBodyOf(response)?.code ?? '';
+  return response.status === 401 || code.startsWith('PASSPORT_') || code === 'AGENT_NOT_ACTIVE';
+}
+
 export function createApiClient(
   apiBaseUrl: string,
   apiKey: string | (() => string),
-  hooks: { confirmApproval?: ConfirmApproval; forwardedClient?: ForwardedClientHeader; surface?: string } = {},
+  hooks: { confirmApproval?: ConfirmApproval; forwardedClient?: ForwardedClientHeader; surface?: string; passportRefused?: (token: string) => void } = {},
 ): { api: ApiFn; apiRaw: ApiRawFn } {
   // The session's bearer, read on every call: a transport that moves a session to a renewed Passport passes a getter.
   const bearerOf = typeof apiKey === 'function' ? apiKey : () => apiKey;
@@ -365,7 +372,11 @@ export function createApiClient(
     const res = scope && scope.deadlineMs > FETCH_WAIT_CEILING_MS && globalThis.fetch === nativeFetch
       ? await longRequest(`${apiBaseUrl}${path}`, { method, headers, ...(payload !== undefined ? { body: payload } : {}), signal: scope.signal })
       : await fetch(`${apiBaseUrl}${path}`, { method, headers, body: payload, ...(scope ? { signal: scope.signal } : {}) });
-    return readResponse(res);
+    const response = await readResponse(res);
+    // The agent's Passport of this call was not accepted: whoever obtained it must not offer it again.
+    const passport = extraHeaders?.['X-Passport-Token'];
+    if (hooks.passportRefused && passport && refusesPassport(response)) hooks.passportRefused(passport);
+    return response;
   };
 
   // The client confirmations use: no confirmation hook.

@@ -145,7 +145,7 @@ export class Stack {
   readonly calendar: CalendarService;
   /** Meetings: the agent in the room of one of its own calendar events (made with `meeting: true`): join, hear what participants say and write, speak, write in the chat and leave, by calls or a live stream. STACK runs no model; the time is charged at cost. */
   readonly meetings: MeetingsService;
-  /** RentAHuman through STACK: the agent posts and pays jobs (bounties) on STACK's own RentAHuman account, charged to the account's STACK balance (worker pay plus RentAHuman's 18% fee): `quoteJob`, `postJob`, `listJobs`, `getJob`, applications, conversations (`sendMessage`) and submissions, `reviewSubmission`, `payWorker` (final), `cancelJob` and `returnUnusedFunds` (two steps each), and `get` for the customer's own connected key. What people write is untrusted. A person applying, delivering or writing wakes the agent (source `service_event`). */
+  /** The customer's own connected RentAHuman key: `get`. The agent calls RentAHuman through it with `proxy.serviceTools` and `proxy.serviceCallTool`. */
   readonly rentahuman: RentAHumanService;
   /** Partner surface (is_partner=true operators only).
    *

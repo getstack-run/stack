@@ -35,8 +35,6 @@ export const missionDaySpendScope = (localDate: string): string => `${MISSION_SP
 /** Whether a counter scope is one of a Mission's money cap (the whole Mission's or a day's). */
 export const isMissionSpendScope = (scope: string | null | undefined): boolean =>
   scope === MISSION_SPEND_SCOPE || (typeof scope === 'string' && scope.startsWith(`${MISSION_SPEND_SCOPE}@`));
-/** What the owner pre-approved of a Mission's print-on-demand orders, used up as orders are approved under it. */
-export const MISSION_MAKING_ORDERS_SCOPE = 'mission_making_orders';
 export const missionServiceActionsScope = (service: string): string => `mission_service:${service}`;
 
 export const LIMIT_PERIOD_KINDS = ['day', 'month', 'mission'] as const;

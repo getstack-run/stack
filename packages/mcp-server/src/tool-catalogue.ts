@@ -40,6 +40,11 @@ export interface SessionBinding {
   apiRaw: ApiRawFn;
   /** Switches tool groups on for this session; absent when the session's tools are not loaded by group. */
   loadToolGroups?: (groups: readonly string[]) => ToolGroupsLoaded;
+  /**
+   * The Passport of an account's agent, for a session that is never asked for one: obtained by the server with the session's
+   * own credential (`AgentPassportSource`). Absent: the session's tool set lists no tool that needs it.
+   */
+  agentPassport?: (accountId: string) => Promise<string>;
   /** Runs one tool call under its deadline and result limit, for this session. */
   runToolCall(name: string, args: unknown, extra: unknown, cb: (args: unknown, extra: unknown) => unknown): Promise<unknown>;
 }
@@ -116,15 +121,32 @@ function sharedInputSchema(
   return schema;
 }
 
-/**
- * The shape without its `passport_token`, for a session that is never asked for an agent's Passport, or `null` when the
- * tool requires one (its schema refuses a call without it). Without the token the handler acts as the signed-in owner.
- */
-function withoutPassportToken(shape: z.ZodRawShape): z.ZodRawShape | null {
-  const passport = shape.passport_token as z.ZodTypeAny;
-  if (!passport.safeParse(undefined).success) return null;
+/** The shape without its `passport_token`, for a session that is never asked for an agent's Passport. */
+function withoutPassportToken(shape: z.ZodRawShape): z.ZodRawShape {
   const { passport_token: _passport, ...rest } = shape;
   return rest;
+}
+
+/** Whether the tool cannot run without an agent's Passport: its schema refuses a call that gives none. */
+function requiresPassport(shape: z.ZodRawShape): boolean {
+  return !(shape.passport_token as z.ZodTypeAny).safeParse(undefined).success;
+}
+
+/** What the text of a tool says of the argument a session without it is never given. */
+const PASSPORT_ARGUMENT_SENTENCE = ' An agent session must pass passport_token.';
+
+/**
+ * The handler of a tool that needs an agent's Passport, for a session that is never asked for one: the server obtains the
+ * Passport of the agent of the account the call names and gives it to the handler, which sends it to the API as it does for
+ * any other session. What the caller may have sent as `passport_token` never reaches it.
+ */
+function actingAsAccountAgent(cb: (args: unknown, extra: unknown) => unknown): (args: unknown, extra: unknown) => Promise<unknown> {
+  return async (args, extra) => {
+    const { passport_token: _given, ...rest } = args as Record<string, unknown>;
+    const obtain = currentSession().agentPassport;
+    if (!obtain || typeof rest['account_id'] !== 'string') throw new Error('This session cannot act as an agent, so nothing was done.');
+    return cb({ ...rest, passport_token: await obtain(rest['account_id']) }, extra);
+  };
 }
 
 const catalogues = new WeakMap<readonly McpToolModule[], Map<string, ToolCatalogue>>();
@@ -135,6 +157,7 @@ export function toolCatalogueFor(
   profile: McpProfile,
   isPlatformStaff: boolean,
   directoryClient: DirectoryClientKind | undefined,
+  actsAsAgent = false,
 ): ToolCatalogue {
   let bySet = catalogues.get(moduleList);
   if (!bySet) {
@@ -143,10 +166,10 @@ export function toolCatalogueFor(
   }
   // Only a directory session's tools depend on its client; the standard profile ignores it.
   const client = profile === 'directory' ? (directoryClient ?? 'unknown') : '-';
-  const key = `${profile}|${isPlatformStaff ? 'staff' : 'ordinary'}|${client}`;
+  const key = `${profile}|${isPlatformStaff ? 'staff' : 'ordinary'}|${client}|${actsAsAgent ? 'acts' : '-'}`;
   let catalogue = bySet.get(key);
   if (!catalogue) {
-    catalogue = buildCatalogue(moduleList, profile, isPlatformStaff, profile === 'directory' ? (directoryClient ?? 'unknown') : undefined);
+    catalogue = buildCatalogue(moduleList, profile, isPlatformStaff, profile === 'directory' ? (directoryClient ?? 'unknown') : undefined, actsAsAgent);
     bySet.set(key, catalogue);
   }
   return catalogue;
@@ -157,6 +180,7 @@ function buildCatalogue(
   profile: McpProfile,
   isPlatformStaff: boolean,
   directoryClient: DirectoryClientKind | undefined,
+  actsAsAgent: boolean,
 ): ToolCatalogue {
   const modules = orderedToolModules(moduleList);
   const moduleAnnotations: Readonly<Record<string, StackToolAnnotation>> = annotationsOf(modules);
@@ -165,7 +189,8 @@ function buildCatalogue(
   const approvalRows = directoryApprovalOf(modules);
   // A directory session's own list: the money tools stay out unless its client is positively identified as another one.
   const directoryHidden = profile === 'directory' ? directoryHiddenToolsFor(directoryClient) : new Set<string>();
-  // A ChatGPT session (or one whose client cannot be identified) is never asked for an agent's Passport.
+  // A ChatGPT session (or one whose client cannot be identified) is never asked for an agent's Passport: the server obtains
+  // the one a tool needs (`actsAsAgent`), or does not list the tool.
   const withoutPassport = profile === 'directory' && directoryHidesAgentCredentials(directoryClient);
   const exposure = exposureOf(modules);
   // The SDK's own server holds the registrations, so the list it makes is exactly the list a server that registered
@@ -186,19 +211,31 @@ function buildCatalogue(
       if (!annotation) throw new Error(`MCP tool ${name} has no annotation entry`);
       if (profile === 'directory' && (Object.hasOwn(directoryExcluded, name) || directoryHidden.has(name))) return;
       const forDirectory = profile === 'directory' ? options?.forDirectory : undefined;
-      const baseDescription = forDirectory?.description
+      let inputSchema: z.ZodRawShape = forDirectory?.shape ?? shape;
+      let handler = cb as unknown as (args: unknown, extra: unknown) => unknown;
+      let ownText: string | undefined;
+      let withoutArgumentSentence = false;
+      if (withoutPassport && Object.hasOwn(inputSchema, 'passport_token')) {
+        const needsPassport = requiresPassport(inputSchema);
+        inputSchema = withoutPassportToken(inputSchema);
+        if (needsPassport) {
+          inputSchema = options?.withoutPassport?.shape ?? inputSchema;
+          // The tool acts as an agent. Without a way to obtain that agent's Passport, or an account that says which agent,
+          // this session never lists it.
+          if (!actsAsAgent || !Object.hasOwn(inputSchema, 'account_id')) return;
+          ownText = options?.withoutPassport?.description;
+          withoutArgumentSentence = true;
+          handler = actingAsAccountAgent(handler);
+        }
+      }
+      const fullDescription = ownText
+        ?? forDirectory?.description
         ?? (profile === 'directory' ? directoryDescriptions[name] : undefined)
         ?? description;
+      const baseDescription = withoutArgumentSentence ? fullDescription.replace(PASSPORT_ARGUMENT_SENTENCE, '') : fullDescription;
       // A directory lists how approval works in the tool itself: one sentence for each tool that is not read-only.
       const approvalSentence = profile === 'directory' && !annotation.readOnlyHint ? directoryApprovalSentence(name, approvalRows) : undefined;
       const registeredDescription = approvalSentence ? `${baseDescription} ${approvalSentence}` : baseDescription;
-      let inputSchema: z.ZodRawShape = forDirectory?.shape ?? shape;
-      if (withoutPassport && Object.hasOwn(inputSchema, 'passport_token')) {
-        const shapeWithout = withoutPassportToken(inputSchema);
-        // The tool cannot run without an agent's Passport, so this session never lists it.
-        if (!shapeWithout) return;
-        inputSchema = shapeWithout;
-      }
       const toolExposure = exposure[name];
       if (!toolExposure) throw new Error(`MCP tool ${name} has no exposure entry`);
       const registered = master.registerTool(
@@ -224,7 +261,7 @@ function buildCatalogue(
         // The handler runs in the session that called it (`runInSession`, set around the SDK's call handler), so a
         // nested API call can ask the person to confirm (MCP elicitation) on the stream of this exact tool call.
         ((args: unknown, extra: unknown) =>
-          currentSession().runToolCall(name, args, extra, cb as unknown as (a: unknown, e: unknown) => unknown)
+          currentSession().runToolCall(name, args, extra, handler)
         ) as unknown as ToolCallback<z.ZodRawShape>,
       );
       order.push({ name, exposure: toolExposure, registered });

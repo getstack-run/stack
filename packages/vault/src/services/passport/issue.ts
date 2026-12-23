@@ -31,16 +31,18 @@ import {
 import { requireActiveAgent, withActiveOperatorLock } from './context.js';
 import { fleetDeadline } from './fleet.js';
 import { clampToMission, requireLiveMission } from './mission.js';
-import type { PassportContext } from './types.js';
+import { assertPlatformIntentIssuer } from './platform-intent.js';
+import type { PassportContext, PassportIssueCaller } from './types.js';
 
-/** Issue a Passport for an agent that no fleet binds. */
+/** Issue a Passport for an agent that no fleet binds. `caller` is what the request proved (see PassportIssueCaller). */
 export async function issuePassport(
   ctx: PassportContext,
   operatorId: string,
   input: IssuePassportInput,
+  caller?: PassportIssueCaller,
 ) {
   await ctx.fleetLookup().assertUnboundIssue(operatorId, input.agent_id);
-  return issuePassportInternal(ctx, operatorId, input);
+  return issuePassportInternal(ctx, operatorId, input, undefined, undefined, undefined, caller);
 }
 
 export async function issuePassportInternal(
@@ -50,6 +52,7 @@ export async function issuePassportInternal(
   fleet?: FleetPassportBinding,
   fleetSessionId?: string,
   workspaceCommand?: WorkspaceCommandBinding,
+  caller?: PassportIssueCaller,
 ) {
   const agent = await ctx.agentRepo.findById(input.agent_id);
   if (!agent) throw new NotFoundError('Agent', input.agent_id);
@@ -80,9 +83,13 @@ export async function issuePassportInternal(
 
   // ─── Platform-intent issuance gate ─────────────────────────────────
   // platform_intent turns this passport into inbound-auth for STACK's
-  // own /v1/admin/* surface. Issuance is gated at TWO levels:
-  //   1. issuer must be platform-staff (is_platform_staff = true).
-  //   2. for 'monitor', issuer must be the dedicated system operator
+  // own /v1/admin/* surface. Issuance is gated at THREE levels:
+  //   1. the caller: only the platform-staff owner's own credential, never
+  //      an agent's key, session or Passport (assertPlatformIntentIssuer;
+  //      the one exception is 'monitor' for an agent the deployment names).
+  //      A call that does not say who asked is refused.
+  //   2. issuer must be platform-staff (is_platform_staff = true).
+  //   3. for 'monitor', issuer must be the dedicated system operator
   //      (op_stack_system); no other platform-staff operator can
   //      mint a monitor passport.
   // Defense-in-depth: the request middleware will RE-CHECK the staff
@@ -98,6 +105,7 @@ export async function issuePassportInternal(
     if (input.intent?.will_delegate) {
       throw new ForbiddenError('platform_intent cannot be combined with will_delegate');
     }
+    assertPlatformIntentIssuer(ctx, platformIntent, agent.id, caller);
     const issuer = await ctx.operatorRepo.findById(operatorId);
     if (!issuer || issuer.status !== 'active') {
       throw new PassportRevokedError();

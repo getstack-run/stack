@@ -55,7 +55,7 @@ import type { ConcurrencyLimiter } from '../control-policy/concurrency-limiter.j
 
 export interface PolicyCheckDeps {
   policies: Pick<ControlPolicyService, 'effective'>;
-  reviews: Pick<ControlReviewService, 'open' | 'reserve' | 'consume' | 'release'>;
+  reviews: Pick<ControlReviewService, 'open' | 'reserve' | 'consume' | 'release' | 'latestForCall'>;
   limits: Pick<ActionLimitCounter, 'consumeActions' | 'releaseActions'>;
   concurrency: Pick<ConcurrencyLimiter, 'acquire' | 'release'>;
   /** Reads what a Mission pinned, for the rules that leave recipients to each Mission. Absent: no Mission pins anyone. */
@@ -100,6 +100,16 @@ function privilegedRequest(context: DecisionContext): NormalizedRequest | null {
   return value && typeof value === 'object' ? (value as NormalizedRequest) : null;
 }
 
+/**
+ * What a person approves of the target. A wallet payment is signed for ten minutes at most, so when its signature lapses is not
+ * part of it: an owner who answers later approves the same amount to the same address, signed again.
+ */
+function approvedTarget(call: PolicyCall): PolicyCall['target'] {
+  if (call.action !== 'wallet.payment') return call.target;
+  const { valid_before: _signedUntil, ...bound } = call.target;
+  return bound;
+}
+
 /** The exact call a person approves: who, what, where, how much and, for a proxy call, the whole request. Never stored. */
 export function callDigestOf(context: DecisionContext, call: PolicyCall, agentId: string): string {
   const request = call.request;
@@ -107,7 +117,7 @@ export function callDigestOf(context: DecisionContext, call: PolicyCall, agentId
     canonicalize({
       agent: agentId,
       action: call.action,
-      target: call.target,
+      target: approvedTarget(call),
       amount_cents: call.amountCents,
       request: request
         ? { method: request.method, host: request.url.host, path: request.url.pathname, query: request.query, body: request.body }
@@ -131,6 +141,20 @@ export function describeHeldCall(call: PolicyCall, rule: { section: string; id: 
       break;
     case 'wallet.payment':
       what = `pay ${text('payee') ?? 'a payee'} from the wallet`;
+      break;
+    case 'making.order':
+      what = `order ${typeof t['quantity'] === 'number' ? `${t['quantity']} items` : 'something'} from ${text('supplier') ?? 'a supplier'}, sent to ${text('destination_country') ?? 'an unknown country'}`;
+      break;
+    case 'rentahuman.post':
+      what = 'post a paid job on RentAHuman';
+      break;
+    case 'rentahuman.pay':
+      what = `pay the RentAHuman worker ${text('payee') ?? 'STACK could not read'}${typeof t['bonus_units'] === 'number' && t['bonus_units'] > 0 ? `, with ${t['bonus_units']} bonus units marked as earned` : ''}`;
+      break;
+    case 'tool.run':
+      what = t['money'] === 'payout'
+        ? `pay ${text('payee') ?? 'someone STACK could not read'} through ${text('provider') ?? 'a tool'}${text('endpoint') ?? ''}`
+        : `run the paid tool ${text('provider') ?? ''}${text('endpoint') ?? ''}`;
       break;
     case 'email.send':
       what = 'send an email';
@@ -226,6 +250,7 @@ export class PolicyHostedCheck implements HostedCheck {
     }
 
     const settle: SettleHook[] = [];
+    let approvedReview: string | null = null;
     const undo = async () => runUndo(settle);
 
     try {
@@ -237,15 +262,18 @@ export class PolicyHostedCheck implements HostedCheck {
         const digest = callDigestOf(context, call, agentId);
         const given = request.retry_ref;
         if (given) {
-          const reserved = await this.deps.reviews.reserve({
-            operatorId: context.operatorId,
-            ref: given,
-            agentId,
-            callDigest: digest,
-            operation: request.decision_id,
-          });
+          const reserveRef = (ref: string) =>
+            this.deps.reviews.reserve({ operatorId: context.operatorId, ref, agentId, callDigest: digest, operation: request.decision_id });
+          let reserved = await reserveRef(given);
+          // One call can be held twice (its amount here, its text at the outbound hold) and carries one reference, which then
+          // names the other review: this call's own approval is found by the call, or the two would ask for each other forever.
+          if (reserved.state === 'mismatch' || reserved.state === 'unknown') {
+            const own = await this.deps.reviews.latestForCall({ operatorId: context.operatorId, agentId, callDigest: digest, rule: { section: verdict.section, id: verdict.rule } });
+            if (own?.status === 'approved') reserved = await reserveRef(own.id);
+          }
           if (reserved.state === 'reserved') {
             const { review, ownerHash } = reserved;
+            approvedReview = review.id;
             settle.push(async (outcome) => {
               if (outcome.ok) await this.deps.reviews.consume(review.id, ownerHash);
               else await this.deps.reviews.release(review.id, ownerHash);
@@ -338,7 +366,7 @@ export class PolicyHostedCheck implements HostedCheck {
       throw error;
     }
 
-    return { verdict: 'allow', policyRef: ref, ...(settle.length > 0 ? { settle } : {}) };
+    return { verdict: 'allow', policyRef: ref, ...(settle.length > 0 ? { settle } : {}), ...(approvedReview ? { approvedReview } : {}) };
   }
 }
 

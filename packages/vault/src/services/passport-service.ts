@@ -34,6 +34,7 @@ import {
 } from './passport/revoke.js';
 import type {
   PassportContext,
+  PassportIssueCaller,
   PassportJWTPayload,
   PassportRefreshCaller,
   PassportServiceDependencies,
@@ -49,6 +50,7 @@ export {
   type MissionLookup,
   type PassportAuthorityLookup,
   type PassportFleetLookup,
+  type PassportIssueCaller,
   type PassportJWTPayload,
   type PassportRefreshCaller,
   type PassportRotationSettings,
@@ -94,6 +96,10 @@ export class PassportService {
     if (dependencies.rotation?.mode === 'enforce' && !dependencies.successorSealer) {
       throw new Error('PassportService enforces refresh rotation only with a successor sealer');
     }
+    const monitorAgents = dependencies.platformMonitorAgentIds ?? [];
+    if (monitorAgents.some((id) => typeof id !== 'string' || !/^agt_[A-Za-z0-9_-]{1,128}$/.test(id))) {
+      throw new Error('PassportService platformMonitorAgentIds holds something that is not an agent id');
+    }
     this.ctx = {
       passportRepo,
       agentRepo,
@@ -120,8 +126,12 @@ export class PassportService {
     return attachPassportClaim(this.ctx, passportId, claim);
   }
 
-  async issue(operatorId: string, input: IssuePassportInput) {
-    return issuePassport(this.ctx, operatorId, input);
+  /**
+   * Issue a Passport. `caller` is what the request proved (the API classifies it). It is read only for a platform
+   * Passport (`intent.platform_intent`), which is refused when `caller` is absent.
+   */
+  async issue(operatorId: string, input: IssuePassportInput, caller?: PassportIssueCaller) {
+    return issuePassport(this.ctx, operatorId, input, caller);
   }
 
   /**

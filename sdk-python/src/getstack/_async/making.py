@@ -58,7 +58,7 @@ class AsyncMakingService:
         )
 
     async def order(self, account_id: str, quote_id: str, *, passport_token: str) -> dict[str, Any]:
-        """Order a quote. A ``customer_account`` order comes back ``awaiting_approval``; a ``checkout_page``
+        """Order a quote. A ``customer_account`` order is placed or ``awaiting_approval``; a ``checkout_page``
         order comes back with ``checkout``. Ordering the same quote again returns the same order."""
         return cast(
             "dict[str, Any]",

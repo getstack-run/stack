@@ -1,7 +1,8 @@
 """The trust switch: whether the account's agents ask first or are trusted to act.
 
-``ask_first``: what needs a person waits for one. ``trust_agents``: nothing waits for a person on card purchases,
-orders on the customer's own supplier account, and governance changes made with the owner's own API key. In both, a
+``ask_first``: what needs a person waits for one. ``trust_agents``: a payment to someone (from the wallet, an
+order on the customer's own supplier account, a RentAHuman worker's pay) waits only the first time the customer's agents
+pay them, and governance changes made with the owner's own API key go through. In both, a
 wallet balance or spend limit, a revoked or suspended agent, a control policy's review rule and the browser-only
 actions still apply. A new account starts on ``trust_agents``. Owner or admin only; an agent is refused. It is not
 part of any control policy. A change that makes a scope trust where it asked first before needs a person's approval

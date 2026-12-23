@@ -45,7 +45,7 @@ async function makeApp(options: { agentGate?: 'admit' | 'refuse' } = {}) {
     });
   }
   const setMakingAllowance = vi.fn(async () => ({
-    mission_id: 'ms_work', operator_id: 'op_owner', assigned_agent_id: 'agt_owner', making_orders_up_to_cents: 5000,
+    mission_id: 'ms_work', operator_id: 'op_owner', assigned_agent_id: 'agt_owner', making_orders_up_to_cents: null,
     started_at: new Date('2026-12-01T00:00:00Z'), expires_at: new Date('2026-12-02T00:00:00Z'),
   }));
   const app = Fastify();
@@ -74,18 +74,18 @@ describe('the agent a Mission was opened for, asking (lib/agent-request.ts)', ()
     expect(addRecipientPins).toHaveBeenCalledTimes(1);
   });
 
-  it('asks for a making allowance on its own Mission, always for a person: it pre-approves its own spending', async () => {
+  it('asks to clear a retired making allowance on its own Mission, always for a person', async () => {
     const { allowance, setMakingAllowance, asked } = await makeApp({ agentGate: 'admit' });
-    const response = await allowance('agent', 5000);
+    const response = await allowance('agent', null);
     expect(response.statusCode).toBe(200);
     expect(asked).toEqual([expect.objectContaining({ kind: 'mission.making_allowance', agentId: 'agt_owner', alwaysAsk: true })]);
-    expect(setMakingAllowance).toHaveBeenCalledWith('ms_work', 'op_owner', 5000);
+    expect(setMakingAllowance).toHaveBeenCalledWith('ms_work', 'op_owner', null);
   });
 
   it('refuses another agent, before the deployment is asked', async () => {
     const { post, allowance, addRecipientPins, setMakingAllowance, asked } = await makeApp({ agentGate: 'admit' });
     expect((await post('other-agent', { recipients: ['ana@example.com'] })).statusCode).toBe(403);
-    expect((await allowance('other-agent', 5000)).statusCode).toBe(403);
+    expect((await allowance('other-agent', null)).statusCode).toBe(403);
     expect(asked).toEqual([]);
     expect(addRecipientPins).not.toHaveBeenCalled();
     expect(setMakingAllowance).not.toHaveBeenCalled();
@@ -94,7 +94,7 @@ describe('the agent a Mission was opened for, asking (lib/agent-request.ts)', ()
   it('changes nothing when the deployment refuses the agent (no Mission) or holds it for a person', async () => {
     const { post, allowance, addRecipientPins, setMakingAllowance } = await makeApp({ agentGate: 'refuse' });
     expect((await post('agent', { recipients: ['ana@example.com'] })).statusCode).toBe(403);
-    expect((await allowance('agent', 5000)).statusCode).toBe(403);
+    expect((await allowance('agent', null)).statusCode).toBe(403);
     expect(addRecipientPins).not.toHaveBeenCalled();
     expect(setMakingAllowance).not.toHaveBeenCalled();
   });

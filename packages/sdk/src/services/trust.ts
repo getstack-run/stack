@@ -1,6 +1,6 @@
 import type { HttpClient } from '../client.js';
 
-/** `ask_first`: what needs a person waits for one. `trust_agents`: nothing waits for a person. */
+/** `ask_first`: what needs a person waits for one. `trust_agents`: only a first payment to someone does. */
 export type TrustValue = 'ask_first' | 'trust_agents';
 
 /** What is set at one scope, and what is in force there. */
@@ -16,9 +16,10 @@ export interface TrustSetting {
 }
 
 /**
- * The trust switch: whether the account's agents ask first or are trusted to act. With `trust_agents` nothing waits for
- * a person on card purchases, orders on the customer's own supplier account, and governance changes made with the
- * owner's own API key; with `ask_first` they wait, as they always have. In both, a wallet balance or spend limit, a
+ * The trust switch: whether the account's agents ask first or are trusted to act. With `trust_agents` a payment
+ * to someone (from the wallet, an order on the customer's own supplier account, a RentAHuman worker's pay) waits for a
+ * person only the first time the customer's agents pay them, and governance changes made with the owner's own API key
+ * go through; with `ask_first` they all wait. A card purchase is always approved by its owner. In both, a wallet balance or spend limit, a
  * revoked or suspended agent, a control policy's review rule and the browser-only actions still apply. A new account
  * starts on `trust_agents`. Owner or admin only; an agent is refused. It is not part of any control policy. A change that
  * makes a scope trust where it asked first before needs a person's approval (`trust_widen`: 403

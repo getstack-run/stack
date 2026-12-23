@@ -149,6 +149,7 @@ export async function decideControlRecorded(
     if (!asked.asked) return { decisionId: null };
     if (asked.verdict === 'allow') {
       if (asked.settle.length > 0) request.controlSettle = [...(request.controlSettle ?? []), ...asked.settle];
+      if (asked.approvedReview) request.controlApproved = { action: input.action, reviewId: asked.approvedReview };
       return { decisionId: asked.decisionId };
     }
 

@@ -21,6 +21,18 @@ export const PROXY_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>> = 
 };
 
 
+/**
+ * The arguments of a tool that needs an agent's Passport, for a session that is never asked for one: it names the agent's
+ * account instead, and the server obtains the Passport. The handlers read the arguments they know, so the account stays here.
+ */
+function namingTheAccount(shape: z.ZodRawShape): z.ZodRawShape {
+  const { passport_token: _passport, ...rest } = shape;
+  return { account_id: z.string().min(1).describe('The agent account (acct_*) whose agent this is for'), ...rest };
+}
+
+const SIMULATE_INTENT_FOR_ACCOUNT = "Evaluate an Intent of an account's agent without executing it. Returns whether STACK would allow the action, with denial_reasons and diagnostics when it would not. Applies the same checks as the proxy: scope, parameter constraints, accountability and plan limits. With persist=true (the default) STACK records a signed intent_simulation claim. Simulation is not metered and contacts no upstream service.";
+const SUBMIT_INTENT_FOR_ACCOUNT = "Submit an Intent of an account's agent for the owner's approval. Registers the intent claim, runs a simulation unless skip_simulation is true, and creates a pending approval. Returns approval_id, intent_claim_id and the simulation result. The owner approves or rejects in the dashboard or through the REST API; stack_get_intent_approval returns the decision.";
+
 /** The credential proxy executor and the intent simulate, submit and approval tools. */
 export function registerProxyTools(server: ToolRegistrar, ctx: ToolContext): void {
   const { api } = ctx;
@@ -174,17 +186,18 @@ export function registerProxyTools(server: ToolRegistrar, ctx: ToolContext): voi
     },
   );
 
+  const proxyOperationShape = {
+    operation_id: AuthorityRequestId.describe('The stable operation id used for the original proxy request'),
+    passport_token: z.string().describe('Live Passport JWT used to authorize this operation read'),
+    include_response: z
+      .boolean()
+      .optional()
+      .describe('Return the stored screened response when it is available and authorized. Default false.'),
+  };
   server.tool(
     'stack_get_proxy_operation',
     'Read a proxy operation\'s delivery, replay and accounting state. Optionally return the stored screened response when current Passport scope permits it. An unknown outcome left 7 days carries unresolved_at (never resent). This read is not metered. The operation ID is sent in the request body, not the URL, and does not grant access by itself.',
-    {
-      operation_id: AuthorityRequestId.describe('The stable operation id used for the original proxy request'),
-      passport_token: z.string().describe('Live Passport JWT used to authorize this operation read'),
-      include_response: z
-        .boolean()
-        .optional()
-        .describe('Return the stored screened response when it is available and authorized. Default false.'),
-    },
+    proxyOperationShape,
     async ({ operation_id, passport_token, include_response }) => {
       const result = await api(
         'POST',
@@ -194,31 +207,33 @@ export function registerProxyTools(server: ToolRegistrar, ctx: ToolContext): voi
       );
       return toolJson(result);
     },
+    { withoutPassport: { shape: namingTheAccount(proxyOperationShape) } },
   );
 
+  const simulateIntentShape = {
+    passport_token: z
+      .string()
+      .describe('Passport JWT token (same shape stack_proxy_request takes)'),
+    intent: z
+      .record(z.string(), z.unknown())
+      .describe(
+        'IntentClaim payload. Must include type=intent_claim, intent_type (http_call|skill_invocation|...), agent_id, named_intent, target, action, parameters, estimated_cost, accountability, reason, requires, user_subject, mission_ref, submitted_at.',
+      ),
+    intent_claim_ref: z
+      .string()
+      .optional()
+      .describe('Pre-registered Intent claim id (pc_*) to link this simulation to.'),
+    persist: z
+      .boolean()
+      .optional()
+      .describe(
+        'Persist the resulting intent_simulation claim. Default true; pass false for pure what-if inspection.',
+      ),
+  };
   server.tool(
     'stack_simulate_intent',
     'Evaluate an Intent against a Passport without executing it. Returns whether STACK would allow the action, with denial_reasons and diagnostics when it would not. Applies the same checks as the proxy: scope, parameter constraints, accountability and plan limits. With persist=true (the default) STACK records a signed intent_simulation claim on the Passport. Simulation is not metered and contacts no upstream service.',
-    {
-      passport_token: z
-        .string()
-        .describe('Passport JWT token (same shape stack_proxy_request takes)'),
-      intent: z
-        .record(z.string(), z.unknown())
-        .describe(
-          'IntentClaim payload. Must include type=intent_claim, intent_type (http_call|skill_invocation|...), agent_id, named_intent, target, action, parameters, estimated_cost, accountability, reason, requires, user_subject, mission_ref, submitted_at.',
-        ),
-      intent_claim_ref: z
-        .string()
-        .optional()
-        .describe('Pre-registered Intent claim id (pc_*) to link this simulation to.'),
-      persist: z
-        .boolean()
-        .optional()
-        .describe(
-          'Persist the resulting intent_simulation claim. Default true; pass false for pure what-if inspection.',
-        ),
-    },
+    simulateIntentShape,
     async ({ passport_token, intent, intent_claim_ref, persist }) => {
       const body: Record<string, unknown> = { intent };
       if (intent_claim_ref !== undefined) body.intent_claim_ref = intent_claim_ref;
@@ -228,33 +243,35 @@ export function registerProxyTools(server: ToolRegistrar, ctx: ToolContext): voi
       });
       return toolJson(result);
     },
+    { withoutPassport: { description: SIMULATE_INTENT_FOR_ACCOUNT, shape: namingTheAccount(simulateIntentShape) } },
   );
 
+  const submitIntentShape = {
+    passport_token: z
+      .string()
+      .describe('Passport JWT token (same shape stack_proxy_request takes)'),
+    intent: z
+      .record(z.string(), z.unknown())
+      .describe(
+        'IntentClaim payload. Must include type=intent_claim, intent_type (http_call|skill_invocation|a2a_dispatch|...), agent_id, named_intent, target, action, parameters, estimated_cost, accountability, reason, requires, user_subject, mission_ref, submitted_at.',
+      ),
+    expires_in_seconds: z
+      .number()
+      .optional()
+      .describe(
+        'TTL for the pending approval row in seconds (default 900, at most 86400, a longer time is refused). The operator must decide within this window or the row flips to expired.',
+      ),
+    skip_simulation: z
+      .boolean()
+      .optional()
+      .describe(
+        'Skip the inline simulation. Default false.',
+      ),
+  };
   server.tool(
     'stack_submit_intent',
     'Submit an Intent for operator approval before execution. Registers the intent claim, runs a simulation unless skip_simulation is true, and creates a pending approval. Returns approval_id, intent_claim_id and the simulation result. Operators approve or reject in the dashboard or through the REST API. Passports in enforced mode need an approved intent before a proxy, skill or A2A call; stack_get_intent_approval returns the decision, and stack_proxy_request accepts the approval_id.',
-    {
-      passport_token: z
-        .string()
-        .describe('Passport JWT token (same shape stack_proxy_request takes)'),
-      intent: z
-        .record(z.string(), z.unknown())
-        .describe(
-          'IntentClaim payload. Must include type=intent_claim, intent_type (http_call|skill_invocation|a2a_dispatch|...), agent_id, named_intent, target, action, parameters, estimated_cost, accountability, reason, requires, user_subject, mission_ref, submitted_at.',
-        ),
-      expires_in_seconds: z
-        .number()
-        .optional()
-        .describe(
-          'TTL for the pending approval row in seconds (default 900, at most 86400, a longer time is refused). The operator must decide within this window or the row flips to expired.',
-        ),
-      skip_simulation: z
-        .boolean()
-        .optional()
-        .describe(
-          'Skip the inline simulation. Default false.',
-        ),
-    },
+    submitIntentShape,
     async ({ passport_token, intent, expires_in_seconds, skip_simulation }) => {
       const body: Record<string, unknown> = { intent };
       if (expires_in_seconds !== undefined) body.expires_in_seconds = expires_in_seconds;
@@ -264,6 +281,7 @@ export function registerProxyTools(server: ToolRegistrar, ctx: ToolContext): voi
       });
       return toolJson(result);
     },
+    { withoutPassport: { description: SUBMIT_INTENT_FOR_ACCOUNT, shape: namingTheAccount(submitIntentShape) } },
   );
 
   server.tool(

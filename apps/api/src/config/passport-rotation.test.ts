@@ -6,7 +6,7 @@ import {
   TOKEN_EXCHANGE_PER_AGENT_PER_MINUTE,
   type TokenExchangeRateStore,
 } from '../lib/token-exchange-rate-limit.js';
-import { refreshCallerOf } from '../routes/passports.js';
+import { issueCallerOf, refreshCallerOf } from '../routes/passports.js';
 
 describe('passport rotation settings', () => {
   it('reads the two named values and defaults nothing itself', () => {
@@ -44,7 +44,28 @@ describe('who is renewing a Passport', () => {
     expect(refreshCallerOf({ passportContext: { jti: 'ppt_1' }, agentId: 'agt_1' })).toEqual({ kind: 'passport', jti: 'ppt_1' });
     expect(refreshCallerOf({ agentId: 'agt_1', freshAgentProof: true })).toEqual({ kind: 'agent_key' });
     expect(refreshCallerOf({ agentId: 'agt_1' })).toEqual({ kind: 'agent_session' });
-    expect(refreshCallerOf({})).toEqual({ kind: 'owner' });
+    expect(refreshCallerOf({})).toEqual({ kind: 'owner', staff: false });
+  });
+
+  it('says the owner credential is staff only when the credential itself reaches the staff routes', () => {
+    expect(refreshCallerOf({ isPlatformStaff: true })).toEqual({ kind: 'owner', staff: true });
+    expect(refreshCallerOf({ isPlatformStaff: true, oauthScope: 'admin passports:write' })).toEqual({ kind: 'owner', staff: true });
+    expect(refreshCallerOf({ isPlatformStaff: true, oauthScope: 'passports:write' })).toEqual({ kind: 'owner', staff: false });
+    expect(refreshCallerOf({ isPlatformStaff: true, memberId: 'mem_1' })).toEqual({ kind: 'owner', staff: false });
+    expect(refreshCallerOf({ isPlatformStaff: true, platformPassport: {} })).toEqual({ kind: 'owner', staff: false });
+  });
+});
+
+describe('who is asking for a new Passport', () => {
+  it('names a Passport bearer, then an agent context, then the owner credential', () => {
+    expect(issueCallerOf({ passportContext: { jti: 'ppt_1' }, agentId: 'agt_1', isPlatformStaff: true }))
+      .toEqual({ kind: 'passport', jti: 'ppt_1', agentId: 'agt_1' });
+    expect(issueCallerOf({ agentId: 'agt_1', freshAgentProof: true, isPlatformStaff: true })).toEqual({ kind: 'agent', agentId: 'agt_1' });
+    expect(issueCallerOf({ agentId: 'agt_1' })).toEqual({ kind: 'agent', agentId: 'agt_1' });
+    expect(issueCallerOf({ isPlatformStaff: true })).toEqual({ kind: 'owner', staff: true });
+    expect(issueCallerOf({ isPlatformStaff: false })).toEqual({ kind: 'owner', staff: false });
+    expect(issueCallerOf({ isPlatformStaff: true, memberId: 'mem_1' })).toEqual({ kind: 'owner', staff: false });
+    expect(issueCallerOf({ isPlatformStaff: true, oauthScope: 'passports:write' })).toEqual({ kind: 'owner', staff: false });
   });
 });
 

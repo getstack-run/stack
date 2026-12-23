@@ -160,8 +160,7 @@ class MissionsService:
         Caps: ``cap_behavior`` maps a cap to ``pause`` (the default for every cap: the Mission is paused, every action
         under it is refused with ``MISSION_PAUSED`` until the owner reviews it with ``review``), ``refuse_action`` or
         ``end_mission``. ``coverage_cap_period`` is ``mission`` (default) or ``day``, the day ending at midnight in
-        ``cap_time_zone`` (IANA, default UTC). ``making_orders_up_to_cents`` is what the owner pre-approves of the
-        Mission's print-on-demand orders, in cents across all of them; only the owner or an admin sets it.
+        ``cap_time_zone`` (IANA, default UTC). ``making_orders_up_to_cents`` is retired: the API refuses an amount.
         """
         body: dict[str, Any] = {"intent_summary": intent_summary}
         if agent_id is not None:
@@ -300,8 +299,8 @@ class MissionsService:
         )
 
     def set_making_allowance(self, mission_id: str, making_orders_up_to_cents: int | None) -> dict[str, Any]:
-        """Set what the owner pre-approves of a running Mission's print-on-demand orders, in cents across all of them;
-        ``None`` removes it. The owner or an admin only. Returns the Mission."""
+        """Retired: the API refuses an amount, and ``None`` clears an old total. The trust switch says which
+        print-on-demand orders wait for the owner. Returns the Mission."""
         return cast(
             "dict[str, Any]",
             self._client.request(

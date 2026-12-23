@@ -13,8 +13,8 @@
  *   investment trades on behalf of users. A session whose OAuth client is ChatGPT, or whose client cannot be
  *   identified, never lists the money tools and cannot call them.
  * - OpenAI's app guidelines also forbid collecting a credential through the chat (4.2b) and tools that run operations
- *   they do not expose (6.2b). The same sessions never list `CHATGPT_HIDDEN_TOOLS`, are never asked for an agent's
- *   Passport, and never list a tool that needs one (`directoryHidesAgentCredentials`).
+ *   they do not expose (6.2b). The same sessions never list `CHATGPT_HIDDEN_TOOLS` and are never asked for an agent's
+ *   Passport: the server obtains the one a tool needs with the owner's own sign-in (`directoryHidesAgentCredentials`).
  */
 
 import { toolsThatMoveMoney } from './tool-approval.js';
@@ -63,8 +63,8 @@ export function directoryClientKindOf(clientId: string | undefined): DirectoryCl
  * - A tool that runs operations it does not expose one by one (6.2b): a call through a connection to any of the
  *   service's endpoints, a service's own MCP tools, a paid tool provider's endpoints, any OpenRouter model, a skill.
  *
- * A tool that needs an agent's Passport is left out too, by `directoryHidesAgentCredentials`: the rule reads the tool's
- * arguments, so it holds for a tool added later.
+ * A tool that needs an agent's Passport is served without asking for it (`directoryHidesAgentCredentials`): the rule reads
+ * the tool's arguments, so it holds for a tool added later.
  */
 export const CHATGPT_HIDDEN_TOOLS: readonly string[] = [
   'stack_refresh_passport',
@@ -88,11 +88,17 @@ export function directoryHiddenToolsFor(kind: DirectoryClientKind | undefined): 
   return kind === 'other' ? new Set() : new Set([...DIRECTORY_MONEY_TOOLS, ...CHATGPT_HIDDEN_TOOLS]);
 }
 
+/** Whether a directory session of this kind of client is served no tool that moves money. */
+export function directoryHidesMoneyTools(kind: DirectoryClientKind | undefined): boolean {
+  return kind !== 'other';
+}
+
 /**
  * Whether a directory session of this kind of client is never asked for an agent's Passport. In ChatGPT the person is
  * signed in as the owner, and OpenAI's guidelines (4.2b) do not let an app collect a credential through the chat, so
- * an optional `passport_token` is not offered (the tool acts as the owner) and a tool that cannot run without one is
- * not listed. Claude's directory keeps both: a person there may hand a tool an agent's Passport to act as that agent.
+ * an optional `passport_token` is not offered (the tool acts as the owner), and for a tool that cannot run without one the
+ * server obtains the Passport of the agent of the account the call names, with the owner's own sign-in and through the API
+ * (`agent-passport-source.ts`); where a deployment gives it no way to, the tool is not listed. Claude's directory keeps both: a person there may hand a tool an agent's Passport to act as that agent.
  * Fail closed: only `other` is asked. `undefined` is a session outside the directory profile, which always is.
  */
 export function directoryHidesAgentCredentials(kind: DirectoryClientKind | undefined): boolean {

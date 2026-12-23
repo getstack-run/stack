@@ -78,8 +78,7 @@ export const missions = pgTable(
     paused_at: timestamp('paused_at', { withTimezone: true }),
     paused_cap: text('paused_cap'),
     paused_service: text('paused_service'),
-    // What the owner pre-approved of the Mission's print-on-demand orders, in cents across all of them. Null: none,
-    // every order waits for the owner's yes.
+    // Retired: what the owner once pre-approved of the Mission's print-on-demand orders. Nothing reads it to approve one.
     making_orders_up_to_cents: bigint('making_orders_up_to_cents', { mode: 'number' }),
     // Baseline genome snapshot frozen at mission open (an earlier change ships
     // real genome integration; v1 stores opaque jsonb).

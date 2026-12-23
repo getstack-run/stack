@@ -28,6 +28,16 @@ declare module 'fastify' {
      * middleware/control-settle.ts tells each how the action ended.
      */
     controlSettle?: Array<(outcome: { ok: boolean; handedBack: boolean }) => Promise<void>>;
+    /**
+     * Set by decideControl when the owner's own policy held this exact action and the owner approved it: the action, and the
+     * review the approval is. A payment the owner said yes to is not asked about a second time for being the first to its payee.
+     */
+    controlApproved?: { action: string; reviewId: string };
+    /**
+     * Set by a payment that ended: whether money went, or may have. It says how an approval the policy reserved is settled, in
+     * place of the response's status: a run that failed answers 200, and one that paid can still end in an error.
+     */
+    paymentWent?: boolean;
     /** Finalize a durable idempotent meter immediately before work dispatch. */
     meterCommit?: () => Promise<void>;
     /**

@@ -213,7 +213,10 @@ export type ServiceScope = z.infer<typeof ServiceScope>;
  * inbound-auth on STACK's own API. Only present when the passport
  * authenticates platform-staff or platform-monitor scope; regular
  * operator-scoped passports omit it. Issuance gated by
- * issuer.is_platform_staff (and issuer = op_stack_system for monitor).
+ * issuer.is_platform_staff (and issuer = op_stack_system for monitor)
+ * AND by the caller: only the platform-staff owner's own credential, or
+ * an agent listed for 'monitor' asking for itself, never an agent's key
+ * or a Passport (packages/vault/src/services/passport/platform-intent.ts).
  * NEVER survives delegation. See packages/vault/src/crypto/passport-
  * signer.ts; the scope hierarchy itself is mounted in apps/api/src/server.ts.
  */
@@ -384,7 +387,8 @@ export const PassportIntentInput = z.object({
   // (auth refactor): platform-intent. When set, the passport
   // becomes inbound-auth for STACK's own API at platform-staff or
   // platform-monitor scope. Issuance gated by issuer.is_platform_staff
-  // = true (and issuer = op_stack_system for 'monitor'). Never survives
+  // = true (and issuer = op_stack_system for 'monitor') and by the caller
+  // (the staff owner's own credential; an agent never takes 'staff'). Never survives
   // delegation. Will-delegate must NOT be true when platform_intent is
   // set — passport-service.issue rejects the combination.
   platform_intent: PlatformIntent.optional(),

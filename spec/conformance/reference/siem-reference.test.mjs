@@ -2,7 +2,7 @@
 // them, and each defective variant fails the checks that name its defect. A kit that cannot fail a broken implementation
 // would certify anything.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { formatSyslogMessage, makeSiemRecords, octetFrames, parseSyslogMessage, readOctetFrames, recordProblem, runSiemCollectorSuite, runSiemExporterSuite } from '../src/index.mjs';
 import { COLLECTOR_QUIRKS, EXPORTER_QUIRKS, createReferenceExporter, startReferenceCollector } from './siem-reference.mjs';
 
@@ -23,6 +23,18 @@ describe('the wire format helpers', () => {
     expect(JSON.parse(parsed.msg)).toEqual(JSON.parse(JSON.stringify(record)));
     expect(recordProblem(record)).toBeUndefined();
     expect(recordProblem({ ...record, extra: 1 })).toMatch(/members/);
+  });
+
+  it('marks a whole batch as made at one moment, however slow the machine is, so sending it later keeps its order', () => {
+    let clock = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 7));
+    try {
+      const marks = makeSiemRecords('audit', 30).map((r) => Object.getOwnPropertySymbols(r).map((mark) => r[mark]));
+      expect(marks.every((m) => m.length === 1)).toBe(true);
+      expect(new Set(marks.flat()).size).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('counts octets in bytes and reads a frame that arrives in pieces', () => {

@@ -7,11 +7,11 @@ export interface GroupsBackend {
 }
 
 /**
- * The tool groups a principal has switched on, kept for the idle life of a session so a reconnect finds them again.
+ * The tool groups a principal has switched on, kept for days after it last used them so a reconnect finds them again.
  *
  * A client that drops its connection opens a new session, and the groups it had loaded lived only in the old one. This keeps
- * the names of the groups (never a bearer, an argument or a result), under a hash of the principal's id, for the session idle
- * time: each time groups are loaded the time starts again. A new session for the same principal starts with them on; a session
+ * the names of the groups (never a bearer, an argument or a result), under a hash of the principal's id, for the time it is
+ * given (a week in the server): each time groups are loaded, or a session starts with them, the time starts again. A new session for the same principal starts with them on; a session
  * of another principal never sees them. They only decide what is listed: the API authorises every call, and the controller
  * still applies the audience and the account's pieces to whatever is remembered.
  *

@@ -155,10 +155,10 @@ export function registerMissionsTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_set_mission_making_allowance',
-    "Set what the owner pre-approves of a running Mission's print-on-demand making orders, in cents across all of them (an agent account's standing Mission included). An order its agent places under the Mission that fits in what is left is approved without asking; one that does not waits for the owner as before. null removes the pre-approval. The owner or an admin. The agent the Mission was opened for may ask for it on its own Mission only, and the owner always approves it in their chat app first. Not metered. Returns the Mission.",
+    "Retired: a Mission no longer pre-approves a total of print-on-demand orders, and an amount is refused. null clears an old one. The trust switch (stack_get_trust) says which orders wait for the owner. The owner or an admin, or the agent the Mission was opened for with the owner's approval. Not metered. Returns the Mission.",
     {
       mission_id: z.string().regex(/^ms_[\w-]+$/).describe('Mission id (ms_*).'),
-      making_orders_up_to_cents: z.number().int().nonnegative().nullable().describe('The amount in cents across the Mission\'s orders, or null for none.'),
+      making_orders_up_to_cents: z.number().int().nonnegative().nullable().describe('null clears an old total; an amount is refused.'),
     },
     async ({ mission_id, making_orders_up_to_cents }) => {
       const result = await api('PUT', `/v1/missions/${encodeURIComponent(mission_id)}/making-allowance`, { making_orders_up_to_cents });

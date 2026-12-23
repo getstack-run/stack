@@ -200,8 +200,8 @@ class AsyncMissionsService:
         )
 
     async def set_making_allowance(self, mission_id: str, making_orders_up_to_cents: int | None) -> dict[str, Any]:
-        """Set what the owner pre-approves of a running Mission's print-on-demand orders, in cents across all of them;
-        ``None`` removes it. The owner or an admin only. Returns the Mission."""
+        """Retired: the API refuses an amount, and ``None`` clears an old total. The trust switch says which
+        print-on-demand orders wait for the owner. Returns the Mission."""
         return cast(
             "dict[str, Any]",
             await self._client.request(

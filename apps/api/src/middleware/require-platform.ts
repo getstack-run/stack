@@ -91,9 +91,13 @@ export async function requirePlatformStaff(
  * The platform-monitor passport itself is restricted at issuance to
  * operator_id === STACK_SYSTEM_OPERATOR_ID (passport-service.issue
  * refuses 'monitor' for any other issuer, even one with
- * is_platform_staff=true). This middleware therefore does NOT need to
- * re-check the issuer id — the platform_intent='monitor' claim is by
- * construction system-operator-only.
+ * is_platform_staff=true), and to a caller that is either the system
+ * operator's own staff credential (`credentialReachesStaffRoutes`) or an
+ * agent listed in STACK_PLATFORM_MONITOR_AGENT_IDS asking for itself.
+ * This middleware therefore does NOT need to re-check the issuer id — the
+ * platform_intent='monitor' claim is by construction system-operator-only.
+ * A monitor passport never sets isPlatformStaff, so it reaches these
+ * routes and no other /v1/admin route.
  */
 export async function requirePlatformMonitorOrStaff(
   request: FastifyRequest,
@@ -102,6 +106,31 @@ export async function requirePlatformMonitorOrStaff(
   if (request.isPlatformStaff === true) return;
   if (request.platformPassport?.platform_intent === 'monitor') return;
   throw new ForbiddenError('platform-monitor or platform-staff access required');
+}
+
+/**
+ * Whether the credential itself, not something it stands for, reaches the
+ * platform-staff routes: a platform-staff operator's own API key, owner
+ * Console session, or OAuth token carrying the `admin` scope. Never an agent
+ * context (agent JWT, fleet session, Passport), never a team member, never a
+ * platform Passport. Passport issuance and renewal read it to decide whether
+ * a caller may put `platform_intent` into a Passport: a caller may mint only
+ * the authority it already holds, so an agent of a staff operator cannot sign
+ * its way into /v1/admin.
+ */
+export function credentialReachesStaffRoutes(request: {
+  isPlatformStaff?: boolean;
+  agentId?: string;
+  passportContext?: unknown;
+  platformPassport?: unknown;
+  memberId?: string;
+  oauthScope?: string;
+}): boolean {
+  if (request.isPlatformStaff !== true) return false;
+  if (request.agentId || request.passportContext || request.platformPassport) return false;
+  if (request.memberId) return false;
+  if (request.oauthScope !== undefined && !request.oauthScope.split(/\s+/).includes('admin')) return false;
+  return true;
 }
 
 /**

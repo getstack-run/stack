@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { ConfirmerFactory, McpToolModule, ResultHandoff, ToolGroupPolicy } from '@stack/mcp-server';
+import type { AgentPassportSource, ConfirmerFactory, DirectoryClientKind, McpToolModule, ResultHandoff, ToolGroupPolicy } from '@stack/mcp-server';
 import type { AuthContextCache } from './serve/auth-cache.js';
 import type { LoadedGroupsMemory } from './serve/loaded-groups-memory.js';
 import type { ToolPiecesStore } from './serve/tool-pieces-store.js';
@@ -68,8 +68,17 @@ export interface McpServeExtension {
   toolGroups?: ToolGroupPolicy;
   /** Declare the `logging` capability on an agent's own session, so something can be pushed to it. */
   wakeNotifications?: boolean;
-  /** What the server tells a client at initialize, on the standard profile only (the directory profile's text is reviewed). Absent: nothing. */
+  /** What the server tells a client at initialize, on the standard profile. Absent: nothing. */
   instructions?: string;
+  /** What it tells one on the directory profile, by the kind of client. Absent, or undefined for a kind: nothing. */
+  directoryInstructions?: (client: DirectoryClientKind) => string | undefined;
+  /** What a directory session that lists no tool that moves money answers when one is called. Absent: an unknown tool. */
+  paymentRefusal?: string;
+  /**
+   * Obtains the Passport of an account's agent for a directory session that is never asked for one. Absent: such a session
+   * does not list the tools that need one.
+   */
+  agentPassports?: AgentPassportSource;
   /**
    * Derives, from the attestation key the server shares with the API, the key that signs the `x-stack-forwarded-client` header
    * on a session's API calls; null for no header. Absent: no call carries one.

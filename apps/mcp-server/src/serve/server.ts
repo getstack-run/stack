@@ -33,8 +33,8 @@ export function createStackMcpHttpServer(
   // pieces of each account. Both start off, and only a deployment that hears the API's notices turns them on.
   const authCache = createAuthContextCache({ now: settings.now });
   const toolPieces = new ToolPiecesStore(settings.now);
-  // The groups each principal has switched on, kept for the idle life of a session so a reconnect finds them again.
-  const groupsMemory = new LoadedGroupsMemory(settings.now, settings.sessionIdleTtlMs);
+  // The groups each principal has switched on, kept for days after it last used them so a reconnect finds them again.
+  const groupsMemory = new LoadedGroupsMemory(settings.now, settings.toolGroupsMemoryTtlMs);
   const handleHttpRequest = createHttpRequestHandler(settings, registry, extension, { authCache, toolPieces, groupsMemory });
 
   // Request headers up to the size STACK's API reads, so nothing a client sends the API is refused here first.

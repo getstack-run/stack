@@ -149,6 +149,16 @@ function scheduleBody(args: string[]): Record<string, unknown> {
   const zone = flag(args, '--time-zone');
   if (zone !== undefined) body['time_zone'] = zone === 'none' ? null : zone;
   if (takeSwitch(args, '--disabled')) body['enabled'] = false;
+  const command = flag(args, '--run');
+  const workspace = flag(args, '--workspace');
+  const cwd = flag(args, '--cwd');
+  if (takeSwitch(args, '--no-run')) {
+    if (command !== undefined || workspace !== undefined || cwd !== undefined) throw new Error('Invalid input: --no-run removes the command, so it takes no --run, --workspace or --cwd');
+    body['run'] = null;
+  } else if (command !== undefined || workspace !== undefined || cwd !== undefined) {
+    if (command === undefined || workspace === undefined) throw new Error('Invalid input: a schedule that runs a command needs both --run <command> and --workspace <id>');
+    body['run'] = { workspace_id: workspace, command, ...(cwd === undefined ? {} : { cwd }) };
+  }
   for (const key of ['name', 'cron', 'task']) {
     if (typeof body[key] !== 'string') throw new Error(`Invalid input: a schedule needs --${key} (or "${key}" in --file)`);
   }

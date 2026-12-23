@@ -120,7 +120,7 @@ export interface OpenMissionInput extends MissionRecipientsInput {
   coverage_cap_period?: CoverageCapPeriod;
   /** IANA time zone of a day of the money cap. Default UTC. */
   cap_time_zone?: string;
-  /** What the owner pre-approves of the Mission's print-on-demand orders, in cents across all of them. Owner or admin only. */
+  /** @deprecated Retired: the API refuses an amount. The trust switch says which print-on-demand orders wait for the owner. */
   making_orders_up_to_cents?: number | null;
   expires_in_seconds?: number;
   /** Validates intent_services as a subset of these. Caller typically
@@ -553,8 +553,8 @@ export class MissionsService {
   }
 
   /**
-   * Set what the owner pre-approves of a running Mission's print-on-demand orders, in cents across all of them; null
-   * removes it. The owner or an admin only.
+   * @deprecated Retired: the API refuses an amount, and null clears an old total. The trust switch says which
+   * print-on-demand orders wait for the owner.
    */
   async setMakingAllowance(missionId: string, makingOrdersUpToCents: number | null): Promise<MissionRecord> {
     return this.client.put<MissionRecord>(`/v1/missions/${encodeURIComponent(missionId)}/making-allowance`, {

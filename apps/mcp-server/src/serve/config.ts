@@ -1,4 +1,9 @@
 export const DEFAULT_SESSION_IDLE_TTL_MS = 2 * 60 * 60 * 1000;
+/**
+ * How long the tool groups a principal switched on are remembered after it last loaded one or started a session with them.
+ * Longer than a session's idle time, so an agent that reconnects after a release, a night or a weekend finds its tools listed.
+ */
+export const DEFAULT_LOADED_GROUPS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const DEFAULT_SESSION_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 export const DEFAULT_AUTH_VALIDATION_TIMEOUT_MS = 5_000;
 /**

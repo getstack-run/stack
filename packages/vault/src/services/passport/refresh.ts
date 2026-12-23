@@ -19,6 +19,7 @@ import { loadPassportLineage, requireActiveAgent, withActiveOperatorLock } from 
 import { fleetDeadline, validateFleet } from './fleet.js';
 import { identityClaimIdsForRefresh } from './identity-requirements.js';
 import { clampToMission, requireLiveMission } from './mission.js';
+import { assertPlatformIntentRenewal } from './platform-intent.js';
 import {
   DEFAULT_PASSPORT_ROTATION,
   type PassportAuthorityTransaction,
@@ -72,6 +73,11 @@ export async function refreshPassport(
   await validateFleet(ctx, claims);
   if (claims.stk.operator_id !== operatorId) {
     throw new ForbiddenError('Passport belongs to a different operator');
+  }
+  // A platform Passport opens STACK's own admin routes: only the platform-staff owner's credential renews it (and the
+  // monitoring agent the deployment names, its own monitor Passport). An agent's key or the token alone never does.
+  if (claims.stk.platform_intent) {
+    assertPlatformIntentRenewal(ctx, claims.stk.platform_intent, claims.stk.agent_id, caller);
   }
   const expired = Date.now() >= claims.exp * 1000;
   // Found before the lock and reported with the others once the refresh is done.

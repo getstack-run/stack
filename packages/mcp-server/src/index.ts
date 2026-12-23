@@ -2,7 +2,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { MCP_SURFACE_DIRECTORY } from '@stack/shared';
 import { createApiClient, type ForwardedClientHeader } from './api-client.js';
-import { type DirectoryClientKind } from './directory-policy.js';
+import type { AgentPassportSource } from './agent-passport-source.js';
+import { DIRECTORY_MONEY_TOOLS, directoryHidesAgentCredentials, directoryHidesMoneyTools, type DirectoryClientKind } from './directory-policy.js';
 import { CHAT_CONFIRMATION_TIMEOUT_MS, Elicitor, type ChatConfirmationOptions } from './elicitation.js';
 import { tidyRefusal } from './tool-arguments.js';
 import { runInSession, sessionTools, toolCatalogueFor, type SessionBinding, type SharedRegisteredTool, type ToolCatalogue } from './tool-catalogue.js';
@@ -25,7 +26,7 @@ type ToolCallHandler = (request: unknown, extra: unknown) => Promise<CallToolRes
  * own wrapper (the argument check words the refusal itself, `tool-arguments.ts`). The SDK keeps its handler for
  * `tools/call` in a table it does not expose, so it is read from there once and wrapped through the public setter.
  */
-function wordRefusals(mcp: McpServer, toolSet: ToolSetController | undefined, binding: SessionBinding): void {
+function wordRefusals(mcp: McpServer, toolSet: ToolSetController | undefined, binding: SessionBinding, paymentRefusal: string | undefined): void {
   const sdk = mcp as unknown as { _registeredTools: Record<string, { enabled: boolean }> };
   const handlers = (mcp.server as unknown as { _requestHandlers?: Map<string, ToolCallHandler> })._requestHandlers;
   const original = handlers?.get('tools/call');
@@ -35,6 +36,8 @@ function wordRefusals(mcp: McpServer, toolSet: ToolSetController | undefined, bi
   mcp.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const name = request.params.name;
     const registered = sdk._registeredTools[name];
+    // A tool that moves money, asked for where none is served: say so, and where it is, rather than "unknown tool".
+    if (!registered && paymentRefusal && DIRECTORY_MONEY_TOOLS.includes(name)) return refused(paymentRefusal);
     // A tool of a group that is off is switched on for the call (the group only decides what is listed, the API authorises the
     // call); a tool the rules never list stays refused, in words.
     if (registered && !registered.enabled && toolSet?.switchOnForCall(name)) {
@@ -118,6 +121,10 @@ function installTools(mcp: McpServer, catalogue: ToolCatalogue, tools: Record<st
  *   reaches an agent's open session (a `notifications/message` from logger
  *   `stack.wake`). Only the transport asks for it, and only for an agent's own session.
  *   `instructions` is the text the server gives a client at initialize. Absent: none, as for the engine.
+ *   `agentPassports` obtains the Passport of an account's agent for a directory session that is never asked for one
+ *   (`directoryHidesAgentCredentials`). Absent: such a session does not list the tools that need one.
+ *   `paymentRefusal` is what a directory session that lists no money tool answers when one is called anyway. Absent: an
+ *   unknown tool.
  *   `forwardedClient` returns the `x-stack-forwarded-client` header value for the call being made, or undefined for none; the
  *   hosted transport signs the end client's address with it. Absent: no call carries the header.
  */
@@ -140,6 +147,8 @@ export function createStackMcpServer(
     toolSet?: ToolSetController;
     resultHandoff?: ResultHandoff;
     instructions?: string;
+    paymentRefusal?: string;
+    agentPassports?: AgentPassportSource;
     forwardedClient?: ForwardedClientHeader;
   } = {},
 ) {
@@ -178,9 +187,12 @@ export function createStackMcpServer(
   };
   const elicitor = new Elicitor(mcp, chatOptions);
 
+  // Only a session that is never asked for an agent's Passport has one obtained for it.
+  const agentPassports = profile === 'directory' && directoryHidesAgentCredentials(opts.directoryClient ?? 'unknown') ? opts.agentPassports : undefined;
   const api = createApiClient(apiBaseUrl, apiKey, {
     ...(profile === 'directory' ? { surface: MCP_SURFACE_DIRECTORY } : {}),
     ...(opts.forwardedClient ? { forwardedClient: opts.forwardedClient } : {}),
+    ...(agentPassports ? { passportRefused: (token: string) => agentPassports.refused(token) } : {}),
     confirmApproval: (approvalId, approvalUrl, plainApi) => {
       const engine = new ElicitationConfirmer(elicitor, plainApi);
       const confirmer = opts.confirmer
@@ -203,7 +215,7 @@ export function createStackMcpServer(
 
   // The tools are built once per process for this tool set (`tool-catalogue.ts`) and shared; the session adds its own
   // list of which are enabled, and its own binding, which every shared handler reaches the session's API client through.
-  const catalogue = toolCatalogueFor(moduleList, profile, opts.isPlatformStaff === true, opts.directoryClient);
+  const catalogue = toolCatalogueFor(moduleList, profile, opts.isPlatformStaff === true, opts.directoryClient, agentPassports !== undefined);
   const tools = sessionTools(catalogue);
   for (const shared of catalogue.tools) toolSet?.attach(shared.name, tools[shared.name]!, shared.exposure);
   // The tool that loads groups is for a session whose tools are loaded by group, and for no other (the SDK's and the CLI's
@@ -214,6 +226,12 @@ export function createStackMcpServer(
     api: ctx.api,
     apiRaw: ctx.apiRaw,
     ...(toolSet?.loadsGroups ? { loadToolGroups: (groups: readonly string[]) => toolSet.loadGroups(groups) } : {}),
+    ...(agentPassports
+      ? {
+        agentPassport: (accountId: string) =>
+          agentPassports.passportFor({ apiBaseUrl, bearer: typeof apiKey === 'function' ? apiKey() : apiKey, api: ctx.api }, accountId),
+      }
+      : {}),
     runToolCall: runToolCall as SessionBinding['runToolCall'],
   };
   if (catalogue.tools.length > 0) installTools(mcp, catalogue, tools);
@@ -221,7 +239,8 @@ export function createStackMcpServer(
   // own bearer, in both profiles, so it needs only what its route needs.
   for (const module of orderedToolModules(moduleList)) module.registerResources?.(mcp, ctx);
 
-  wordRefusals(mcp, toolSet, binding);
+  const hidesMoney = profile === 'directory' && directoryHidesMoneyTools(opts.directoryClient);
+  wordRefusals(mcp, toolSet, binding, hidesMoney ? opts.paymentRefusal : undefined);
 
   return mcp;
 }
@@ -233,6 +252,7 @@ export {
   type McpProfile,
   type StackToolAnnotation,
 } from './tool-annotations.js';
+export type { AgentPassportSession, AgentPassportSource } from './agent-passport-source.js';
 export {
   APPROVAL_SENTENCES,
   directoryApprovalSentence,
@@ -248,6 +268,7 @@ export {
   directoryClientKindOf,
   directoryHiddenToolsFor,
   directoryHidesAgentCredentials,
+  directoryHidesMoneyTools,
   directoryRefusesMediaGeneration,
   type DirectoryClientKind,
 } from './directory-policy.js';

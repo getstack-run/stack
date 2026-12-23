@@ -113,7 +113,7 @@ export const missionSpecShape = {
     .optional()
     .describe('IANA time zone of coverage_cap_period day. Default UTC.'),
   making_orders_up_to_cents: MakingOrdersAllowance.optional().describe(
-    'Owner-only: cents of print-on-demand orders approved without asking.',
+    'Retired: an amount is refused.',
   ),
   baseline_profile: z
     .record(z.string(), z.unknown())

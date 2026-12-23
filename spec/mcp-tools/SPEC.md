@@ -1,7 +1,7 @@
 # STACK MCP Tool Definitions
 
 **Specification:** STACK MCP Tool Definitions
-**Version:** 3.3.0
+**Version:** 4.0.0
 **Status:** Stable
 **Licence:** Apache-2.0
 
@@ -17,7 +17,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RF
 
 <!-- spec:generated:mcp-counts -->
 
-The standard profile has 447 tools; the directory profile serves 446 of them. 185 are answered by the engine and 262 by STACK's network (`served_by`). The full reference is [TOOLS.md](TOOLS.md) and the machine-readable catalog is [tools.json](tools.json).
+The standard profile has 433 tools; the directory profile serves 432 of them. 185 are answered by the engine and 248 by STACK's network (`served_by`). The full reference is [TOOLS.md](TOOLS.md) and the machine-readable catalog is [tools.json](tools.json).
 
 <!-- /spec:generated -->
 
@@ -46,7 +46,7 @@ Two profiles are defined:
 | Profile | Purpose |
 |---|---|
 | `standard` | The full catalog, for a customer's own agents and clients. |
-| `directory` | The catalog as served to public connector directories. It omits only the platform-staff tools. A session whose client is ChatGPT, or cannot be identified, is not listed the tools that pay, buy, top up or pay out (`stack_request_wallet_payment`, `stack_browser_checkout`, `stack_report_purchase_result`, `stack_start_wallet_top_up`, `stack_order_making`, `stack_place_making_order`, `stack_post_rentahuman_job`, `stack_pay_rentahuman_worker` and `stack_service_call_tool`). Such a session is also not listed the tools that take a credential or one-time code as an argument, or run operations they do not expose one by one (`stack_refresh_passport`, `stack_verify_passport`, `stack_delegate_passport`, `stack_verify_delivery_method`, `stack_proxy_request`, `stack_service_tools`, `stack_run_account_tool`, `stack_discover_account_tools`, `stack_inspect_account_tool`, `stack_call_openrouter` and `stack_invoke_skill`), nor a tool that cannot run without an agent's Passport; a tool whose `passport_token` is optional is listed without that argument and acts as the signed-in owner. `tools.json` lists all of them as served in the directory profile, as other clients see it, and each directory tool's `directory_clients` says which of `claude` and `chatgpt` are listed it; a client that cannot be identified is listed what `chatgpt` is. Every tool of the directory profile that is not read-only ends its description with one sentence that says how approval works for it: whether anything asks a person, whose card or balance is charged and who sets the payee and amount. In a connector chat a person approves each call and each browser task, and every wallet payment, making order, RentAHuman job post and worker payment waits for a person's approval on the approval page whatever the trust setting; a card purchase is approved by the customer on their own device; sends, shares, publishes and deletes are not held by STACK and run when called unless the customer's own control rules hold them. |
+| `directory` | The catalog as served to public connector directories. It omits only the platform-staff tools. A session whose client is ChatGPT, or cannot be identified, is not listed the tools that pay, buy, top up or pay out (`stack_request_wallet_payment`, `stack_browser_checkout`, `stack_report_purchase_result`, `stack_start_wallet_top_up`, `stack_order_making`, `stack_place_making_order` and `stack_service_call_tool`). Such a session is also not listed the tools that take a credential or one-time code as an argument, or run operations they do not expose one by one (`stack_refresh_passport`, `stack_verify_passport`, `stack_delegate_passport`, `stack_verify_delivery_method`, `stack_proxy_request`, `stack_service_tools`, `stack_run_account_tool`, `stack_discover_account_tools`, `stack_inspect_account_tool`, `stack_call_openrouter` and `stack_invoke_skill`), nor a tool that cannot run without an agent's Passport; a tool whose `passport_token` is optional is listed without that argument and acts as the signed-in owner. `tools.json` lists all of them as served in the directory profile, as other clients see it, and each directory tool's `directory_clients` says which of `claude` and `chatgpt` are listed it; a client that cannot be identified is listed what `chatgpt` is. Every tool of the directory profile that is not read-only ends its description with one sentence that says how approval works for it: whether anything asks a person, whose card or balance is charged and who sets the payee and amount. In a connector chat a person approves each call and each browser task, and every wallet payment, making order, RentAHuman job post and worker payment waits for a person's approval on the approval page whatever the trust setting; a card purchase is approved by the customer on their own device; sends, shares, publishes and deletes are not held by STACK and run when called unless the customer's own control rules hold them. |
 
 A tool's `profiles` array in `tools.json` lists where it is served. A profile never adds a tool that the standard profile lacks.
 
@@ -142,7 +142,7 @@ A tool whose `pieces` is empty is part of the core (passports and Missions, conn
 | `payments` | 8 | 0 | 0 | 8 | 6 |
 | `post` | 19 | 0 | 2 | 17 | 16 |
 | `proxy` | 9 | 0 | 2 | 7 | 6 |
-| `rentahuman` | 15 | 0 | 0 | 15 | 15 |
+| `rentahuman` | 1 | 0 | 0 | 1 | 1 |
 | `security` | 12 | 0 | 5 | 7 | 11 |
 | `services` | 14 | 0 | 7 | 7 | 11 |
 | `signed-records` | 4 | 0 | 4 | 0 | 2 |

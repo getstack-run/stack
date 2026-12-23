@@ -98,28 +98,22 @@ describe('POST /v1/missions/:id/review', () => {
   });
 });
 
-describe('the owner routes for the limits of a Mission', () => {
-  it('take a making allowance of any size', async () => {
-    const { app, services } = await makeApp();
-    const response = await app.inject({ method: 'PUT', url: '/v1/missions/ms_one/making-allowance', headers: { authorization: 'Bearer key' }, payload: { making_orders_up_to_cents: 250_000_000 } });
-    expect(response.statusCode).toBe(200);
-    expect(services.mission.setMakingAllowance).toHaveBeenCalledWith('ms_one', 'op_owner', 250_000_000);
-  });
-});
-
 describe('PUT /v1/missions/:id/making-allowance', () => {
-  it('sets what the owner pre-approves of the Mission\'s making orders', async () => {
+  it('refuses an amount, which no longer approves anything, and clears an old one', async () => {
     const { app, services } = await makeApp();
-    const response = await app.inject({ method: 'PUT', url: '/v1/missions/ms_one/making-allowance', headers: { authorization: 'Bearer key' }, payload: { making_orders_up_to_cents: 2_000 } });
-    expect(response.statusCode).toBe(200);
-    expect(services.mission.setMakingAllowance).toHaveBeenCalledWith('ms_one', 'op_owner', 2_000);
-    expect(response.json()).toMatchObject({ making_orders_up_to_cents: 2_000 });
+    const put = (cents: number | null) => app.inject({ method: 'PUT', url: '/v1/missions/ms_one/making-allowance', headers: { authorization: 'Bearer key' }, payload: { making_orders_up_to_cents: cents } });
+    const refused = await put(2_000);
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().error.message).toContain('no longer available');
+    expect(services.mission.setMakingAllowance).not.toHaveBeenCalled();
+    expect((await put(null)).statusCode).toBe(200);
+    expect(services.mission.setMakingAllowance).toHaveBeenCalledWith('ms_one', 'op_owner', null);
   });
 
   it('refuses a member who is not an admin, and an agent on a deployment with no rule for its request', async () => {
     const { app, services } = await makeApp();
     for (const token of ['agent', 'member-standard']) {
-      const response = await app.inject({ method: 'PUT', url: '/v1/missions/ms_one/making-allowance', headers: { authorization: `Bearer ${token}` }, payload: { making_orders_up_to_cents: 1 } });
+      const response = await app.inject({ method: 'PUT', url: '/v1/missions/ms_one/making-allowance', headers: { authorization: `Bearer ${token}` }, payload: { making_orders_up_to_cents: null } });
       expect(response.statusCode).toBe(403);
     }
     expect(services.mission.setMakingAllowance).not.toHaveBeenCalled();
@@ -133,7 +127,7 @@ describe('PUT /v1/missions/:id/making-allowance', () => {
       if (input.alwaysAsk) throw new GovernanceApprovalRequiredError('gva_one', 'https://example.test/approvals/gva_one');
     };
     const { app, services } = await makeApp({ agentGate });
-    const response = await app.inject({ method: 'PUT', url: '/v1/missions/ms_one/making-allowance', headers: { authorization: 'Bearer agent' }, payload: { making_orders_up_to_cents: 1 } });
+    const response = await app.inject({ method: 'PUT', url: '/v1/missions/ms_one/making-allowance', headers: { authorization: 'Bearer agent' }, payload: { making_orders_up_to_cents: null } });
     expect(response.statusCode).toBe(403);
     expect(response.json()).toMatchObject({ error: { code: 'GOVERNANCE_APPROVAL_REQUIRED' } });
     expect(asked).toEqual([expect.objectContaining({ kind: 'mission.making_allowance', agentId: 'agt_owner', alwaysAsk: true })]);
@@ -142,28 +136,30 @@ describe('PUT /v1/missions/:id/making-allowance', () => {
 });
 
 describe('POST /v1/missions with limits', () => {
-  it('opens with the cap behaviours, a cap of one day in a time zone, and the owner\'s making allowance', async () => {
+  it('opens with the cap behaviours, and a cap of one day in a time zone', async () => {
     const { app, services } = await makeApp();
     const response = await app.inject({
       method: 'POST', url: '/v1/missions', headers: { authorization: 'Bearer key' },
       payload: {
         intent_summary: 'work', coverage_cap_cents: 500, coverage_cap_period: 'day', cap_time_zone: 'Europe/Stockholm',
-        cap_behavior: { coverage_cap_cents: 'end_mission', max_actions: 'refuse_action' }, making_orders_up_to_cents: 3_000,
+        cap_behavior: { coverage_cap_cents: 'end_mission', max_actions: 'refuse_action' },
       },
     });
     expect(response.statusCode).toBe(201);
     expect(services.mission.open).toHaveBeenCalledWith(expect.objectContaining({
-      coverage_cap_period: 'day', cap_time_zone: 'Europe/Stockholm', making_orders_up_to_cents: 3_000,
+      coverage_cap_period: 'day', cap_time_zone: 'Europe/Stockholm',
       cap_behavior: { coverage_cap_cents: 'end_mission', max_actions: 'refuse_action' },
     }));
   });
 
-  it('refuses the earlier behaviours and an agent that pre-approves its own making orders', async () => {
+  it('refuses the earlier behaviours and a pre-approved total of making orders, whoever names it', async () => {
     const { app, services } = await makeApp();
     const old = await app.inject({ method: 'POST', url: '/v1/missions', headers: { authorization: 'Bearer key' }, payload: { intent_summary: 'work', cap_behavior: { max_actions: 'auto_revoke' } } });
     expect(old.statusCode).toBe(400);
-    const self = await app.inject({ method: 'POST', url: '/v1/missions', headers: { authorization: 'Bearer agent' }, payload: { intent_summary: 'work', making_orders_up_to_cents: 100 } });
-    expect(self.statusCode).toBe(403);
+    for (const token of ['agent', 'key']) {
+      const total = await app.inject({ method: 'POST', url: '/v1/missions', headers: { authorization: `Bearer ${token}` }, payload: { intent_summary: 'work', making_orders_up_to_cents: 100 } });
+      expect(total.statusCode, token).toBe(400);
+    }
     const plain = await app.inject({ method: 'POST', url: '/v1/missions', headers: { authorization: 'Bearer agent' }, payload: { intent_summary: 'work', max_actions: 5 } });
     expect(plain.statusCode).toBe(201);
     expect(services.mission.open).toHaveBeenCalledTimes(1);

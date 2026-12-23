@@ -32,6 +32,8 @@ export interface Asked {
   /** The call that asks. */
   ask: string;
   action: string;
+  /** Kinds the same call asks under instead, depending on what the request does. The entry says which test pins the choice. */
+  actionsByInput?: readonly string[];
   /** Where the real work starts: the decision must come before each. */
   sinks: string[];
   /** For a stage module: the file that must hold `decideControl(` with the action. */
@@ -101,7 +103,7 @@ export const HOSTED_ASKED_ONLY: readonly string[] = [
 
 /** The action kinds the tables' asked routes name. */
 export function askedActions(tables: Pick<ControlSocketTables, 'asked'>): Set<string> {
-  return new Set(Object.values(tables.asked).map((spec) => spec.action));
+  return new Set(Object.values(tables.asked).flatMap((spec) => [spec.action, ...(spec.actionsByInput ?? [])]));
 }
 
 export function defineControlSocketCoverage(scanner: RouteScanner, tables: ControlSocketTables): void {

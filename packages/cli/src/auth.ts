@@ -3,6 +3,8 @@
 // auth login → DCR-register a client (first run only), kick off
 //   the device flow, print user_code + URL, open the browser, poll the
 //   token endpoint, persist refresh_token to ~/.stack/credentials.json.
+//   A run that ends before the approval leaves the code behind, and the
+//   next one goes on with it (pending-sign-in.ts).
 // auth status → read credentials, exchange refresh → access,
 //   call /v1/operators/me, print operator + scope.
 // auth logout → revoke refresh, delete credentials file.
@@ -14,7 +16,7 @@
 // `gcloud`, etc.
 
 import { stdout, stderr, env, platform } from 'node:process';
-import { exit } from './exit.js';
+import { exit, isCliExit } from './exit.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { unlink } from 'node:fs/promises';
@@ -22,6 +24,7 @@ import { readCredentialsFile, withCredentialsLock, writeCredentialsFile } from '
 import { fetchWithTimeout } from '@getstackrun/sdk/timeout';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
+import { clearPendingSignIn, readPendingSignIn, writePendingSignIn, type PendingSignIn, type SignInRequest } from './pending-sign-in.js';
 
 const API_URL = env['STACK_API_URL'] ?? 'https://api.getstack.run';
 const RESOURCE = env['STACK_OAUTH_RESOURCE'] ?? `${API_URL}`;
@@ -191,15 +194,20 @@ async function ensureClientId(creds: Credentials | null): Promise<string> {
   return data.client_id;
 }
 
-async function pollToken(deviceCode: string, clientId: string, intervalSeconds: number): Promise<{ refresh_token: string; access_token: string; scope: string }> {
-  let interval = intervalSeconds * 1000;
-  // Cap total wait at the device code TTL (15 min) — the API will return
-  // expired_token once it lapses, but bail explicitly so the CLI doesn't
-  // loop indefinitely if the API is unreachable.
-  const deadline = Date.now() + 15 * 60 * 1000;
+interface SignInTokens { refresh_token: string; access_token: string; scope: string }
 
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, interval));
+/** The code can no longer be collected: it lapsed, was collected already or is unknown to the API. A new sign-in is the only way on. */
+class DeviceCodeSpentError extends Error {}
+
+async function pollToken(pending: PendingSignIn, askAtOnce: boolean): Promise<SignInTokens> {
+  let interval = pending.interval * 1000;
+  let wait = askAtOnce ? 0 : interval;
+
+  // Ends when the code does — the API will return expired_token once it lapses, but bail explicitly so the CLI doesn't loop
+  // indefinitely if the API is unreachable.
+  while (Date.now() < pending.expires_at) {
+    await new Promise((r) => setTimeout(r, wait));
+    wait = interval;
     let res: Response;
     try {
       res = await fetchWithTimeout(`${API_URL}/oauth/token`, {
@@ -207,8 +215,8 @@ async function pollToken(deviceCode: string, clientId: string, intervalSeconds: 
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
           grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-          device_code: deviceCode,
-          client_id: clientId,
+          device_code: pending.device_code,
+          client_id: pending.client_id,
         }),
       });
     } catch {
@@ -222,27 +230,26 @@ async function pollToken(deviceCode: string, clientId: string, intervalSeconds: 
     if (data.error === 'authorization_pending') continue;
     if (data.error === 'slow_down') {
       interval = Math.min(interval * 2, 60_000);
+      wait = interval;
       continue;
     }
     if (data.error === 'access_denied') throw new Error('user denied the request');
-    if (data.error === 'expired_token') throw new Error(`device code expired — run \`${invokeHint('auth login')}\` again`);
+    if (data.error === 'expired_token') throw new DeviceCodeSpentError(`device code expired — run \`${invokeHint('auth login')}\` again`);
+    if (data.error === 'invalid_grant') throw new DeviceCodeSpentError(`token endpoint: ${stringifyOAuthError(data)}`);
     // Any other error shape — pass through stringifyOAuthError so we never
     // emit "[object Object]" (the 2026-05-11 bug where {error: {code,
     // message}} envelope leaked through the typed `data.error: string`).
     if (data.error || !res.ok) throw new Error(`token endpoint: ${stringifyOAuthError(data)}`);
   }
-  throw new Error('device code expired (CLI timeout)');
+  throw new DeviceCodeSpentError('device code expired (CLI timeout)');
 }
 
-export async function cmdLogin(): Promise<void> {
-  const existing = await readCreds();
-  const clientId = await ensureClientId(existing);
-
-  // Kick off the device flow.
+async function startSignIn(request: SignInRequest): Promise<PendingSignIn> {
+  const clientId = await ensureClientId(await readCreds());
   const deviceRes = await fetchWithTimeout(`${API_URL}/oauth/device/authorize`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: clientId, scope: requestedScope(), resource: RESOURCE }),
+    body: new URLSearchParams({ client_id: clientId, scope: request.scope, resource: request.resource }),
   });
   if (!deviceRes.ok) {
     const data = (await deviceRes.json().catch(() => ({}))) as { error_description?: string; error?: string };
@@ -252,31 +259,68 @@ export async function cmdLogin(): Promise<void> {
   const device = (await deviceRes.json()) as {
     device_code: string;
     user_code: string;
-    verification_uri: string;
     verification_uri_complete: string;
+    expires_in: number;
     interval: number;
   };
+  const pending: PendingSignIn = {
+    ...request,
+    client_id: clientId,
+    device_code: device.device_code,
+    user_code: device.user_code,
+    verification_uri_complete: device.verification_uri_complete,
+    interval: device.interval,
+    expires_at: Date.now() + device.expires_in * 1000,
+  };
+  await writePendingSignIn(CREDS_DIR, pending);
+  return pending;
+}
 
+function printSignIn(pending: PendingSignIn, goingOn: boolean): void {
+  const minutes = Math.max(1, Math.floor((pending.expires_at - Date.now()) / 60_000));
   stdout.write(`
   ${C.bold}STACK CLI sign-in${C.reset}
   ${C.gray}─────────────────${C.reset}
-
+${goingOn ? `
+  Going on with the sign-in you started. If you already approved it, there is nothing more to do.
+` : ''}
   ${C.dim}1.${C.reset} Open this URL in your browser:
-       ${C.cyan}${device.verification_uri_complete}${C.reset}
+       ${C.cyan}${pending.verification_uri_complete}${C.reset}
 
   ${C.dim}2.${C.reset} Confirm this code matches what your browser shows:
-       ${C.bold}${C.green}${device.user_code}${C.reset}
+       ${C.bold}${C.green}${pending.user_code}${C.reset}
 
-  ${C.gray}Waiting for approval...${C.reset}
+  ${C.gray}Waiting for approval. If this command stops first, run it again within ${minutes} minute${minutes === 1 ? '' : 's'}: the same code still works.${C.reset}
 
 `);
+}
 
-  openBrowser(device.verification_uri_complete);
+async function signIn(request: SignInRequest): Promise<{ clientId: string; tokens: SignInTokens }> {
+  const kept = await readPendingSignIn(CREDS_DIR, request);
+  if (kept) {
+    printSignIn(kept, true);
+    try {
+      return { clientId: kept.client_id, tokens: await pollToken(kept, true) };
+    } catch (err) {
+      if (!(err instanceof DeviceCodeSpentError)) throw err;
+      stdout.write(`  ${C.gray}That code can no longer be used. Starting a new sign-in.${C.reset}\n`);
+    }
+  }
+  const pending = await startSignIn(request);
+  printSignIn(pending, false);
+  openBrowser(pending.verification_uri_complete);
+  return { clientId: pending.client_id, tokens: await pollToken(pending, false) };
+}
 
-  let tokens: { access_token: string; refresh_token: string; scope: string };
+export async function cmdLogin(): Promise<void> {
+  let clientId: string;
+  let tokens: SignInTokens;
   try {
-    tokens = await pollToken(device.device_code, clientId, device.interval);
+    ({ clientId, tokens } = await signIn({ api_url: API_URL, resource: RESOURCE, scope: requestedScope() }));
   } catch (err) {
+    if (isCliExit(err)) throw err;
+    // Refused, lapsed or a request the API does not take: the next run starts afresh.
+    await clearPendingSignIn(CREDS_DIR);
     stderr.write(`${C.red}error:${C.reset} ${(err as Error).message}\n`);
     exit(1);
   }
@@ -303,6 +347,7 @@ export async function cmdLogin(): Promise<void> {
     operator_email: operatorEmail,
     scope: tokens.scope,
   });
+  await clearPendingSignIn(CREDS_DIR);
 
   stdout.write(`  ${C.green}✓${C.reset} Signed in${operatorEmail ? ` as ${C.bold}${operatorEmail}${C.reset}` : ''}
   ${C.gray}Credentials saved to ${CREDS_PATH}${C.reset}

@@ -159,6 +159,8 @@ const MADE_AT = Symbol('madeAt');
  */
 export function makeRecords(stream, count, { at = Date.now() + 2000, tag = randomBytes(3).toString('hex'), severities = stream === 'audit' ? ['info', 'warning'] : ['info', 'warning', 'critical'], over = () => ({}) } = {}) {
   const run = (counter += 1);
+  // One reading for the whole batch: read per record, a clock that moved on in between put a later record before an earlier one.
+  const madeAt = Date.now();
   return Array.from({ length: count }, (_, i) => {
     const severity = severities[i % severities.length];
     const id = `${stream === 'security' ? 'sevt' : 'aud'}_${tag}${run}_${String(i).padStart(4, '0')}`;
@@ -167,7 +169,7 @@ export function makeRecords(stream, count, { at = Date.now() + 2000, tag = rando
       ? { ...common, event: 'prompt_injection', fields: { passport_jti: 'pas_conformance', mission_id: i % 2 ? null : 'ms_conformance', message: `Body caught injection ${i}`, metadata: { pattern_id: 'override_ignore_previous', blocked: true }, resolved: false } }
       : { ...common, event: 'proxy.call', fields: { passport_jti: 'pas_conformance', layer: 'vault', outcome: severity === 'info' ? 'success' : 'blocked', error_code: severity === 'info' ? null : 'CONTROL_DENIED', trace_id: `trace_${id}`, entry_hash: `h_${id}` } };
     // The symbol is an own enumerable key, so it survives the spread an `over` makes; it is no member of the record on the wire.
-    return { ...record, ...over(i, record), ...(at > Date.now() ? { [MADE_AT]: Date.now() } : {}) };
+    return { ...record, ...over(i, record), ...(at > madeAt ? { [MADE_AT]: madeAt } : {}) };
   });
 }
 

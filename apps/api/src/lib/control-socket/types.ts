@@ -49,6 +49,8 @@ export type DecisionResult =
       policyRef?: string | null;
       /** Run once the action's outcome is known; see `ActionOutcome`. Hosted checks only. */
       settle?: SettleHook[];
+      /** The review a person approved for exactly this call, spent by it. Hosted checks only. */
+      approvedReview?: string;
     }
   | {
       verdict: 'deny';

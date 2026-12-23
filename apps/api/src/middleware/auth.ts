@@ -58,7 +58,8 @@ declare module 'fastify' {
      * Set true when EITHER:
      *   - the authenticated operator's row has is_platform_staff = true, OR
      *   - the request authenticated via a passport with platform_intent
-     *     and the issuing operator is_platform_staff = true at verify time.
+     *     'staff' and the issuing operator is_platform_staff = true at
+     *     verify time ('monitor' reaches the monitoring routes only).
      * Read by the requirePlatformStaff middleware (mounted on the
      * /v1/admin/* encapsulation scope). Never set by enrollment tickets,
      * agent JWTs, or session JWTs of non-staff operators.
@@ -875,7 +876,9 @@ async function authenticatePlatformPassport(
     if (!operator.is_platform_staff) {
       throw new InvalidApiKeyError();
     }
-    request.isPlatformStaff = true;
+    // Only a staff Passport is platform staff. A monitor Passport reaches the monitoring routes alone
+    // (requirePlatformMonitorOrStaff reads platformPassport), never the rest of /v1/admin.
+    request.isPlatformStaff = platformIntent === 'staff';
     request.isPartner = false; // platform_intent passports never carry partner authority
     request.platformPassport = {
       jti: claims.jti,

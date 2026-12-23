@@ -13,9 +13,10 @@ import type { AccountAgentCallOptions, AccountGovernedOptions } from './accounts
 //     card checkout (`accounts.browser.checkout`), which the customer approves
 //     on their own device.
 //   - `customer_account` (gelato, prodigi, printful, lulu): the supplier charges
-//     the customer's own account there. The order is held (`awaiting_approval`)
-//     until the customer approves it (`approveOrder`). STACK's own money never
-//     pays a supplier.
+//     the customer's own account there. The first order with a supplier, and
+//     every one under `ask_first`, is held (`awaiting_approval`) until the
+//     customer approves it (`approveOrder`); others are placed at once. STACK's
+//     own money never pays a supplier.
 //
 // Refusals and failures surface as a `StackError` whose `code` to branch on is
 // one of MAKING_SUPPLIER_ACCOUNT_REQUIRED (409), MAKING_SUPPLIER_REJECTED
@@ -266,8 +267,8 @@ export class MakingService {
   }
 
   /**
-   * Order a quote. A `customer_account` supplier's order comes back
-   * `awaiting_approval` (202) and waits for the customer's `approveOrder`; a
+   * Order a quote. A `customer_account` supplier's order is `placed`, or comes
+   * back `awaiting_approval` (202) and waits for the customer's `approveOrder`; a
    * `checkout_page` supplier's order comes back with `checkout`, a page to pay
    * on with `accounts.browser.checkout`. Ordering the same quote again returns
    * the same order.

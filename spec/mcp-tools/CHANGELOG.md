@@ -2,6 +2,13 @@
 
 This specification follows semantic versioning applied to the tool catalog (see section 9 of the specification). `tools.json` is regenerated from the code with every change; this file records what a client or integrator needs to know.
 
+## 4.0.0 - 2026-12-23
+
+Tools are removed: a client that calls one of them has to change.
+
+- Removed: the fourteen tools for jobs on STACK's own RentAHuman account: `stack_quote_rentahuman_job`, `stack_post_rentahuman_job`, `stack_list_rentahuman_jobs`, `stack_get_rentahuman_job`, `stack_list_rentahuman_applications`, `stack_decide_rentahuman_application`, `stack_list_rentahuman_conversations`, `stack_read_rentahuman_conversation`, `stack_message_rentahuman_worker`, `stack_list_rentahuman_submissions`, `stack_review_rentahuman_submission`, `stack_pay_rentahuman_worker`, `stack_cancel_rentahuman_job` and `stack_return_rentahuman_unused_funds`. Hiring people runs as a paid tool (`stack_run_account_tool`, provider `rentahuman`).
+- Unchanged: `stack_get_rentahuman`, the customer's own connected RentAHuman key, and `stack_service_tools` and `stack_service_call_tool`, which call RentAHuman through it.
+
 ## 3.3.0 - 2026-12-19
 
 A change to the directory profile as a ChatGPT session, or one whose client cannot be identified, sees it, and new brain titles. No tool is removed or renamed.

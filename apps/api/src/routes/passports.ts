@@ -15,13 +15,19 @@ import {
   pagePassportList,
   type AuthorityReference,
 } from '@stack/shared';
-import { PassportRevokeFlagsError, type PassportRefreshCaller, type PassportRevokeOutcome } from '@stack/vault';
+import {
+  PassportRevokeFlagsError,
+  type PassportIssueCaller,
+  type PassportRefreshCaller,
+  type PassportRevokeOutcome,
+} from '@stack/vault';
 import type { Services } from '../config/services.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { auditCtx } from '../middleware/audit.js';
 import { scopeToCallerAgent } from '../middleware/agent-scope.js';
 import { meterAction, meterPassportUpkeep } from '../middleware/meter.js';
 import { requireRole } from '../middleware/require-role.js';
+import { credentialReachesStaffRoutes } from '../middleware/require-platform.js';
 
 // SDK clients send `reason: null` when no reason was given, so every optional
 // field accepts null as well as absence.
@@ -102,15 +108,35 @@ export function assertPassportIssueActor(
  * key or an agent identity STACK established another way renews its own Passports, and anything else is the owner's
  * credential (a key, a Console session or an OAuth token).
  */
-export function refreshCallerOf(request: {
-  agentId?: string;
-  freshAgentProof?: boolean;
-  passportContext?: { jti: string };
-}): PassportRefreshCaller {
+export function refreshCallerOf(request: CallerFacts): PassportRefreshCaller {
   if (request.passportContext) return { kind: 'passport', jti: request.passportContext.jti };
   if (request.freshAgentProof === true) return { kind: 'agent_key' };
   if (request.agentId) return { kind: 'agent_session' };
-  return { kind: 'owner' };
+  return { kind: 'owner', staff: credentialReachesStaffRoutes(request) };
+}
+
+/**
+ * Who is asking for a new Passport, for the vault's platform Passport rule: a Passport bearer, an agent context (its own
+ * key, a fleet session or any other agent identity) or the owner's credential, with whether that credential itself
+ * reaches the platform-staff routes. Only a staff credential, or an agent listed for monitor Passports, may put
+ * `platform_intent` into a Passport (`assertPlatformIntentIssuer` in the vault).
+ */
+export function issueCallerOf(request: CallerFacts): PassportIssueCaller {
+  if (request.passportContext) {
+    return { kind: 'passport', jti: request.passportContext.jti, agentId: request.agentId ?? '' };
+  }
+  if (request.agentId) return { kind: 'agent', agentId: request.agentId };
+  return { kind: 'owner', staff: credentialReachesStaffRoutes(request) };
+}
+
+interface CallerFacts {
+  agentId?: string;
+  freshAgentProof?: boolean;
+  passportContext?: { jti: string };
+  platformPassport?: unknown;
+  isPlatformStaff?: boolean;
+  memberId?: string;
+  oauthScope?: string;
 }
 
 /** A continuation belongs to the bearer principal, even within one operator. */
@@ -182,7 +208,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
 
     await meterPassportUpkeep(services, request, input.agent_id);
     const signed = await services.fleet.issueFromMission(request.operatorId, input)
-      ?? await services.passport.issue(request.operatorId, input);
+      ?? await services.passport.issue(request.operatorId, input, issueCallerOf(request));
 
     await services.audit.write({
       ctx: auditCtx(request, { agent_id: input.agent_id }),
@@ -430,6 +456,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
         outcome: 'success',
         duration_ms: Date.now() - start,
       });
+      for (const hook of services.registries.passportsRevoked.list()) await hook({ operatorId: request.operatorId, agentId: request.params.agentId });
 
       return { success: true, revoked_count: result.revoked_count };
     },
@@ -479,6 +506,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
       outcome: 'success',
       duration_ms: Date.now() - start,
     });
+    for (const hook of services.registries.passportsRevoked.list()) await hook({ operatorId: request.operatorId, agentId: null });
 
     return { success: true, revoked_count: result.revoked_count };
   });

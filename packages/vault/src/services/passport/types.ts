@@ -190,6 +190,12 @@ export interface PassportServiceDependencies {
   successorSealer?: PassportSuccessorSealer;
   /** How refresh rotation is enforced. Absent: observe, and the anonymous revival of an expired Passport refused. */
   rotation?: PassportRotationSettings;
+  /**
+   * The agents that may hold a platform monitor Passport by their own credential (their key or a Passport of their
+   * own): STACK's own monitoring agent, under the system operator. No agent may ever take a staff Passport by its own
+   * credential. Absent or empty: no agent may take either, and only the platform-staff owner's credential issues one.
+   */
+  platformMonitorAgentIds?: readonly string[];
 }
 
 /** Seals and opens a refresh's successor under the operator and the jti it replaced. */
@@ -219,14 +225,28 @@ export const DEFAULT_PASSPORT_ROTATION: PassportRotationSettings = {
  * Who asked for a refresh, as the API proved it. `owner`: the account's key, a Console session or an OAuth token.
  * `agent_key`: the agent's own signed JWT. `agent_session`: an agent identity STACK established without the Passport
  * (a fleet session, a workload). `passport`: the bearer was a Passport, `jti` its id. `token_exchange`: nothing but
- * the token itself.
+ * the token itself. `staff` on `owner` says the credential itself reaches the platform-staff routes; only then is a
+ * platform Passport renewed by it (absent, as STACK's own callers leave it, it is not).
  */
 export type PassportRefreshCaller =
-  | { kind: 'owner' }
+  | { kind: 'owner'; staff?: boolean }
   | { kind: 'agent_key' }
   | { kind: 'agent_session' }
   | { kind: 'passport'; jti: string }
   | { kind: 'token_exchange' };
+
+/**
+ * Who asked for a Passport to be issued, as the API proved it. Issuance reads it only for a platform Passport
+ * (`intent.platform_intent`), which opens STACK's own `/v1/admin` routes, and refuses one when it is absent.
+ * `owner`: the account's key, a Console session or an OAuth token, with no agent on the request; `staff` is whether
+ * that credential itself reaches the platform-staff routes (the operator is platform staff, no member signed in, and an
+ * OAuth token holds the `admin` scope). `agent`: an agent identity (its signed JWT, a fleet session, a workload, or an
+ * owner credential acting as a Passport's agent). `passport`: the bearer was a Passport.
+ */
+export type PassportIssueCaller =
+  | { kind: 'owner'; staff: boolean }
+  | { kind: 'agent'; agentId: string }
+  | { kind: 'passport'; jti: string; agentId: string };
 
 /** The state every Passport operation reads. Built once by PassportService. */
 export interface PassportContext extends PassportServiceDependencies {

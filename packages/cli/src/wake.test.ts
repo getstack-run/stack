@@ -96,6 +96,21 @@ describe('wake CLI', () => {
     await expect(cmdWake(['rule-add', '--name', 'x', '--source', 'fax'])).rejects.toThrow(/email, sms/);
   });
 
+  it('gives a schedule a command to run on a computer, and takes it away', async () => {
+    const base = ['--name', 'Visit', '--cron', '@hourly', '--task', 'Look around.'];
+    const body = { name: 'Visit', cron: '@hourly', task: 'Look around.' };
+    await cmdWake(['schedule-add', 'agt_1', ...base, '--workspace', 'wsp_1', '--run', 'node visit.mjs --all', '--cwd', '/workspace']);
+    await cmdWake(['schedule-update', 'agt_1', 'wsc_1', ...base, '--no-run']);
+    await cmdWake(['schedule-update', 'agt_1', 'wsc_1', ...base]);
+    expect(calls()).toEqual([
+      ['POST', '/v1/agents/agt_1/wake/schedules', { body: { ...body, run: { workspace_id: 'wsp_1', command: 'node visit.mjs --all', cwd: '/workspace' } } }],
+      ['PUT', '/v1/agents/agt_1/wake/schedules/wsc_1', { body: { ...body, run: null } }],
+      ['PUT', '/v1/agents/agt_1/wake/schedules/wsc_1', { body }],
+    ]);
+    await expect(cmdWake(['schedule-add', 'agt_1', ...base, '--run', 'node visit.mjs'])).rejects.toThrow(/--run <command> and --workspace <id>/);
+    await expect(cmdWake(['schedule-update', 'agt_1', 'wsc_1', ...base, '--no-run', '--run', 'x', '--workspace', 'wsp_1'])).rejects.toThrow(/--no-run/);
+  });
+
   it('prints a signing secret once, with a reminder, and says where to read it when it was not given', async () => {
     const { stderr } = await import('node:process');
     const write = vi.spyOn(stderr, 'write').mockImplementation(() => true);

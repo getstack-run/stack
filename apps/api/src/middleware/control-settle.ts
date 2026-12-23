@@ -26,5 +26,6 @@ async function settle(request: FastifyRequest, statusCode: number): Promise<void
   if (!hooks || hooks.length === 0) return;
   request.controlSettle = undefined as never;
   const handedBack = actionHandedBack(statusCode, request.stackSideUnavailable === true, request.refundAction === true);
-  await runSettle(hooks, { ok: statusCode < 400, handedBack });
+  // A payment says itself whether money went; the status says only how the answer to it ended.
+  await runSettle(hooks, { ok: request.paymentWent ?? statusCode < 400, handedBack });
 }

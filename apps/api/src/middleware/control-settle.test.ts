@@ -36,6 +36,17 @@ async function serve() {
     request.refundAction = true;
     return reply.status(403).send({ error: 'refused' });
   });
+  // A payment says whether money went, whatever the answer's status is.
+  app.get('/failed-run', async (request) => {
+    request.controlSettle = [hook];
+    request.paymentWent = false;
+    return 'the run failed';
+  });
+  app.get('/paid-then-broke', async (request) => {
+    request.controlSettle = [hook];
+    request.paymentWent = true;
+    throw Object.assign(new Error('could not be written down'), { statusCode: 500 });
+  });
   // The action takes a while; a client may hang up before it ends.
   app.get('/slow', async (request) => {
     request.controlSettle = [hook];
@@ -92,6 +103,17 @@ describe('telling an allowed action how it ended', () => {
     expect(await t.call('/refused')).toBe(403);
     await pause(50);
     expect(t.hook.mock.calls).toEqual([[{ ok: false, handedBack: true }]]);
+  });
+
+  it('believes a payment that says whether money went over the status of its answer', async () => {
+    const t = await serve();
+    expect(await t.call('/failed-run')).toBe(200);
+    await pause(50);
+    expect(t.hook.mock.calls).toEqual([[{ ok: false, handedBack: false }]]);
+    t.hook.mockClear();
+    expect(await t.call('/paid-then-broke')).toBe(500);
+    await pause(50);
+    expect(t.hook.mock.calls[0]![0].ok).toBe(true);
   });
 
   it('tells an action whose client hung up, once the action ends, so a lease or a reserved approval is never left behind', async () => {

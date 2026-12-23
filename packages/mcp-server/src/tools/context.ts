@@ -34,6 +34,12 @@ export interface ToolRegistrationOptions {
    * reviewed while the standard profile moves on. Absent: the directory registers the tool as the standard does.
    */
   forDirectory?: { description?: string; shape?: z.ZodRawShape };
+  /**
+   * What a session that is never asked for an agent's Passport registers instead, for a tool that requires one: the server
+   * obtains the Passport of the agent of the call's `account_id`, which the shape must therefore have, and the shape has no
+   * `passport_token`. Absent: the session's own shape without `passport_token`, and its own text.
+   */
+  withoutPassport?: { description?: string; shape?: z.ZodRawShape };
 }
 
 /** What a tool handler may call. Handlers hold no business logic: they proxy to the REST API. */

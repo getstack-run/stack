@@ -115,6 +115,11 @@ export const env = resettableConfig(() => checked({
   // id on an install, which has none.
   STACK_SYSTEM_OPERATOR_ID: optional('STACK_SYSTEM_OPERATOR_ID', ''),
 
+  // The agents (comma-separated `agt_` ids, under the system operator) that may take a platform monitor Passport with
+  // their own key. Empty (the default): no agent may; only the platform-staff owner's own credential issues a platform
+  // Passport. No agent ever takes a staff one by its own credential. An entry that is not an agent id refuses to start.
+  STACK_PLATFORM_MONITOR_AGENT_IDS: optional('STACK_PLATFORM_MONITOR_AGENT_IDS', ''),
+
   // Passport refresh rotation (apps/api/src/config/passport-rotation.ts). `observe` (default) or `enforce`; and
   // whether the token exchange may renew an expired Passport, `refuse` (default) or `allow`. Any other value refuses
   // to start.

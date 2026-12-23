@@ -432,11 +432,14 @@ function surfaceCheck(policy: PolicyDefinition, call: PolicyCall): Refusal | nul
       }
       return null;
     }
+    case 'rentahuman.post':
+    case 'rentahuman.pay':
     case 'tool.run': {
       const list = surfaces.tools.allowed;
-      if (!list) return null;
-      const provider = str(call.target['provider']);
       const endpoint = str(call.target['endpoint']);
+      // Hiring runs as a paid tool, so the list of allowed tools holds for it. A call that names no endpoint is no tool.
+      if (!list || (call.action !== 'tool.run' && endpoint === null)) return null;
+      const provider = str(call.target['provider']);
       if (!provider || !list.some((p) => nameMatches(p, provider) || (endpoint !== null && nameMatches(p, `${provider}/${endpoint}`)))) {
         return refuse('deny', 'tools', 'allowed', 'tool_not_allowed', 'This tool is not on the list your controls allow.', { allowed_entries: list.length });
       }

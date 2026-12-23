@@ -202,7 +202,7 @@ export interface MissionView {
   paused_at: Date | null;
   paused_cap: MissionCapName | null;
   paused_service: string | null;
-  /** What the owner pre-approved of the Mission's print-on-demand orders, in cents across all of them; null: none. */
+  /** Retired: a total of print-on-demand orders the owner once pre-approved. The API takes only null. */
   making_orders_up_to_cents: number | null;
   baseline_profile: Record<string, unknown> | null;
   expected_output_shape: Record<string, unknown> | null;
@@ -266,7 +266,7 @@ export interface OpenInput {
   /** `day`: the money cap is what the Mission may spend in one day of cap_time_zone (default UTC). */
   coverage_cap_period?: CoverageCapPeriod;
   cap_time_zone?: string;
-  /** What the owner pre-approves of the Mission's print-on-demand orders, in cents; set only by the owner or an admin. */
+  /** Retired; the API takes only null. */
   making_orders_up_to_cents?: number | null;
   /**
    * Who this Mission may send to, for the policy send rules that leave their recipients to each Mission

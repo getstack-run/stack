@@ -3,6 +3,7 @@ import { PassportSigner } from '../crypto/passport-signer.js';
 import { PassportService } from './passport-service.js';
 import { passportTestWiring } from './passport-service.test-support.js';
 import { ForbiddenError } from '@stack/shared';
+import type { PassportIssueCaller, PassportRefreshCaller } from './passport/types.js';
 
 /**
  * (auth refactor) — passport-service issuance / delegation
@@ -22,6 +23,11 @@ import { ForbiddenError } from '@stack/shared';
  *   T6: refresh of a platform passport AFTER the issuer's
  *       is_platform_staff was revoked → returned passport drops
  *       platform_intent (downgrade to operator-scoped).
+ *   T8: the caller decides too: a platform passport is issued only for
+ *       the platform-staff owner's own credential, or for an agent the
+ *       deployment lists for 'monitor' asking for itself. An agent's own
+ *       key, a Passport, a member or a caller the API did not classify is
+ *       refused, and so is a renewal by any of them.
  *
  * The tests stub the repositories — we're not exercising DB queries,
  * just the service-level invariants. The auth-middleware-level
@@ -32,6 +38,8 @@ import { ForbiddenError } from '@stack/shared';
 const SYSTEM_OP = 'op_stack_system';
 const STAFF_OP = 'op_staff_other';
 const REGULAR_OP = 'op_regular';
+/** The platform-staff operator's own key or owner session, as the API classifies it. */
+const STAFF_OWNER: PassportIssueCaller = { kind: 'owner', staff: true };
 
 const ACTIVE_AGENT = {
   id: 'agt_test',
@@ -117,7 +125,7 @@ describe('PassportService — platform_intent issuance gate', () => {
           services: [],
           platform_intent: 'staff',
         },
-      }),
+      }, STAFF_OWNER),
     ).rejects.toThrow(ForbiddenError);
   });
 
@@ -143,7 +151,7 @@ describe('PassportService — platform_intent issuance gate', () => {
           services: [],
           platform_intent: 'monitor',
         },
-      }),
+      }, STAFF_OWNER),
     ).rejects.toThrow(ForbiddenError);
   });
 
@@ -168,7 +176,7 @@ describe('PassportService — platform_intent issuance gate', () => {
         services: [],
         platform_intent: 'monitor',
       },
-    });
+    }, STAFF_OWNER);
     expect(signed.token).toBeTruthy();
     // Re-decode and confirm the claim survived.
     const verified = await signer.verify(signed.token);
@@ -198,7 +206,7 @@ describe('PassportService — platform_intent issuance gate', () => {
           platform_intent: 'staff',
           will_delegate: true,
         },
-      }),
+      }, STAFF_OWNER),
     ).rejects.toThrow(ForbiddenError);
   });
 
@@ -224,7 +232,7 @@ describe('PassportService — platform_intent issuance gate', () => {
           services: [],
           platform_intent: 'monitor',
         },
-      }),
+      }, STAFF_OWNER),
     ).rejects.toThrow(ForbiddenError);
   });
 
@@ -259,4 +267,118 @@ describe('PassportService — platform_intent issuance gate', () => {
     const verified = await signer.verify(signed.token);
     expect(verified.stk.platform_intent).toBeUndefined();
   });
+});
+
+describe('PassportService — who may hold a platform Passport (T8)', () => {
+  const MONITOR_AGENT = 'agt_monitor';
+  let signer: PassportSigner;
+  beforeAll(async () => {
+    signer = new PassportSigner();
+    await signer.init();
+  });
+
+  function serviceFor(operator: { id: string; is_platform_staff: boolean }, monitorAgents: string[] = []) {
+    const stubs = makeServiceFor(operator);
+    return new PassportService(
+      stubs.passportRepo,
+      stubs.agentRepo,
+      stubs.serviceRepo,
+      signer,
+      stubs.redis,
+      stubs.operatorRepo,
+      SYSTEM_OP,
+      stubs.db,
+      { ...passportTestWiring().dependencies, platformMonitorAgentIds: monitorAgents },
+    );
+  }
+
+  const platformInput = (agentId: string, platform: 'staff' | 'monitor') => ({
+    agent_id: agentId,
+    intent: { summary: 'platform', services: [], platform_intent: platform },
+  });
+
+  const refusedIssuers: Array<[string, PassportIssueCaller | undefined]> = [
+    ['no caller (a path the API did not classify)', undefined],
+    ['the owner credential that does not reach the staff routes (a member, an OAuth token without admin)', { kind: 'owner', staff: false }],
+    ["the agent's own credential", { kind: 'agent', agentId: 'agt_test' }],
+    ['a Passport bearer', { kind: 'passport', jti: 'ppt_x', agentId: 'agt_test' }],
+  ];
+
+  for (const [label, caller] of refusedIssuers) {
+    it(`refuses staff for ${label}, even on the staff system operator`, async () => {
+      const service = serviceFor({ id: SYSTEM_OP, is_platform_staff: true });
+      await expect(service.issue(SYSTEM_OP, platformInput('agt_test', 'staff'), caller)).rejects.toThrow(ForbiddenError);
+    });
+    it(`refuses monitor for ${label}`, async () => {
+      const service = serviceFor({ id: SYSTEM_OP, is_platform_staff: true });
+      await expect(service.issue(SYSTEM_OP, platformInput('agt_test', 'monitor'), caller)).rejects.toThrow(ForbiddenError);
+    });
+  }
+
+  it('refuses staff for the listed monitor agent asking with its own credential', async () => {
+    const service = serviceFor({ id: SYSTEM_OP, is_platform_staff: true }, [MONITOR_AGENT]);
+    await expect(
+      service.issue(SYSTEM_OP, platformInput(MONITOR_AGENT, 'staff'), { kind: 'agent', agentId: MONITOR_AGENT }),
+    ).rejects.toThrow(ForbiddenError);
+  });
+
+  it('refuses monitor for an agent that is not listed, and for a listed one asking for another agent', async () => {
+    const service = serviceFor({ id: SYSTEM_OP, is_platform_staff: true }, [MONITOR_AGENT]);
+    await expect(
+      service.issue(SYSTEM_OP, platformInput('agt_test', 'monitor'), { kind: 'agent', agentId: 'agt_test' }),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      service.issue(SYSTEM_OP, platformInput('agt_test', 'monitor'), { kind: 'agent', agentId: MONITOR_AGENT }),
+    ).rejects.toThrow(ForbiddenError);
+  });
+
+  it('refuses a listed monitor agent its Passport through a Passport bearer', async () => {
+    const service = serviceFor({ id: SYSTEM_OP, is_platform_staff: true }, [MONITOR_AGENT]);
+    await expect(
+      service.issue(SYSTEM_OP, platformInput(MONITOR_AGENT, 'monitor'), { kind: 'passport', jti: 'ppt_x', agentId: MONITOR_AGENT }),
+    ).rejects.toThrow(ForbiddenError);
+  });
+
+  it('issues monitor to the listed agent asking for itself, on the system operator only', async () => {
+    const service = serviceFor({ id: SYSTEM_OP, is_platform_staff: true }, [MONITOR_AGENT]);
+    const signed = await service.issue(SYSTEM_OP, platformInput(MONITOR_AGENT, 'monitor'), { kind: 'agent', agentId: MONITOR_AGENT });
+    expect((await signer.verify(signed.token)).stk.platform_intent).toBe('monitor');
+
+    const other = serviceFor({ id: STAFF_OP, is_platform_staff: true }, [MONITOR_AGENT]);
+    await expect(
+      other.issue(STAFF_OP, platformInput(MONITOR_AGENT, 'monitor'), { kind: 'agent', agentId: MONITOR_AGENT }),
+    ).rejects.toThrow(ForbiddenError);
+  });
+
+  it('issues staff for the staff owner credential', async () => {
+    const service = serviceFor({ id: STAFF_OP, is_platform_staff: true });
+    const signed = await service.issue(STAFF_OP, platformInput('agt_test', 'staff'), STAFF_OWNER);
+    expect((await signer.verify(signed.token)).stk.platform_intent).toBe('staff');
+  });
+
+  it('refuses to start with a monitor list that holds something other than agent ids', () => {
+    expect(() => serviceFor({ id: SYSTEM_OP, is_platform_staff: true }, ['op_stack_system'])).toThrow();
+    expect(() => serviceFor({ id: SYSTEM_OP, is_platform_staff: true }, [''])).toThrow();
+  });
+
+  const refusedRenewals: Array<[string, PassportRefreshCaller | undefined, 'staff' | 'monitor', string[]]> = [
+    ['no caller', undefined, 'staff', []],
+    ['an owner credential that does not reach the staff routes', { kind: 'owner', staff: false }, 'staff', []],
+    ["the agent's own key", { kind: 'agent_key' }, 'staff', []],
+    ['an agent session', { kind: 'agent_session' }, 'staff', []],
+    ['the Passport itself', { kind: 'passport', jti: 'self' }, 'staff', []],
+    ['a token exchange', { kind: 'token_exchange' }, 'staff', []],
+    ["a listed monitor agent's key renewing staff", { kind: 'agent_key' }, 'staff', ['agt_test']],
+    ["an unlisted agent's key renewing monitor", { kind: 'agent_key' }, 'monitor', []],
+    ['a token exchange of a listed monitor', { kind: 'token_exchange' }, 'monitor', ['agt_test']],
+  ];
+
+  for (const [label, caller, platform, listed] of refusedRenewals) {
+    it(`refuses to renew a ${platform} Passport for ${label}`, async () => {
+      const service = serviceFor({ id: SYSTEM_OP, is_platform_staff: true }, listed);
+      const signed = await service.issue(SYSTEM_OP, platformInput('agt_test', platform), STAFF_OWNER);
+      const asked = caller?.kind === 'passport' ? { kind: 'passport' as const, jti: signed.jti } : caller;
+      await expect(service.refresh(SYSTEM_OP, signed.token, undefined, asked)).rejects.toThrow(ForbiddenError);
+    });
+  }
 });

@@ -137,6 +137,8 @@ export interface StackMcpHttpServerOptions {
   fetchImpl?: typeof fetch;
   now?: () => number;
   sessionIdleTtlMs?: number;
+  /** How long the tool groups a principal switched on are remembered; see `DEFAULT_LOADED_GROUPS_TTL_MS`. */
+  toolGroupsMemoryTtlMs?: number;
   sessionSweepIntervalMs?: number;
   authValidationTimeoutMs?: number;
   maxSessionsPerBearer?: number;

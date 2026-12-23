@@ -12,7 +12,7 @@
 //   GET    /v1/missions/:id/dossiers — list dossier history
 //   GET    /v1/missions             — list missions for operator (filterable; `?status=paused` is the owner's reviews)
 //   POST   /v1/missions/:id/review  — the owner's decision on a Mission a cap paused: raise, continue or close
-//   PUT    /v1/missions/:id/making-allowance — the owner's pre-approval of the Mission's print-on-demand orders
+//   PUT    /v1/missions/:id/making-allowance — retired: null clears an old total of pre-approved print orders
 //
 // Opening a mission is never metered.
 //
@@ -64,10 +64,7 @@ export const OpenBody = z.object({
    * what the Mission may spend in one day, ending at midnight in `cap_time_zone` (IANA, default UTC).
    */
   ...MissionLimitBehaviorInput,
-  /**
-   * What the owner pre-approves of the Mission's print-on-demand orders, in cents across all of them: an order that
-   * fits in what is left is approved without asking. Only the owner or an admin sets it; an agent may not.
-   */
+  /** Retired: an amount is refused (`refuseMakingAllowance`), null is taken. */
   making_orders_up_to_cents: MakingOrdersAllowance.optional(),
   expires_in_seconds: z.number().int().positive().optional(),
   /**
@@ -217,13 +214,14 @@ export function recipientPinsHash(pins: RecipientPin[] | null): string | undefin
 }
 
 /**
- * An agent never pre-approves its own spending: the making allowance is set by the owner or an admin, at open or on a
- * running Mission, and an agent's open that names one is refused.
+ * A total of print orders pre-approved on a Mission is retired: one rule decides every payment. An amount is
+ * refused rather than taken and ignored, so nobody relies on a limit that does nothing. Null clears an old one.
  */
-function assertAllowanceSetter(request: FastifyRequest, body: { making_orders_up_to_cents?: number | null | undefined }): void {
-  if (body.making_orders_up_to_cents === undefined) return;
-  if (request.agentId) throw new ForbiddenError('Only the owner or an admin can pre-approve a Mission\'s making orders.');
-  requireRole(request, 'admin');
+function refuseMakingAllowance(body: { making_orders_up_to_cents?: number | null | undefined }): void {
+  if (body.making_orders_up_to_cents === undefined || body.making_orders_up_to_cents === null) return;
+  throw new InvalidRequestError(
+    'Pre-approving a total of print orders on a Mission is no longer available. When you trust your agents, the first order with a supplier asks you and later ones go through; an order above the amount you chose to be asked about always asks. Send null to clear an old total.',
+  );
 }
 
 /** OpenBody → MissionService.open input. Shared by POST /v1/missions and the operator path of POST /v1/missions/start. */
@@ -292,7 +290,7 @@ export async function startOperatorMission(services: Services, request: FastifyR
     ...(input.passport?.authority_binding_ids !== undefined ? { authority_binding_ids: input.passport.authority_binding_ids } : {}),
   });
   const agentId = (await resolveOpenAgent(services, request, input.agent_id))!;
-  assertAllowanceSetter(request, input.mission);
+  refuseMakingAllowance(input.mission);
   // A fleet member gets its Mission and Passport from its fleet policy only.
   await services.fleet.assertUnboundIssue(request.operatorId, agentId);
   await assertOwnBaselinePassport(services, request, input.mission.passport_jti, agentId);
@@ -415,7 +413,7 @@ export function registerMissionsRoutes(app: FastifyInstance, services: Services)
     // agent task is billed once. The fleet branch above stays metered
     // because fleet.start issues that passport in the same call.
     const assignedAgentId = await resolveOpenAgent(services, request, body.agent_id);
-    assertAllowanceSetter(request, body);
+    refuseMakingAllowance(body);
     await assertOwnBaselinePassport(services, request, body.passport_jti, assignedAgentId);
 
     const pins = await missionRecipientPins(services, request.operatorId, assignedAgentId, body);
@@ -564,28 +562,26 @@ export function registerMissionsRoutes(app: FastifyInstance, services: Services)
     },
   );
 
-  // PUT /v1/missions/:id/making-allowance — what the owner pre-approves of the Mission's print-on-demand orders, in cents
-  // across all of them (null: none). The owner or an admin; an agent never pre-approves its own spending, but the agent the
-  // Mission was opened for may ask for it (`lib/agent-request.ts`), and a person always approves. Not metered.
+  // PUT /v1/missions/:id/making-allowance — retired: null clears an old total, an amount is refused. The owner or an admin, or
+  // the agent the Mission was opened for, which a person always approves (`lib/agent-request.ts`). Not metered.
   app.put<{ Params: { id: string } }>(
     '/v1/missions/:id/making-allowance',
     { preHandler: [auth, ownerAdminOrAgentRequest] },
     async (request) => {
       const body = SetMissionMakingAllowanceInput.parse(request.body);
+      refuseMakingAllowance(body);
       if (request.agentId !== undefined) {
         const own = await ownMissionOfAgent(request, request.params.id);
         await admitAgentRequest(services, request, {
           kind: 'mission.making_allowance',
           agentId: own.assigned_agent_id,
-          what: body.making_orders_up_to_cents === null
-            ? `no pre-approved making orders on its Mission ${request.params.id}`
-            : `pre-approving its making orders on its Mission ${request.params.id} up to ${(body.making_orders_up_to_cents / 100).toFixed(2)} in all`,
-          payload: { mission_id: request.params.id, making_orders_up_to_cents: body.making_orders_up_to_cents },
+          what: `no pre-approved making orders on its Mission ${request.params.id}`,
+          payload: { mission_id: request.params.id, making_orders_up_to_cents: null },
           alwaysAsk: true,
         });
       }
       const start = Date.now();
-      const view = await services.mission.setMakingAllowance(request.params.id, request.operatorId, body.making_orders_up_to_cents);
+      const view = await services.mission.setMakingAllowance(request.params.id, request.operatorId, null);
       await services.audit.write({
         ctx: auditCtx(request, {}),
         layer: 'vault',

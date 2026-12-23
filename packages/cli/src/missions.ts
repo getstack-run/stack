@@ -428,7 +428,7 @@ async function cmdReview(missionId: string, args: string[], json: boolean): Prom
   printRecord({ mission_id: result.mission_id, decision: result.decision, agent_told: result.result });
 }
 
-/** What the owner pre-approves of a running Mission's print-on-demand orders, in cents across all of them. */
+/** Retired: the API refuses an amount; `--none` clears an old total. */
 async function cmdMakingAllowance(missionId: string, args: string[], json: boolean): Promise<void> {
   const none = takeFlag(args, '--none') === true;
   const cents = parseIntFlag(takeFlag(args, '--cents'), 'cents');

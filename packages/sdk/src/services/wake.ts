@@ -34,6 +34,8 @@ export type DecisionItemKind =
   | 'intent_approval' | 'fleet_review' | 'control_review' | 'authority_request' | 'proxy_operation' | 'dropoff' | 'mission_review'
   | 'card_purchase' | 'making_order' | 'letter' | 'post_action' | 'skill_invocation' | 'website_hostname';
 export type WakeChannel = 'mcp' | 'webhook' | 'mission';
+/** How a wake was delivered: a channel, or `computer`, a schedule's command started on the agent's computer. */
+export type WakeDeliveredVia = WakeChannel | 'computer';
 export type WakeStatus = 'pending' | 'delivered' | 'acknowledged' | 'refused' | 'expired';
 export type WakeQuietMode = 'hold' | 'drop';
 
@@ -133,6 +135,30 @@ export interface WakeRule {
   updated_at: string;
 }
 
+/** A command a schedule runs on the agent's computer. */
+export interface WakeScheduleRun {
+  /** One of the agent's own account's workspaces. */
+  workspace_id: string;
+  /** Runs without STACK access of its own and gets the schedule's task as STACK_WAKE_TASK. Put no key in it. */
+  command: string;
+  /** The folder it runs in. */
+  cwd?: string;
+}
+
+/**
+ * How a schedule's last command went. `running`: started, or being started. `stopped`: the computer was turned off before
+ * it ended. `not_started`: `error_code` says why.
+ */
+export interface WakeScheduleLastRun {
+  status: 'running' | 'succeeded' | 'failed' | 'stopped' | 'not_started';
+  workspace_id: string;
+  command_id: string | null;
+  started_at: string;
+  ended_at: string | null;
+  exit_code: number | null;
+  error_code: string | null;
+}
+
 export interface WakeScheduleInput {
   name: string;
   /** Five fields (minute hour day-of-month month day-of-week) or @hourly, @daily, @weekly, @monthly. No more often than every 5 minutes. */
@@ -141,6 +167,11 @@ export interface WakeScheduleInput {
   time_zone?: string | null;
   task: string;
   enabled?: boolean;
+  /**
+   * Switch the agent's computer on at each fire and start this there. Left out when replacing a schedule, what it runs
+   * stays; null removes it.
+   */
+  run?: WakeScheduleRun | null;
 }
 
 export interface WakeSchedule {
@@ -154,6 +185,10 @@ export interface WakeSchedule {
   effective_time_zone: string;
   task: string;
   enabled: boolean;
+  /** What it runs on the agent's computer; null when it only wakes the agent. */
+  run: { workspace_id: string; command: string; cwd: string | null } | null;
+  /** How the last command went; null when none has run. */
+  last_run: WakeScheduleLastRun | null;
   next_fire_at: string | null;
   last_fire_at: string | null;
   created_at: string;
@@ -235,7 +270,7 @@ export interface Wake {
   held_for_quiet: boolean;
   not_before: string;
   attempts: number;
-  delivered_via: WakeChannel | null;
+  delivered_via: WakeDeliveredVia | null;
   delivered_at: string | null;
   acknowledged_at: string | null;
   refusal_code: string | null;

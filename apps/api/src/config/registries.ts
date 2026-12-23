@@ -138,6 +138,8 @@ export interface DropoffAttachmentHandler {
  * Told once a deposit has committed: the work is there to collect. A deployment uses it for what happens when an agent
  * is handed something (STACK wakes the agents it names). A hook that throws is logged and never fails the deposit.
  */
+export type PassportsRevokedHook = (event: { operatorId: string; agentId: string | null }) => Promise<void>;
+
 export type DropoffDepositedHook = (event: {
   operatorId: string;
   dropoffId: string;
@@ -217,6 +219,11 @@ export class EngineRegistries {
    * The engine has none; STACK's deployment registers its `decision` wake-up.
    */
   readonly decisionReached = new SealedList<DecisionReachedHook>('decision hooks');
+  /**
+   * Told when an owner revoked every Passport of an agent (`agentId`), or of the whole account (null): what the deployment does for
+   * an agent without a Passport stops too. A hook that throws fails the request, which is safe to repeat. The engine has none.
+   */
+  readonly passportsRevoked = new SealedList<PassportsRevokedHook>('Passport revocation hooks');
   /** Finds who wrote a message an agent received, for a Mission that replies to them. */
   readonly messageSenders = new SealedList<MessageSenderResolver>('message sender resolvers');
   /**
@@ -259,6 +266,7 @@ export class EngineRegistries {
       this.dropoffAttachments,
       this.dropoffDeposited,
       this.decisionReached,
+      this.passportsRevoked,
       this.messageSenders,
       this.accessGates,
       this.outputDeliveries,
