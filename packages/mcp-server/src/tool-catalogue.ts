@@ -19,6 +19,7 @@ import type { McpProfile, StackToolAnnotation } from './tool-annotations.js';
 import { directoryApprovalSentence } from './tool-approval.js';
 import { toolInputSchema } from './tool-arguments.js';
 import type { ToolContext, ToolRegistrar, ToolRegistrationOptions } from './tools/context.js';
+import { CONTROLS_FEATURE_SENTENCE, CONTROLS_FEATURE_SENTENCE_CHATGPT } from './tools/shared.js';
 
 /**
  * The tools of a server, built once per process for each tool set and shared by every session of it.
@@ -207,11 +208,13 @@ function buildCatalogue(
       cb: ToolCallback<Args>,
       options?: ToolRegistrationOptions,
     ): void {
-      const annotation = moduleAnnotations[name];
-      if (!annotation) throw new Error(`MCP tool ${name} has no annotation entry`);
+      const ownAnnotation = moduleAnnotations[name];
+      if (!ownAnnotation) throw new Error(`MCP tool ${name} has no annotation entry`);
       if (profile === 'directory' && (Object.hasOwn(directoryExcluded, name) || directoryHidden.has(name))) return;
       const forDirectory = profile === 'directory' ? options?.forDirectory : undefined;
-      let inputSchema: z.ZodRawShape = forDirectory?.shape ?? shape;
+      const forChatgpt = withoutPassport ? options?.forChatgpt : undefined;
+      const annotation: StackToolAnnotation = { ...ownAnnotation, ...forChatgpt?.annotations };
+      let inputSchema: z.ZodRawShape = forChatgpt?.shape ?? forDirectory?.shape ?? shape;
       let handler = cb as unknown as (args: unknown, extra: unknown) => unknown;
       let ownText: string | undefined;
       let withoutArgumentSentence = false;
@@ -228,11 +231,13 @@ function buildCatalogue(
           handler = actingAsAccountAgent(handler);
         }
       }
-      const fullDescription = ownText
+      const fullDescription = forChatgpt?.description
+        ?? ownText
         ?? forDirectory?.description
         ?? (profile === 'directory' ? directoryDescriptions[name] : undefined)
         ?? description;
-      const baseDescription = withoutArgumentSentence ? fullDescription.replace(PASSPORT_ARGUMENT_SENTENCE, '') : fullDescription;
+      const withoutArgument = withoutArgumentSentence ? fullDescription.replace(PASSPORT_ARGUMENT_SENTENCE, '') : fullDescription;
+      const baseDescription = withoutPassport ? withoutArgument.replace(CONTROLS_FEATURE_SENTENCE, CONTROLS_FEATURE_SENTENCE_CHATGPT) : withoutArgument;
       // A directory lists how approval works in the tool itself: one sentence for each tool that is not read-only.
       const approvalSentence = profile === 'directory' && !annotation.readOnlyHint ? directoryApprovalSentence(name, approvalRows) : undefined;
       const registeredDescription = approvalSentence ? `${baseDescription} ${approvalSentence}` : baseDescription;

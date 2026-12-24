@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import type { ApiFn, ApiRawFn } from '../api-client.js';
 import type { DirectoryClientKind } from '../directory-policy.js';
 import type { ToolGroupsLoaded } from '../exposure.js';
+import type { StackToolAnnotation } from '../tool-annotations.js';
 
 /**
  * The registration surface a tool module sees. createStackMcpServer builds it:
@@ -34,6 +35,12 @@ export interface ToolRegistrationOptions {
    * reviewed while the standard profile moves on. Absent: the directory registers the tool as the standard does.
    */
   forDirectory?: { description?: string; shape?: z.ZodRawShape };
+  /**
+   * What a ChatGPT session (or one whose client cannot be identified) registers instead, over `forDirectory`: OpenAI reviews
+   * each tool's text, arguments and hints by its own rules, and Claude's directory keeps what it reviewed. The hints given
+   * here replace the tool's own. `passport_token` is still taken out of the shape, as for every tool of such a session.
+   */
+  forChatgpt?: { description?: string; shape?: z.ZodRawShape; annotations?: Partial<Pick<StackToolAnnotation, 'readOnlyHint' | 'destructiveHint' | 'openWorldHint'>> };
   /**
    * What a session that is never asked for an agent's Passport registers instead, for a tool that requires one: the server
    * obtains the Passport of the agent of the call's `account_id`, which the shape must therefore have, and the shape has no

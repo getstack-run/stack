@@ -55,6 +55,12 @@ export function registerPartnersTools(server: ToolRegistrar, ctx: ToolContext): 
       return toolJson(safeProvisioningMetadata(result,
         ['account_id', 'external_ref', 'billing', 'status', 'created', 'created_at']));
     },
+    {
+      forChatgpt: {
+        description: "Open an account for one of the partner's customers, under the partner's own reference. The account is separate from the partner's: its own audit chain, signing key, webhooks and usage. It costs money: the first month is taken from the partner's STACK balance as the account opens, with the first month of controls when controls is true, and it is charged monthly until the account is revoked or released. A balance that cannot cover it refuses the call and no account is made. Repeating the call with the same external_ref returns the account that exists (created: false). Fails with TENANT_LIMIT_REACHED when the account cap is reached. Takes and holds no personal details of the customer. Returns account_id, external_ref, billing, status, created and created_at.",
+        annotations: { destructiveHint: true },
+      },
+    },
   );
 
   server.tool(
@@ -118,6 +124,11 @@ export function registerPartnersTools(server: ToolRegistrar, ctx: ToolContext): 
     async ({ account_id, ...body }) => {
       const result = await api('POST', `/v1/partner/accounts/${encodeURIComponent(account_id)}/release`, body);
       return toolJson(result);
+    },
+    {
+      forChatgpt: {
+        description: "Hand an account over to its customer when the relationship ends. The customer is emailed a claim link and takes the account over there; until they finish, the account stays the partner's. When they do, the account moves to them with its agents, pieces and record, the partner's access, key and billing for it end, and what the partner set up in it is removed: service connections, the Stripe key (its payment links are turned off at Stripe first), chat approvers, bot tokens, webhook addresses and secrets. This cannot be undone once the customer has claimed the account. A claim that is not completed in time leaves the account with the partner, and the release reads 'returned'. Without email the link goes to the one customer invited to the account (RELEASE_EMAIL_REQUIRED otherwise). Repeating the call inside ten minutes returns the pending release and sends no second email. stack_partner_get_release says where it stands, and stack_partner_cancel_release stops it before it is claimed.",
+      },
     },
   );
 

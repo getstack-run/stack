@@ -145,6 +145,10 @@ export class ToolSetController {
    * call), as before for the directory profile, whose sessions are always a person's and have always been offered them.
    * It narrows by pieces and by the owner-only tools like any session, and never lists more than the profile registers.
    *
+   * `everyPiece`: a tool of a piece that is not switched on is listed too. For a ChatGPT session: ChatGPT offers people only the
+   * tools its scan of the server saw and passed, and the scan signs in to one account, so a tool of a piece that account does
+   * not have would be missing for everybody. Listing is not permission: the API still refuses a call the account cannot make.
+   *
    * `groups`: list the core and load the rest by group (`ToolGroupPolicy`). Absent: every tool the rules list is listed,
    * and the loader is not. `initialGroups` are on from the start (the groups in the URL the client connected with);
    * `connectUrl` is that URL without its query, which the loader's answer uses to say how to keep the tools.
@@ -154,7 +158,7 @@ export class ToolSetController {
   constructor(
     private readonly audience: McpToolSession['audience'],
     pieces: Iterable<string>,
-    private readonly options: { agentToolsToOwner?: boolean; groups?: ToolGroupPolicy; initialGroups?: Iterable<string>; connectUrl?: string; onGroupsLoaded?: (groups: readonly string[]) => void } = {},
+    private readonly options: { agentToolsToOwner?: boolean; everyPiece?: boolean; groups?: ToolGroupPolicy; initialGroups?: Iterable<string>; connectUrl?: string; onGroupsLoaded?: (groups: readonly string[]) => void } = {},
   ) {
     this.pieces = new Set(pieces);
     // Groups the client asked for when it connected: on from the first list, and still subject to every rule.
@@ -163,9 +167,11 @@ export class ToolSetController {
 
   /** Whether a tool is listed for the session by who is connected and which pieces are on, whatever groups are loaded. */
   listed(exposure: McpToolListing): boolean {
-    const view = this.options.agentToolsToOwner && exposure.audience === 'agent' && this.audience === 'owner'
-      ? { ...exposure, audience: 'both' as const }
-      : exposure;
+    const view = {
+      ...exposure,
+      ...(this.options.agentToolsToOwner && exposure.audience === 'agent' && this.audience === 'owner' ? { audience: 'both' as const } : {}),
+      ...(this.options.everyPiece ? { pieces: [] } : {}),
+    };
     return isToolListed(view, { audience: this.audience, pieces: this.pieces });
   }
 

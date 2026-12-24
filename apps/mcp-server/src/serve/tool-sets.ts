@@ -27,7 +27,7 @@ const forwardedClientOf = (signed: (() => string | undefined) | undefined): { fo
 export async function createSessionToolSet(
   source: ToolSetSource,
   store: ToolPiecesStore,
-  session: { principal: string; apiUrl: string; bearer: string | (() => string); fetchImpl: typeof fetch; timeoutMs: number; audience: 'agent' | 'owner'; agentToolsToOwner?: boolean; groups?: ToolGroupPolicy; initialGroups?: readonly string[]; onGroupsLoaded?: (groups: readonly string[]) => void; connectUrl?: string; logger?: Pick<Console, 'error'>; forwardedClient?: () => string | undefined },
+  session: { principal: string; apiUrl: string; bearer: string | (() => string); fetchImpl: typeof fetch; timeoutMs: number; audience: 'agent' | 'owner'; agentToolsToOwner?: boolean; everyPiece?: boolean; groups?: ToolGroupPolicy; initialGroups?: readonly string[]; onGroupsLoaded?: (groups: readonly string[]) => void; connectUrl?: string; logger?: Pick<Console, 'error'>; forwardedClient?: () => string | undefined },
 ): Promise<SessionToolSet> {
   const read = () => source.read({ apiUrl: session.apiUrl, bearer: typeof session.bearer === 'function' ? session.bearer() : session.bearer, fetchImpl: session.fetchImpl, timeoutMs: session.timeoutMs, ...(session.logger ? { logger: session.logger } : {}), ...forwardedClientOf(session.forwardedClient) });
   let rejected = false;
@@ -53,6 +53,7 @@ export async function createSessionToolSet(
   operatorId = first?.operatorId;
   const ownController = new ToolSetController(session.audience, first?.pieces ?? [], {
     ...(session.agentToolsToOwner ? { agentToolsToOwner: true } : {}),
+    ...(session.everyPiece ? { everyPiece: true } : {}),
     ...(session.groups ? { groups: session.groups } : {}),
     ...(session.initialGroups ? { initialGroups: session.initialGroups } : {}),
     ...(session.onGroupsLoaded ? { onGroupsLoaded: session.onGroupsLoaded } : {}),

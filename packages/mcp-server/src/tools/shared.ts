@@ -11,8 +11,12 @@ export const approvalFlow = 'When human approval is required and the chat client
  * reads, Missions the customer opens and lists, fleets, pending intent checks): with controls off the API answers the same
  * 402 CONTROLS_REQUIRED as the audit record does, and its message says controls are off and where the owner switches them on.
  */
-export const controlsFeature = (description: string): string =>
-  `${description} A controls feature: with controls off the API answers 402 CONTROLS_REQUIRED, and the owner switches controls on in the Console, at the Billing page. A self-managed install has every controls feature.`;
+export const controlsFeature = (description: string): string => `${description} ${CONTROLS_FEATURE_SENTENCE}`;
+
+export const CONTROLS_FEATURE_SENTENCE = 'A controls feature: with controls off the API answers 402 CONTROLS_REQUIRED, and the owner switches controls on in the Console, at the Billing page. A self-managed install has every controls feature.';
+
+/** The same fact for a ChatGPT session: OpenAI's guidelines (5.1) do not let a tool's text send a person to a billing page. */
+export const CONTROLS_FEATURE_SENTENCE_CHATGPT = "Works while the account's controls are on; with them off the call is refused with CONTROLS_REQUIRED.";
 
 export const AuthorityRequestId = z.string()
   .regex(/^[A-Za-z0-9_-]{22,256}$/, 'must be 22-256 base64url characters');

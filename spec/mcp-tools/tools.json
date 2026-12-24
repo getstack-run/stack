@@ -6508,8 +6508,7 @@
         "directory"
       ],
       "directory_clients": [
-        "claude",
-        "chatgpt"
+        "claude"
       ],
       "served_by": "engine",
       "group": "fleets",
@@ -6731,8 +6730,7 @@
         "directory"
       ],
       "directory_clients": [
-        "claude",
-        "chatgpt"
+        "claude"
       ],
       "served_by": "engine",
       "group": "fleets",
@@ -17591,8 +17589,7 @@
         "directory"
       ],
       "directory_clients": [
-        "claude",
-        "chatgpt"
+        "claude"
       ],
       "served_by": "engine",
       "group": "fleets",
@@ -25465,8 +25462,7 @@
         "directory"
       ],
       "directory_clients": [
-        "claude",
-        "chatgpt"
+        "claude"
       ],
       "served_by": "engine",
       "group": "fleets",

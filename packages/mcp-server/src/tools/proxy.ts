@@ -31,7 +31,7 @@ function namingTheAccount(shape: z.ZodRawShape): z.ZodRawShape {
 }
 
 const SIMULATE_INTENT_FOR_ACCOUNT = "Evaluate an Intent of an account's agent without executing it. Returns whether STACK would allow the action, with denial_reasons and diagnostics when it would not. Applies the same checks as the proxy: scope, parameter constraints, accountability and plan limits. With persist=true (the default) STACK records a signed intent_simulation claim. Simulation is not metered and contacts no upstream service.";
-const SUBMIT_INTENT_FOR_ACCOUNT = "Submit an Intent of an account's agent for the owner's approval. Registers the intent claim, runs a simulation unless skip_simulation is true, and creates a pending approval. Returns approval_id, intent_claim_id and the simulation result. The owner approves or rejects in the dashboard or through the REST API; stack_get_intent_approval returns the decision.";
+const SUBMIT_INTENT_FOR_ACCOUNT = "Submit an Intent of an account's agent for the owner's approval. Registers the intent claim, runs a simulation unless skip_simulation is true, and creates a pending approval. Returns approval_id, intent_claim_id and the simulation result. Nothing is carried out: the owner decides, and stack_get_intent_approval returns the decision.";
 
 /** The credential proxy executor and the intent simulate, submit and approval tools. */
 export function registerProxyTools(server: ToolRegistrar, ctx: ToolContext): void {

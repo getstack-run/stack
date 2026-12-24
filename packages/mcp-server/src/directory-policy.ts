@@ -62,6 +62,9 @@ export function directoryClientKindOf(clientId: string | undefined): DirectoryCl
  *   code that proves a delivery address.
  * - A tool that runs operations it does not expose one by one (6.2b): a call through a connection to any of the
  *   service's endpoints, a service's own MCP tools, a paid tool provider's endpoints, any OpenRouter model, a skill.
+ * - A tool that only an agent's own session may call (enrolling in a fleet, renewing a fleet Mission): a ChatGPT session is
+ *   the owner's, so it would always be refused. And `stack_start_mission`, which answers with a new Passport's token in the
+ *   chat: `stack_open_mission` and `stack_issue_passport` do the same for an owner.
  *
  * A tool that needs an agent's Passport is served without asking for it (`directoryHidesAgentCredentials`): the rule reads
  * the tool's arguments, so it holds for a tool added later.
@@ -78,6 +81,10 @@ export const CHATGPT_HIDDEN_TOOLS: readonly string[] = [
   'stack_inspect_account_tool',
   'stack_call_openrouter',
   'stack_invoke_skill',
+  'stack_fleet_enrollment_challenge',
+  'stack_enroll_fleet_agent',
+  'stack_renew_mission',
+  'stack_start_mission',
 ];
 
 /**
@@ -86,6 +93,15 @@ export const CHATGPT_HIDDEN_TOOLS: readonly string[] = [
  */
 export function directoryHiddenToolsFor(kind: DirectoryClientKind | undefined): ReadonlySet<string> {
   return kind === 'other' ? new Set() : new Set([...DIRECTORY_MONEY_TOOLS, ...CHATGPT_HIDDEN_TOOLS]);
+}
+
+/**
+ * Whether a directory session of this kind of client lists the tools of every account piece, switched on or not
+ * (`ToolSetController`, `everyPiece`). OpenAI scans the server signed in to one account and offers ChatGPT's users only the
+ * tools that scan passed. A client that cannot be identified is treated as ChatGPT here as everywhere else.
+ */
+export function directoryListsEveryPiece(kind: DirectoryClientKind | undefined): boolean {
+  return kind !== 'other';
 }
 
 /** Whether a directory session of this kind of client is served no tool that moves money. */

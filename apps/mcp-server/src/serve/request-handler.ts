@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { createStackMcpServer, directoryClientKindOf, ENGINE_TOOL_MODULES } from '@stack/mcp-server';
+import { createStackMcpServer, directoryClientKindOf, directoryListsEveryPiece, ENGINE_TOOL_MODULES } from '@stack/mcp-server';
 import { signForwardedClient } from '@stack/shared';
 import type { McpServeExtension } from '../extension.js';
 import { apiKeyMatches, hashApiKey } from './bearer-binding.js';
@@ -603,6 +603,7 @@ export function createHttpRequestHandler(
       if (remembered.length > 0) void groupsMemory.remember(authContext.principalFingerprint, remembered);
       const startGroups = [...new Set([...(connectGroups as readonly string[]), ...remembered])];
       if (deadline.signal.aborted) return;
+      const directoryClient = directoryClientKindOf(authContext.oauthClientId);
       // Who is connected and which pieces are on decide which tools are listed, on both profiles. Without a deployment
       // that says so, every tool is listed.
       const toolSet = extension?.toolSets
@@ -616,6 +617,8 @@ export function createHttpRequestHandler(
           // The directory's sessions are a person's, who has always been offered the tools for an agent there (the person gives the
           // call the agent's Passport): they are narrowed by the account's pieces and not by who is connected.
           ...(endpoint.profile === 'directory' ? { agentToolsToOwner: true } : {}),
+          // ChatGPT serves its users only the tools its own scan was listed, so its sessions list the tools of every piece.
+          ...(endpoint.profile === 'directory' && directoryListsEveryPiece(directoryClient) ? { everyPiece: true } : {}),
           // The standard profile lists a small core and the groups the session switches on; the directory's list is fixed.
           ...(sessionGroups ? { groups: sessionGroups, initialGroups: startGroups, onGroupsLoaded: (groups) => void groupsMemory.remember(authContext.principalFingerprint, groups), connectUrl: settings.mcpResource } : {}),
           forwardedClient: () => forwardedClientFor(state.clientAddress),
@@ -624,7 +627,6 @@ export function createHttpRequestHandler(
         : undefined;
       sessionToolSet = toolSet;
       if (deadline.signal.aborted) return;
-      const directoryClient = directoryClientKindOf(authContext.oauthClientId);
       const instructions = endpoint.profile === 'standard' ? extension?.instructions : extension?.directoryInstructions?.(directoryClient);
       const server = createStackMcpServer(apiUrl, bearerOfSession, {
         isPlatformStaff: authContext.isPlatformStaff,

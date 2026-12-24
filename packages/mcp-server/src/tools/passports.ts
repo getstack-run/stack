@@ -23,9 +23,10 @@ export const PASSPORTS_ANNOTATIONS: Readonly<Record<string, StackToolAnnotation>
 /** Passport issue, verify, refresh, delegate and revoke, plus agent permission lookup. */
 export function registerPassportsTools(server: ToolRegistrar, ctx: ToolContext): void {
   const { api } = ctx;
+  const issuePassportText = (startMission: string) => `Issue a signed Passport for an agent and return the token, jti and expiry. mission_ids holds exactly one live Mission (ms_*) assigned to this agent or unassigned; stack_open_mission opens one${startMission}. The Passport never outlives its Mission, and completing or revoking the Mission revokes it. Enforced and logged agents require an intent summary and services. Enforced agents receive a short TTL that checkpoints extend. authority_binding_ids attaches up to eight active, opaque authority binding references. scope_overrides narrows per-connection OAuth scopes and adds parameter-level constraints or intents on top of the grant baseline; it never loosens the grant.`;
   server.tool(
     'stack_issue_passport',
-    'Issue a signed Passport for an agent and return the token, jti and expiry. mission_ids holds exactly one live Mission (ms_*) assigned to this agent or unassigned; stack_open_mission opens one, and stack_start_mission opens a Mission and issues its Passport in one call. The Passport never outlives its Mission, and completing or revoking the Mission revokes it. Enforced and logged agents require an intent summary and services. Enforced agents receive a short TTL that checkpoints extend. authority_binding_ids attaches up to eight active, opaque authority binding references. scope_overrides narrows per-connection OAuth scopes and adds parameter-level constraints or intents on top of the grant baseline; it never loosens the grant.',
+    issuePassportText(', and stack_start_mission opens a Mission and issues its Passport in one call'),
     {
       agent_id: z.string().describe('Agent ID'),
       mission_ids: z
@@ -132,6 +133,7 @@ export function registerPassportsTools(server: ToolRegistrar, ctx: ToolContext):
       const result = await api('POST', '/v1/passports/issue', body);
       return toolJson(result);
     },
+    { forChatgpt: { description: issuePassportText('') } },
   );
 
   server.tool(

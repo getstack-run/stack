@@ -266,6 +266,7 @@ export {
   CHATGPT_HIDDEN_TOOLS,
   DIRECTORY_MONEY_TOOLS,
   directoryClientKindOf,
+  directoryListsEveryPiece,
   directoryHiddenToolsFor,
   directoryHidesAgentCredentials,
   directoryHidesMoneyTools,
