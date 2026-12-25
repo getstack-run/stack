@@ -11,6 +11,7 @@ import {
   operators,
   OAUTH_ACCESS_TOKEN_AUDIENCE_MCP,
   OAUTH_DEFAULT_SCOPE,
+  OAUTH_MCP_DEFAULT_SCOPES,
   OAUTH_DIRECTORY_DEFAULT_SCOPES,
   OAUTH_RESOURCE_MCP,
   OAUTH_RESOURCE_MCP_DIRECTORY,
@@ -19,7 +20,7 @@ import { PassportSigner } from '@stack/vault';
 import { env } from '../config/env.js';
 import { createClientMetadataResolver, type ClientMetadataResolver } from '../lib/oauth-cimd.js';
 import { issueAuthorizationCode } from '../services/oauth-grant-state.js';
-import { audienceForResource, defaultScopeForResource, scopeForResource, stripRetiredScopes } from './oauth-helpers.js';
+import { audienceForResource, scopeForResource, stripRetiredScopes } from './oauth-helpers.js';
 import { registerOAuthRoutes } from './oauth.js';
 
 const CLIENT_ID = 'https://connector.example/oauth/client.json';
@@ -217,7 +218,32 @@ describe('directory resource scope ceiling', () => {
     expect(consent).toHaveBeenCalledWith('pending', expect.objectContaining({
       scope: OAUTH_DIRECTORY_DEFAULT_SCOPES.join(' '),
     }));
-    expect(defaultScopeForResource(OAUTH_RESOURCE_MCP)).toBe(OAUTH_DEFAULT_SCOPE);
+  });
+
+  it('asks for what /mcp needs when a request for /mcp names no scope, so one sign-in is enough', async () => {
+    const { services, consent } = fakeServices();
+    const app = await makeApp(services, resolverServing(metadataDocument()));
+    for (const resource of [OAUTH_RESOURCE_MCP, `${OAUTH_RESOURCE_MCP}?groups=agents`]) {
+      const params = new URLSearchParams(authorizeUrl({ resource }).split('?')[1]);
+      params.delete('scope');
+      const response = await app.inject({ method: 'GET', url: `/oauth/authorize?${params.toString()}` });
+      expect(response.statusCode).toBe(302);
+      expect(consent).toHaveBeenLastCalledWith('pending', expect.objectContaining({
+        resource: OAUTH_RESOURCE_MCP, scope: OAUTH_MCP_DEFAULT_SCOPES.join(' '),
+      }));
+    }
+  });
+
+  it('leaves a request that names its scopes, and the API, as they were', async () => {
+    const { services, consent } = fakeServices();
+    const app = await makeApp(services, resolverServing(metadataDocument()));
+    await app.inject({ method: 'GET', url: authorizeUrl({ resource: OAUTH_RESOURCE_MCP, scope: 'agents:read' }) });
+    expect(consent).toHaveBeenLastCalledWith('pending', expect.objectContaining({ scope: 'agents:read' }));
+    const params = new URLSearchParams(authorizeUrl({}).split('?')[1]);
+    params.delete('scope');
+    params.delete('resource');
+    await app.inject({ method: 'GET', url: `/oauth/authorize?${params.toString()}` });
+    expect(consent).toHaveBeenLastCalledWith('pending', expect.objectContaining({ scope: OAUTH_DEFAULT_SCOPE }));
   });
 
   it('refuses a request whose every scope is outside the ceiling', async () => {
@@ -410,6 +436,16 @@ describe('POST /oauth/register (dynamic client registration)', () => {
     });
     expect(response.statusCode).toBe(201);
     expect(response.json().grant_types).toEqual(['authorization_code', 'refresh_token']);
+  });
+
+  it('tells a client that names no scope the set /mcp asks for, and keeps the one a client names', async () => {
+    const { services } = fakeServices();
+    const app = await makeApp(services, resolverServing(metadataDocument()));
+    const payload = { client_name: 'x', redirect_uris: ['https://client.example/cb'] };
+    const none = await app.inject({ method: 'POST', url: '/oauth/register', payload });
+    expect(none.json().scope).toBe(OAUTH_MCP_DEFAULT_SCOPES.join(' '));
+    const named = await app.inject({ method: 'POST', url: '/oauth/register', payload: { ...payload, scope: 'agents:read' } });
+    expect(named.json().scope).toBe('agents:read');
   });
 
   it('refuses a client whose grant types are all unsupported', async () => {

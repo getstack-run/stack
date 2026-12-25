@@ -2,6 +2,13 @@
 
 This specification follows semantic versioning applied to the tool catalog (see section 9 of the specification). `tools.json` is regenerated from the code with every change; this file records what a client or integrator needs to know.
 
+## 4.1.0 - 2026-12-24
+
+An addition. No tool is removed or renamed and the new input is optional.
+
+- Added: `for_checkout` on `stack_start_browser_session`: a free session, on a computer of its own, to pay at one site with the customer's own card. A ChatGPT session, or one whose client cannot be identified, is not offered it: such a session has no tool that pays.
+- Changed: the descriptions of `stack_partner_create_account`, `stack_partner_list_accounts`, `stack_partner_get_account` and `stack_partner_release_account` say what `billing` reads when an account pays for itself.
+
 ## 4.0.0 - 2026-12-23
 
 Tools are removed: a client that calls one of them has to change.

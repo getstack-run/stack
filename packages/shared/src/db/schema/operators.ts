@@ -63,6 +63,13 @@ export const operators = pgTable('operators', {
   partner_providers: jsonb('partner_providers').$type<string[]>(),
   provisioned_via_grant_id: text('provisioned_via_grant_id'),
   claimed_at: timestamp('claimed_at', { withTimezone: true }),
+  // The host deal. On a partner: since when STACK staff put it on the host deal; the accounts it opens from then on pay
+  // for themselves. On an account: copied from its partner when the account was opened, and never changed after: while the
+  // account is still the partner's it is on pay-as-you-go, spends nothing until its user claims it, and never touches the
+  // partner's wallet. NULL = the partner pays for the account's plan and spend.
+  host_deal_since: timestamp('host_deal_since', { withTimezone: true }),
+  // The partner a claimed account came from (`claimed_at` is the day of the claim). NULL for every other account.
+  claimed_from_partner_id: text('claimed_from_partner_id'),
   api_key_hash: text('api_key_hash').notNull().unique(),
   stripe_customer_id: text('stripe_customer_id').unique(),
   stripe_subscription_id: text('stripe_subscription_id'),

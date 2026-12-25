@@ -12,6 +12,7 @@ import {
   OAUTH_DEFAULT_SCOPE,
   OAUTH_DIRECTORY_DEFAULT_SCOPES,
   OAUTH_DIRECTORY_SCOPES,
+  OAUTH_MCP_DEFAULT_SCOPES,
   deployment,
   OAUTH_SCOPES,
 } from '@stack/shared';
@@ -198,12 +199,13 @@ export function isAllowedRedirectUri(uri: string): boolean {
 }
 
 /**
- * Scope granted when an authorization request names none. A directory client
- * gets the directory default set, which covers every directory tool; every
- * other resource keeps OAUTH_DEFAULT_SCOPE.
+ * Scope asked for when an authorization request names none. Each MCP resource
+ * gets the set it advertises, because it refuses a token without it: a client
+ * that named no scope signed in, was refused and had to sign in again. The
+ * person still sees the list and approves it. The API keeps OAUTH_DEFAULT_SCOPE.
  */
 export function defaultScopeForResource(resource: string): string {
-  return resource === deployment().mcpDirectoryResource
-    ? OAUTH_DIRECTORY_DEFAULT_SCOPES.join(' ')
-    : OAUTH_DEFAULT_SCOPE;
+  if (resource === deployment().mcpDirectoryResource) return OAUTH_DIRECTORY_DEFAULT_SCOPES.join(' ');
+  if (resource === deployment().mcpResource) return OAUTH_MCP_DEFAULT_SCOPES.join(' ');
+  return OAUTH_DEFAULT_SCOPE;
 }

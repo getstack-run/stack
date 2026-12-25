@@ -1,7 +1,7 @@
 # STACK Partner API
 
 **Specification:** STACK Partner API
-**Version:** 2.1.0
+**Version:** 2.2.0
 **Status:** Stable
 **Licence:** Apache-2.0
 
@@ -92,7 +92,7 @@ The account holds no email of the customer. The address it carries internally is
 | `GET /v1/partner/accounts` | `200` `{ "accounts": [PartnerAccountView] }`. With `?external_ref=` only the account under that reference. |
 | `GET /v1/partner/accounts/{account_id}` | `200` [`PartnerAccountView`](schemas/PartnerAccountView.json). `404` for an id that is not the partner's account. |
 
-A view has `account_id`, `external_ref`, `billing` (always `partner`), `status` (`active` until closed), `created_at`, `deleted_at`, `invite` (`{ "status": "none" | "invited" | "active" }`: whether the customer was invited and whether they accepted, never their address) and `usage` (`period`, `actions`: the account's metered actions in the current UTC month, the account's own, not a share of a pool) and `plan` (below) when the deployment can say. The partner never reads an account's audit content, intent bodies or security events, and a view never carries a key. An account that has been claimed is no longer the partner's: it is `404` here, and section 6.4 says how the partner reads how it ended.
+A view has `account_id`, `external_ref`, `billing` (`partner`: the partner pays; `account`: the account pays for itself, where the deployment has put the partner on such a deal), `status` (`active` until closed), `created_at`, `deleted_at`, `invite` (`{ "status": "none" | "invited" | "active" }`: whether the customer was invited and whether they accepted, never their address) and `usage` (`period`, `actions`: the account's metered actions in the current UTC month, the account's own, not a share of a pool) and `plan` (below) when the deployment can say. The partner never reads an account's audit content, intent bodies or security events, and a view never carries a key. An account that has been claimed is no longer the partner's: it is `404` here, and section 6.4 says how the partner reads how it ended.
 
 ### 4.3 Using an account's key
 

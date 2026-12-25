@@ -12,7 +12,10 @@
     },
     "billing": {
       "type": "string",
-      "const": "partner"
+      "enum": [
+        "partner",
+        "account"
+      ]
     },
     "status": {
       "type": "string"

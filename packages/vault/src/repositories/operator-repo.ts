@@ -58,6 +58,7 @@ import {
   fleetOperations,
   fleetMissionStarts,
   ConflictError,
+  StackError,
   OperatorTier,
   LimitOverrides,
   erasedOperators,
@@ -87,6 +88,13 @@ export type OperatorBillingUpdate = {
 
 /** The statement and idle clocks of an account's erasure transaction: ten minutes (a request's are 30 and 60 seconds). */
 const ERASURE_TRANSACTION_CLOCK_MS = 10 * 60 * 1000;
+
+/** A partner is either on the host deal (its accounts pay for themselves) or on a hard cap its accounts share, never both. */
+export class HostDealHardCapError extends StackError {
+  constructor() {
+    super('A partner on a hard cap cannot be on the host deal. Clear one of them first.', 'HOST_DEAL_WITH_HARD_CAP', 409);
+  }
+}
 
 export class OperatorRepository {
   constructor(
@@ -188,6 +196,8 @@ export class OperatorRepository {
       parent_operator_id: string;
       external_customer_id: string | null;
       tier?: string;
+      /** Set when the partner is on the host deal: the account pays for itself. */
+      host_deal_since?: Date | null;
     },
     transaction?: DbTransaction,
   ) {
@@ -201,6 +211,7 @@ export class OperatorRepository {
         parent_operator_id: input.parent_operator_id,
         external_customer_id: input.external_customer_id,
         tier: input.tier ?? 'free',
+        host_deal_since: input.host_deal_since ?? null,
         is_partner: false, // children are never partners themselves
         is_admin: false,
         is_platform_staff: false,
@@ -288,6 +299,7 @@ export class OperatorRepository {
       if (current.parent_operator_id) {
         throw new ConflictError("A tenant draws from its partner's limits and cannot hold its own");
       }
+      if (current.host_deal_since && overrides?.overage === 'block') throw new HostDealHardCapError();
       const now = new Date();
       const [row] = await tx
         .update(operators)
@@ -314,22 +326,31 @@ export class OperatorRepository {
 
   /**
    * Staff-only partner flag and provider allowlist. A tenant can never be a
-   * partner (partners are one level deep).
+   * partner (partners are one level deep). `hostDeal` puts the partner on the
+   * host deal or takes it off (absent: left as it is); only the accounts it
+   * opens from then on follow it. A partner on a negotiated hard cap cannot be
+   * on it: a pooled account has no plan of its own to pay for.
    */
-  async setPartner(id: string, input: { isPartner: boolean; providers: string[] | null }) {
+  async setPartner(id: string, input: { isPartner: boolean; providers: string[] | null; hostDeal?: boolean }) {
     return this.db.transaction(async (tx) => {
       const [current] = await tx.select().from(operators).where(eq(operators.id, id)).for('update');
       if (!current) return undefined;
       if (current.parent_operator_id && input.isPartner) {
         throw new ConflictError('A tenant cannot be a partner');
       }
+      const wantsHostDeal = input.isPartner && (input.hostDeal ?? (current.is_partner && current.host_deal_since !== null));
+      if (wantsHostDeal && current.limit_overrides?.overage === 'block') throw new HostDealHardCapError();
+      // On an account that is no partner the column says how it was opened, before and after its claim: it is kept.
+      const hostDealSince = current.parent_operator_id || (!current.is_partner && !input.isPartner)
+        ? current.host_deal_since
+        : wantsHostDeal ? current.host_deal_since ?? new Date() : null;
       const [row] = await tx
         .update(operators)
-        .set({ is_partner: input.isPartner, partner_providers: input.providers, updated_at: new Date() })
+        .set({ is_partner: input.isPartner, partner_providers: input.providers, host_deal_since: hostDealSince, updated_at: new Date() })
         .where(eq(operators.id, id))
         .returning();
       return row ? {
-        previous: { is_partner: current.is_partner, partner_providers: current.partner_providers ?? null },
+        previous: { is_partner: current.is_partner, partner_providers: current.partner_providers ?? null, host_deal: current.host_deal_since !== null },
         row,
       } : undefined;
     });

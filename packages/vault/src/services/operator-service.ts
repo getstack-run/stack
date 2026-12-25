@@ -121,7 +121,7 @@ export class OperatorService {
   }
 
   /** Staff-only: the partner flag and its provider allowlist. */
-  setPartner(id: string, input: { isPartner: boolean; providers: string[] | null }) {
+  setPartner(id: string, input: { isPartner: boolean; providers: string[] | null; hostDeal?: boolean }) {
     return this.repo.setPartner(id, input);
   }
 

@@ -2,6 +2,10 @@
 
 This specification follows semantic versioning. A new optional field, a new scope, a new route or a new error code is a minor version: a partner ignores what it does not know. A change that makes a conforming partner or server stop conforming is a major version. The shapes in `schemas/` are generated from the reference implementation.
 
+## 2.2.0 - 2026-12-24
+
+- Added: `account` as a value of `billing` on the account views: the account pays for itself, where the deployment has put the partner on such a deal. It was always `partner` before, and still is for every other partner.
+
 ## 2.1.0 - 2026-10-31
 
 - Changed: an account has its own plan, free amounts and usage like any customer's, and the partner's wallet pays for it; before, accounts shared the partner's pool. The partner still does not choose the plan (`TENANT_TIER_NOT_ALLOWED`).

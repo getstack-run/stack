@@ -98,8 +98,13 @@ export interface TenantPlanView {
   controls: { monthly_cents: number; status: 'off' | 'active' | 'paused'; renews_on: string | null };
 }
 
-/** The partner pays for every account; this is the value every account view reports. */
+/** The partner pays for the account: what the view of every account not under the host deal reports. */
 export const TENANT_BILLING = 'partner' as const;
+/** The account pays for itself, on pay-as-you-go: what the view of an account opened under the host deal reports. */
+export const HOST_DEAL_BILLING = 'account' as const;
+type AccountBilling = typeof TENANT_BILLING | typeof HOST_DEAL_BILLING;
+
+const billingOf = (row: { host_deal_since?: Date | null }): AccountBilling => (row.host_deal_since ? HOST_DEAL_BILLING : TENANT_BILLING);
 
 export interface CreateTenantInput {
   /** The partner's own reference for its customer (1 to 256 characters). Unique per partner: the idempotency key of a create. */
@@ -111,8 +116,8 @@ export interface CreateTenantInput {
 export interface CreateTenantResult {
   account_id: string;
   external_ref: string;
-  /** Always 'partner': the partner pays for the account. */
-  billing: typeof TENANT_BILLING;
+  /** 'partner': the partner pays for the account. 'account': the account pays for itself (the host deal). */
+  billing: AccountBilling;
   status: string;
   /** False when the partner already had an account under this reference: nothing was made. */
   created: boolean;
@@ -126,8 +131,8 @@ export type InviteStatus = 'none' | 'invited' | 'active';
 export interface TenantView {
   account_id: string;
   external_ref: string | null;
-  /** Always 'partner': the partner pays for the account. */
-  billing: typeof TENANT_BILLING;
+  /** 'partner': the partner pays for the account. 'account': the account pays for itself (the host deal). */
+  billing: AccountBilling;
   status: string;
   created_at: string;
   deleted_at: string | null;
@@ -215,7 +220,7 @@ export class PartnerTenantService {
         return {
           account_id: duplicate.id,
           external_ref: input.external_ref,
-          billing: TENANT_BILLING,
+          billing: billingOf(duplicate),
           status: duplicate.status,
           created: false,
           created_at: duplicate.created_at.toISOString(),
@@ -243,14 +248,17 @@ export class PartnerTenantService {
         // Never read for billing (accounts resolve through the billing account);
         // 'free' makes any reader that bypasses the resolver fail closed.
         tier: 'free',
+        // The deal its partner is on now is the account's for good: a later change of the partner's deal never moves who
+        // pays for an account that is already open.
+        host_deal_since: partner.host_deal_since ?? null,
       }, tx);
       // The first month of the account's plan, from the partner's wallet, in this transaction: a wallet that cannot pay
-      // refuses the open and nothing is made.
+      // refuses the open and nothing is made. (Nothing is taken for an account under the host deal.)
       await this.deps.accountPlans?.chargeOpening(tx, { partnerId: partnerOperatorId, accountId: row.id, ...(input.controls ? { controls: true } : {}) });
       return {
         account_id: row.id,
         external_ref: input.external_ref,
-        billing: TENANT_BILLING,
+        billing: billingOf(row),
         status: row.status,
         created: true,
         created_at: row.created_at.toISOString(),
@@ -396,6 +404,7 @@ export class PartnerTenantService {
       status: string;
       created_at: Date;
       deleted_at: Date | null;
+      host_deal_since?: Date | null;
     },
     usage: { period: string; byOperator: Record<string, number> } | null = null,
     invite: InviteStatus = 'none',
@@ -404,7 +413,7 @@ export class PartnerTenantService {
     return {
       account_id: row.id,
       external_ref: row.external_customer_id,
-      billing: TENANT_BILLING,
+      billing: billingOf(row),
       status: row.status,
       created_at: row.created_at.toISOString(),
       deleted_at: row.deleted_at?.toISOString() ?? null,

@@ -41,7 +41,7 @@ export function registerPartnersTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_partner_create_account',
-    "Open an account for one of your customers under your own reference. The account is an isolated STACK operator with its own audit chain, signing key and webhooks; it has its own plan, free amounts and usage like any customer's, and your wallet pays for it (billing: 'partner'). A wallet that cannot cover the account's first month refuses the call with 402 INSUFFICIENT_BALANCE and no account is made. Hosted controls are off unless controls is true, which switches them on as the account opens and takes their first month from the wallet with the plan's; a wallet that cannot cover both refuses the call. Repeating the call with the same external_ref returns the account that exists (created: false). It holds no email of the customer. Fails with TENANT_LIMIT_REACHED when the account cap is reached. Returns account metadata without an API key: account credentials are created through the REST API or SDK, never through MCP.",
+    "Open an account for one of your customers under your own reference. The account is an isolated STACK operator with its own audit chain, signing key and webhooks; it has its own plan, free amounts and usage like any customer's, and your wallet pays for it (billing: 'partner'). If STACK put you on the host deal, the account instead opens at no charge on pay-as-you-go and pays for itself (billing: 'account'): it has only its free actions until its user claims it and adds credit. Otherwise a wallet that cannot cover the account's first month refuses the call with 402 INSUFFICIENT_BALANCE and no account is made. Hosted controls are off unless controls is true, which switches them on as the account opens and takes their first month from the wallet with the plan's; a wallet that cannot cover both refuses the call. Repeating the call with the same external_ref returns the account that exists (created: false). It holds no email of the customer. Fails with TENANT_LIMIT_REACHED when the account cap is reached. Returns account metadata without an API key: account credentials are created through the REST API or SDK, never through MCP.",
     {
       external_ref: z
         .string()
@@ -65,7 +65,7 @@ export function registerPartnersTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_partner_list_accounts',
-    "List the accounts you opened, or the one under an external_ref. Returns each account's metadata (status, external_ref, billing: 'partner', whether the customer was invited and accepted) plus its own month-to-date usage and its plan (what you pay for it and where it stands). Never returns audit content or API keys.",
+    "List the accounts you opened, or the one under an external_ref. Returns each account's metadata (status, external_ref, billing: 'partner' when you pay for it or 'account' when it pays for itself, whether the customer was invited and accepted) plus its own month-to-date usage and, when you pay for it, its plan (the price and where it stands). Never returns audit content or API keys.",
     {
       external_ref: z.string().min(1).max(256).optional().describe('Only the account under this reference.'),
     },
@@ -78,7 +78,7 @@ export function registerPartnersTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_partner_get_account',
-    "Get one account by account_id. Returns its metadata, status, billing: 'partner', whether the customer was invited, its own month-to-date usage and its plan (what you pay for it and where it stands). Never returns audit content or API keys.",
+    "Get one account by account_id. Returns its metadata, status, billing: 'partner' when you pay for it or 'account' when it pays for itself, whether the customer was invited, its own month-to-date usage and, when you pay for it, its plan (the price and where it stands). Never returns audit content or API keys.",
     {
       account_id: z.string().describe('Account id (op_*)'),
     },
@@ -116,7 +116,7 @@ export function registerPartnersTools(server: ToolRegistrar, ctx: ToolContext): 
 
   server.tool(
     'stack_partner_release_account',
-    "Release an account to its customer when the relationship ends. The customer is mailed a claim link; they start the platform trial with a card and the sanctions check runs, and only when both pass does the account move to them, with everything in it (agents, pieces, the record). Your access, key and billing end at that moment, and everything you set up in the account is removed, so the customer starts with none of it: service connections, the Stripe key (its payment links are turned off at Stripe first), the agent's Telegram bot token, Slack and chat approvers, supplier and OAuth app keys, the control socket's addresses and secrets, notification, wake and inbound webhook destinations and secrets, network installs and the payout destination. If a step at Stripe or Telegram cannot finish, the claim waits and the account stays yours. A claim that is not completed in time, or whose check does not clear, leaves the account with you and the release reads 'returned' without a reason. Without email the link goes to the one customer invited to the account (RELEASE_EMAIL_REQUIRED otherwise). Repeating the call inside ten minutes returns the pending release without mailing again. Read where it stands with stack_partner_get_release.",
+    "Release an account to its customer when the relationship ends. The customer is mailed a claim link; they start the platform trial with a card and the sanctions check runs, and only when both pass does the account move to them (an account with billing: 'account' can also be claimed with the link alone, without a card), with everything in it (agents, pieces, the record). Your access, key and billing end at that moment, and everything you set up in the account is removed, so the customer starts with none of it: service connections, the Stripe key (its payment links are turned off at Stripe first), the agent's Telegram bot token, Slack and chat approvers, supplier and OAuth app keys, the control socket's addresses and secrets, notification, wake and inbound webhook destinations and secrets, network installs and the payout destination. If a step at Stripe or Telegram cannot finish, the claim waits and the account stays yours. A claim that is not completed in time, or whose check does not clear, leaves the account with you and the release reads 'returned' without a reason. Without email the link goes to the one customer invited to the account (RELEASE_EMAIL_REQUIRED otherwise). Repeating the call inside ten minutes returns the pending release without mailing again. Read where it stands with stack_partner_get_release.",
     {
       account_id: z.string().describe('Account id (op_*)'),
       email: z.string().email().optional().describe("Where the claim link goes. Without it, the one customer invited to the account."),

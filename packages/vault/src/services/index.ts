@@ -393,6 +393,7 @@ export {
   TenantTierNotAllowedError,
   TenantLimitReachedError,
   TENANT_BILLING,
+  HOST_DEAL_BILLING,
 } from './partner-tenant-service.js';
 // operate-vs-govern step-up (governance approvals).
 export {

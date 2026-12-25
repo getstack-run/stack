@@ -24,11 +24,18 @@ export const PartnerAccountCreateInput = z
   .strict();
 export type PartnerAccountCreateInput = z.infer<typeof PartnerAccountCreateInput>;
 
+/**
+ * Who pays for an account. `partner`: its partner's wallet. `account`: the account itself, on pay-as-you-go (a host
+ * STACK staff put on the host deal): it has only its free actions until its user claims it.
+ */
+export const PartnerAccountBilling = z.enum(['partner', 'account']);
+export type PartnerAccountBilling = z.infer<typeof PartnerAccountBilling>;
+
 /** The answer to a create: the account's API key is in it once, on the call that created the account. */
 export const PartnerAccountCreateResult = z.object({
   account_id: z.string(),
   external_ref: z.string(),
-  billing: z.literal('partner'),
+  billing: PartnerAccountBilling,
   status: z.string(),
   /** False when the partner already had an account under this reference: nothing was made and no key is returned. */
   created: z.boolean(),
@@ -61,7 +68,7 @@ export type PartnerAccountPlan = z.infer<typeof PartnerAccountPlan>;
 export const PartnerAccountView = z.object({
   account_id: z.string(),
   external_ref: z.string().nullable(),
-  billing: z.literal('partner'),
+  billing: PartnerAccountBilling,
   status: z.string(),
   created_at: z.string(),
   deleted_at: z.string().nullable(),

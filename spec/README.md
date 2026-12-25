@@ -14,7 +14,7 @@ The specifications are licensed under the Apache License 2.0 (see [LICENSING.md]
 | [STACK Control Socket Protocol](control-socket/SPEC.md) | 1.4.1 | [changelog](control-socket/CHANGELOG.md) |
 | [STACK Provider Interface](provider-interface/SPEC.md) | 1.0.0 | [changelog](provider-interface/CHANGELOG.md) |
 | [STACK Record Format](record/SPEC.md) | 3.0.0 | [changelog](record/CHANGELOG.md) |
-| [STACK MCP Tool Definitions](mcp-tools/SPEC.md) | 4.0.0 | [changelog](mcp-tools/CHANGELOG.md) |
+| [STACK MCP Tool Definitions](mcp-tools/SPEC.md) | 4.1.0 | [changelog](mcp-tools/CHANGELOG.md) |
 | [STACK Catalogue](catalogue/SPEC.md) | 1.5.0 | [changelog](catalogue/CHANGELOG.md) |
 | [STACK Webhooks](webhooks/SPEC.md) | 2.0.0 | [changelog](webhooks/CHANGELOG.md) |
 | [STACK Authority Receiver Protocol](authority-receiver/SPEC.md) | 1.0.0 | [changelog](authority-receiver/CHANGELOG.md) |
@@ -23,7 +23,7 @@ The specifications are licensed under the Apache License 2.0 (see [LICENSING.md]
 | [STACK REST API](rest-api/SPEC.md) | 2.4.1 | [changelog](rest-api/CHANGELOG.md) |
 | [STACK Credentials Files](credentials-files/SPEC.md) | 1.1.0 | [changelog](credentials-files/CHANGELOG.md) |
 | [STACK Web Bot Auth Profile](web-bot-auth/SPEC.md) | 1.1.0 | [changelog](web-bot-auth/CHANGELOG.md) |
-| [STACK Partner API](partner/SPEC.md) | 2.1.0 | [changelog](partner/CHANGELOG.md) |
+| [STACK Partner API](partner/SPEC.md) | 2.2.0 | [changelog](partner/CHANGELOG.md) |
 | [STACK A2A Profile](a2a/SPEC.md) | 1.1.0 | [changelog](a2a/CHANGELOG.md) |
 | [STACK Service MCP Calls](service-mcp/SPEC.md) | 1.0.0 | [changelog](service-mcp/CHANGELOG.md) |
 | [STACK Network](network/SPEC.md) | 1.0.0 | [changelog](network/CHANGELOG.md) |

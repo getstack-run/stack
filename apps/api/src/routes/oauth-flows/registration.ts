@@ -1,4 +1,4 @@
-import { ids, oauthClients, OAUTH_DEFAULT_SCOPE } from '@stack/shared';
+import { ids, oauthClients, OAUTH_MCP_DEFAULT_SCOPES } from '@stack/shared';
 import { isValidScope, isAllowedRedirectUri, stripRetiredScopes } from '../oauth-helpers.js';
 import type { OAuthFlowContext, OAuthHttpReply, OAuthHttpRequest } from './context.js';
 import { z } from 'zod';
@@ -64,7 +64,9 @@ export async function handleClientRegistration(
     return sendOAuthError(reply, 400, 'invalid_client_metadata', 'grant_types must include a supported grant type');
   }
 
-  const scope = typeof body['scope'] === 'string' ? stripRetiredScopes(body['scope'] as string) : OAUTH_DEFAULT_SCOPE;
+  // A client that names no scope is told the set /mcp asks for, since it may send this answer back when it signs in. It grants
+  // nothing: the person approves a list at each sign-in, and a sign-in that names no scope gets the default of its resource.
+  const scope = typeof body['scope'] === 'string' ? stripRetiredScopes(body['scope'] as string) : OAUTH_MCP_DEFAULT_SCOPES.join(' ');
   if (!isValidScope(scope)) {
     return sendOAuthError(reply, 400, 'invalid_scope');
   }

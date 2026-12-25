@@ -583,6 +583,7 @@ The codes of the engine's source are the table that ends this section, generated
 | `GOVERNANCE_APPROVAL_PENDING` | 403 |
 | `GOVERNANCE_APPROVAL_REJECTED` | 403 |
 | `GOVERNANCE_APPROVAL_REQUIRED` | 403 |
+| `HOST_DEAL_WITH_HARD_CAP` | 409 |
 | `IDENTITY_REQUIREMENTS_NOT_MET` | 403 |
 | `IMAGE_NOT_SUPPORTED` | 422 |
 | `INTERNAL_ERROR` | 500 |
