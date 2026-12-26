@@ -1,6 +1,8 @@
 // LLM gateway usage and fee accounting.
 
 import {
+  foreignKey,
+  primaryKey,
   pgTable,
   text,
   timestamp,
@@ -108,5 +110,68 @@ export const llmUsage = pgTable(
       'llm_usage_sealed_step_check',
       sql`${table.sealed_step_index} is null or ${table.sealed_step_index} >= 0`,
     ),
+  ],
+);
+
+// ─── Spend caps on a provider key ─────────────────────────────────────
+//
+// The most an operator's model calls on its own key with one provider may cost, for a provider that does not stop by
+// itself: over all time (`period` lifetime: Amazon Bedrock, whose promotional credit runs out into billed spend) or in
+// each calendar month in UTC (`period` month: an Anthropic key the deployment names, whose credit must not run into a
+// card charge). A monthly row starts again at the first call of a new month: `spent` goes back to 0 and
+// `period_start` moves to the month's start, while calls still running keep their holds. One row per operator and
+// provider, made with the default cap on the first call. A call reserves its worst case before it is sent, in one
+// conditional update that refuses when `spent + reserved + worst case` would pass the cap, and settles to its real cost
+// (or to its worst case when its cost cannot be known) or is released when the provider refused it. A hold that is
+// never settled stays reserved: the cap fails closed. Design: the system architecture, the model gateway.
+export const llmSpendCaps = pgTable(
+  'llm_spend_caps',
+  {
+    operator_id: text('operator_id')
+      .notNull()
+      .references(() => operators.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    cap_microcents: bigint('cap_microcents', { mode: 'number' }).notNull(),
+    spent_microcents: bigint('spent_microcents', { mode: 'number' }).notNull().default(0),
+    reserved_microcents: bigint('reserved_microcents', { mode: 'number' }).notNull().default(0),
+    // lifetime or month.
+    period: text('period').notNull().default('lifetime'),
+    // The start of the month a monthly row counts (UTC); unused for a lifetime row.
+    period_start: timestamp('period_start', { withTimezone: true })
+      .notNull()
+      .default(sql`(date_trunc('month', now() at time zone 'UTC') at time zone 'UTC')`),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.operator_id, table.provider] }),
+    check('llm_spend_caps_provider_check', sql`${table.provider} in ('bedrock', 'anthropic')`),
+    check('llm_spend_caps_period_check', sql`${table.period} in ('lifetime', 'month')`),
+    check('llm_spend_caps_amounts_check', sql`${table.cap_microcents} >= 0 and ${table.spent_microcents} >= 0 and ${table.reserved_microcents} >= 0`),
+  ],
+);
+
+export const llmSpendHolds = pgTable(
+  'llm_spend_holds',
+  {
+    id: text('id').primaryKey(), // lsh_*
+    operator_id: text('operator_id').notNull(),
+    provider: text('provider').notNull(),
+    amount_microcents: bigint('amount_microcents', { mode: 'number' }).notNull(),
+    // held, settled or released; settled records what was counted as spent.
+    state: text('state').notNull().default('held'),
+    settled_microcents: bigint('settled_microcents', { mode: 'number' }),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    closed_at: timestamp('closed_at', { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: 'llm_spend_holds_cap_fk',
+      columns: [table.operator_id, table.provider],
+      foreignColumns: [llmSpendCaps.operator_id, llmSpendCaps.provider],
+    }).onDelete('cascade'),
+    index('llm_spend_holds_open_idx').on(table.operator_id, table.provider, table.state),
+    check('llm_spend_holds_state_check', sql`${table.state} in ('held', 'settled', 'released')`),
+    check('llm_spend_holds_amount_check', sql`${table.amount_microcents} > 0 and (${table.settled_microcents} is null or ${table.settled_microcents} >= 0)`),
   ],
 );

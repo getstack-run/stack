@@ -12,6 +12,13 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 2000
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "returned",
+        "failed"
+      ]
     }
   },
   "required": [

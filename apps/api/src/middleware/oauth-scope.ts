@@ -381,6 +381,10 @@ const engineRouteEntries: Array<readonly [string, OAuthRouteRequirement]> = [
   ...scoped('llm:invoke', [
     'POST /v1/llm/anthropic/messages',
     'POST /v1/llm/openai/chat/completions',
+    // Google's generateContent and streamGenerateContent, the model in the path: one wildcard route.
+    'POST /v1/llm/google/models/*',
+    // Bedrock's invoke and invoke-with-response-stream, the model in the path: one wildcard route.
+    'POST /v1/llm/bedrock/model/*',
     // OpenRouter's whole API, every method: the one wildcard route (the endpoints it reaches are the gateway's to gate).
     'GET /v1/llm/openrouter/*',
     'POST /v1/llm/openrouter/*',

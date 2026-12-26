@@ -96,6 +96,19 @@ describe('wake CLI', () => {
     await expect(cmdWake(['rule-add', '--name', 'x', '--source', 'fax'])).rejects.toThrow(/email, sms/);
   });
 
+  it('adds a cron schedule or a one-time wake-up, and needs exactly one of --cron and --at', async () => {
+    await cmdWake(['schedule-add', 'agt_1', '--name', 'Morning', '--cron', '0 9 * * 1-5', '--task', 'Round.', '--time-zone', 'Europe/Stockholm']);
+    await cmdWake(['schedule-add', 'agt_1', '--name', 'Next run', '--at', '2026-12-21T09:30:00+01:00', '--task', 'Carry on.']);
+    await cmdWake(['schedule-update', 'agt_1', 'wsc_1', '--name', 'Next run', '--at', '2026-12-22T09:30:00Z', '--task', 'Carry on.']);
+    expect(calls()).toEqual([
+      ['POST', '/v1/agents/agt_1/wake/schedules', { body: { name: 'Morning', cron: '0 9 * * 1-5', task: 'Round.', time_zone: 'Europe/Stockholm' } }],
+      ['POST', '/v1/agents/agt_1/wake/schedules', { body: { name: 'Next run', at: '2026-12-21T09:30:00+01:00', task: 'Carry on.' } }],
+      ['PUT', '/v1/agents/agt_1/wake/schedules/wsc_1', { body: { name: 'Next run', at: '2026-12-22T09:30:00Z', task: 'Carry on.' } }],
+    ]);
+    await expect(cmdWake(['schedule-add', 'agt_1', '--name', 'x', '--task', 'x'])).rejects.toThrow(/exactly one of --cron/);
+    await expect(cmdWake(['schedule-add', 'agt_1', '--name', 'x', '--task', 'x', '--cron', '@daily', '--at', '2026-12-22T09:30:00Z'])).rejects.toThrow(/exactly one of --cron/);
+  });
+
   it('gives a schedule a command to run on a computer, and takes it away', async () => {
     const base = ['--name', 'Visit', '--cron', '@hourly', '--task', 'Look around.'];
     const body = { name: 'Visit', cron: '@hourly', task: 'Look around.' };

@@ -62,6 +62,12 @@ export function createCredentialServices(deps: {
   planLimits: PlanLimitsReader;
   /** Operators whose decrypted credentials may be cached in memory. Absent: none. */
   cachedDecryptOperatorIds?: readonly string[];
+  /** Vault providers no ordinary read decrypts. Absent: none. */
+  reservedProvider?: (provider: string) => boolean;
+  /** Whether an operator's key with a provider is held to a spend cap: then only the model gateway is handed it. */
+  spendCapped: (operatorId: string, provider: string) => boolean;
+  /** Whether an operator may connect a provider the deployment keeps to the operators it names (Bedrock). */
+  operatorOnlyProviderAllowed: (operatorId: string, provider: string) => boolean;
   /** Holds the system operator's own OAuth apps to a list of scopes. Absent: none is narrowed. */
   systemAppScopes?: SystemAppScopes;
   /** Ends a grant of the system operator's app at the provider (a refresh token). Absent: nothing is ended there. */
@@ -87,6 +93,9 @@ export function createCredentialServices(deps: {
     planLimits: deps.planLimits,
     ...(deps.connectionHooks ?? {}),
     ...(deps.cachedDecryptOperatorIds ? { cachedDecryptOperatorIds: deps.cachedDecryptOperatorIds } : {}),
+    ...(deps.reservedProvider ? { reservedProvider: deps.reservedProvider } : {}),
+    spendCapped: deps.spendCapped,
+    operatorOnlyProviderAllowed: deps.operatorOnlyProviderAllowed,
   });
   const connectionVerifier = new ConnectionVerifierService(serviceRepo, {
     current: (connection) => serviceConnection.currentCredential(connection),

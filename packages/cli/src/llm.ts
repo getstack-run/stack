@@ -6,6 +6,7 @@
 //                        [--since ISO] [--until ISO] [--cursor X] [--json]
 //   stack llm usage summary [--provider X] [...filter flags...] [--json]
 //   stack llm anthropic messages '<body-json>' [--stream] [--json]
+//   stack llm google generate-content '<body-json>' [--stream] [--json]
 //   stack llm openai chat-completions '<body-json>' [--stream] [--json]
 //   stack llm openai images '<body-json>' [--json]       an image on your own OpenAI key
 //   stack llm openrouter chat-completions '<body-json>' [--stream] [--json]
@@ -25,12 +26,14 @@ import type { LlmProvider } from '@getstackrun/sdk';
 import { fetchWithTimeout, LONG_REQUEST_TIMEOUT_MS } from '@getstackrun/sdk/timeout';
 
 /**
- * The providers the gateway forwards to. The CLI does not import `@stack/shared` at run time, so this is a copy of its
- * `LLM_PROVIDER_IDS`; `llm-providers.test.ts` holds the two equal.
+ * The providers the CLI offers. The CLI does not import `@stack/shared` at run time, so this is a copy of its
+ * `PUBLIC_LLM_PROVIDER_IDS`; `llm-providers.test.ts` holds the two equal. Bedrock is not one: it is STACK's own, open
+ * only to the operators its API names, and only `proxy serve` (the runner's box) still speaks it.
  */
-export const LLM_PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const satisfies readonly LlmProvider[];
+export const LLM_PROVIDERS = ['anthropic', 'openai', 'openrouter', 'google'] as const satisfies readonly LlmProvider[];
+export type CliLlmProvider = (typeof LLM_PROVIDERS)[number];
 
-export function isLlmProvider(value: string): value is LlmProvider {
+export function isLlmProvider(value: string): value is CliLlmProvider {
   return (LLM_PROVIDERS as readonly string[]).includes(value);
 }
 
@@ -195,12 +198,16 @@ async function cmdUsageSummary(args: string[], json: boolean): Promise<void> {
 }
 
 async function cmdProviderCall(
-  provider: LlmProvider,
+  provider: CliLlmProvider,
   args: string[],
   json: boolean,
 ): Promise<void> {
   const verb = args[0];
-  const expectedVerb = provider === 'anthropic' ? 'messages' : 'chat-completions';
+  const expectedVerb = provider === 'anthropic'
+    ? 'messages'
+    : provider === 'google'
+      ? 'generate-content'
+      : 'chat-completions';
   // An image on your own key: only OpenAI has a route for it here (OpenRouter's image models are called through its own API; the API says so for Anthropic).
   const images = verb === 'images' && provider === 'openai';
   if (verb !== expectedVerb && !images) {
@@ -226,13 +233,24 @@ async function cmdProviderCall(
     stderr.write(`Invalid JSON body: ${(err as Error).message}\n`);
     exit(2);
   }
-  if (stream) body.stream = true;
+  // Google names the model in the address: the body's `model` says which, and does not go in the body.
+  let pathModel = '';
+  if (provider === 'google') {
+    pathModel = typeof body.model === 'string' ? body.model : '';
+    if (!/^[a-z0-9][a-z0-9.-]{0,127}$/.test(pathModel)) {
+      stderr.write('error: the body names the Gemini model in "model", such as "gemini-helium".\n');
+      exit(2);
+    }
+    delete body.model;
+  } else if (stream) body.stream = true;
 
   const path = images
     ? `/v1/llm/${provider}/images`
     : provider === 'anthropic'
       ? '/v1/llm/anthropic/messages'
-      : `/v1/llm/${provider}/chat/completions`;
+      : provider === 'google'
+        ? `/v1/llm/google/models/${pathModel}:${stream ? 'streamGenerateContent' : 'generateContent'}`
+        : `/v1/llm/${provider}/chat/completions`;
 
   if (stream) {
     // Stream mode: write each SSE chunk to stdout. Inline raw fetch
@@ -300,6 +318,7 @@ Subcommands:
   anthropic messages '<body-json>' [--stream]
   openai chat-completions '<body-json>' [--stream]
   openrouter chat-completions '<body-json>' [--stream]
+  google generate-content '<body-json>' [--stream]   Google's own body, plus "model" (the Gemini model id)
   openai images '<body-json>'      An image on your own OpenAI key (files in the agent's drive)
   These commands read the passport token from stdin or a hidden prompt.
 

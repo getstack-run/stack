@@ -13,6 +13,7 @@ function services(): Services {
     llmUsage: {
       authorizeGateway: vi.fn(async () => ({ bounded: true, denyReason: null, heldCents: 1, pricing: null })),
       releaseGatewayAuthorization: vi.fn(async () => undefined),
+      spendCapFor: vi.fn(() => null),
     },
     fleetAdmission: { reserve: vi.fn(async () => undefined) },
   } as unknown as Services;

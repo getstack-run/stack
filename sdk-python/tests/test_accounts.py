@@ -125,6 +125,8 @@ def _drive_sync(accounts: AccountsService) -> None:
     accounts.toll_free_verification.submit(ACCT, TOLL_FREE)
     accounts.toll_free_verification.submit(ACCT, TOLL_FREE, governance_approval_id="gvr_4")
     accounts.toll_free_verification.get(ACCT)
+    accounts.text_registration.submit(ACCT, TOLL_FREE, governance_approval_id="gvr_5")
+    accounts.text_registration.get(ACCT)
     accounts.resume_piece(ACCT, "inbox")
     accounts.resume_piece(ACCT, "phone")
     accounts.calls.place(ACCT, CALL, passport_token="ppt")
@@ -222,6 +224,8 @@ async def _drive_async(accounts: AsyncAccountsService) -> None:
     await accounts.toll_free_verification.submit(ACCT, TOLL_FREE)
     await accounts.toll_free_verification.submit(ACCT, TOLL_FREE, governance_approval_id="gvr_4")
     await accounts.toll_free_verification.get(ACCT)
+    await accounts.text_registration.submit(ACCT, TOLL_FREE, governance_approval_id="gvr_5")
+    await accounts.text_registration.get(ACCT)
     await accounts.resume_piece(ACCT, "inbox")
     await accounts.resume_piece(ACCT, "phone")
     await accounts.calls.place(ACCT, CALL, passport_token="ppt")
@@ -346,6 +350,12 @@ EXPECTED_CALLS: list[tuple[str, str, dict[str, Any]]] = [
         {"json": TOLL_FREE, "extra_headers": {"X-Governance-Approval": "gvr_4"}},
     ),
     ("GET", f"/v1/accounts/{Q}/phone/toll-free-verification", {}),
+    (
+        "POST",
+        f"/v1/accounts/{Q}/phone/text-registration",
+        {"json": TOLL_FREE, "extra_headers": {"X-Governance-Approval": "gvr_5"}},
+    ),
+    ("GET", f"/v1/accounts/{Q}/phone/text-registration", {}),
     ("POST", f"/v1/accounts/{Q}/pieces/resume", {"json": {"piece": "inbox"}}),
     ("POST", f"/v1/accounts/{Q}/pieces/resume", {"json": {"piece": "phone"}}),
     ("POST", f"/v1/accounts/{Q}/calls", {"json": CALL, "extra_headers": PPT}),
@@ -592,6 +602,7 @@ def test_both_clients_expose_the_same_account_surface() -> None:
         "",
         "messages",
         "toll_free_verification",
+        "text_registration",
         "calls",
         "tools",
         "workspace",

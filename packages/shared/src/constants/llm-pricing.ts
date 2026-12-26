@@ -24,8 +24,14 @@
  * it. The published SDK and CLI carry no runtime dependency on this package and keep a literal copy, held equal to
  * this one by a test in each.
  */
-export const LLM_PROVIDER_IDS = ['anthropic', 'openai', 'openrouter'] as const;
+export const LLM_PROVIDER_IDS = ['anthropic', 'openai', 'openrouter', 'google', 'bedrock'] as const;
 export type LlmProviderId = (typeof LLM_PROVIDER_IDS)[number];
+
+/**
+ * The providers a customer reads of: every one but Bedrock, which is STACK's own (open only to the operators the API's
+ * MODEL_BEDROCK_OPERATORS names), so a usage filter, an MCP tool and the CLI never offer it. The published CLI keeps a copy.
+ */
+export const PUBLIC_LLM_PROVIDER_IDS = ['anthropic', 'openai', 'openrouter', 'google'] as const satisfies readonly LlmProviderId[];
 
 /** Gateway markup applied on top of provider cost: none (0 bps). One price
  * list for every operator, providers at cost. Mirrors the sealed-compute markup for
@@ -60,6 +66,12 @@ export interface LlmModelPricing {
   image_cents?: number;
   /** Published fixed price for one web-search operation, in cents. */
   web_search_cents?: number;
+  /**
+   * A higher price for a long prompt, where the provider publishes one: every token of a call whose prompt (fresh, read
+   * from and written to the cache, together) is above `above_prompt_tokens` is priced at `pricing`. `calculateLlmCost`
+   * applies it; `maximumRates` folds it into the worst case.
+   */
+  long_context?: { above_prompt_tokens: number; pricing: LlmModelPricing };
 }
 
 /**
@@ -87,9 +99,15 @@ function anthropic(inputCents: number, outputCents: number, readCents?: number):
   };
 }
 
+/** The prompt length above which Anthropic bills Haiku 5.5's higher rates. */
+export const ANTHROPIC_LONG_CONTEXT_PROMPT_TOKENS = 100_000;
+
 /** Anthropic — values from https://www.anthropic.com/pricing (Jan 2026). */
 export const ANTHROPIC_PRICING: Readonly<Record<string, LlmModelPricing>> = {
-  // Claude 5.x. The explicit third figure is a cache-read rate Anthropic published for that model.
+  // Claude 5.x. The explicit third figure is a cache-read rate Anthropic published for that model. The 5.6 prices were
+  // read on Anthropic's pricing page on 22 December 2026.
+  'claude-opus-5-6': anthropic(400, 2000, 20),
+  'claude-sonnet-5-6': anthropic(200, 1000, 10),
   'claude-fable-5-2': anthropic(800, 4000, 20),
   'claude-fable-5-1': anthropic(1000, 5000),
   'claude-fable-5': anthropic(1000, 5000),
@@ -97,9 +115,11 @@ export const ANTHROPIC_PRICING: Readonly<Record<string, LlmModelPricing>> = {
   'claude-opus-5': anthropic(500, 2500),
   'claude-sonnet-5-5': anthropic(200, 1000, 10),
   'claude-sonnet-5': anthropic(200, 1000),
-  // Base rate, for prompts up to 100K tokens; beyond that it is $0.50 / $2.50
-  // per million, which this table cannot express.
-  'claude-haiku-5-5': anthropic(10, 50),
+  // $0.10 / $0.50 per million for prompts up to 100K tokens; $0.50 / $2.50 for every token of a longer one.
+  'claude-haiku-5-5': {
+    ...anthropic(10, 50),
+    long_context: { above_prompt_tokens: ANTHROPIC_LONG_CONTEXT_PROMPT_TOKENS, pricing: anthropic(50, 250) },
+  },
   // Claude 4.x
   'claude-opus-4-8': anthropic(500, 2500),
   'claude-opus-4-7': anthropic(1500, 7500),
@@ -184,6 +204,94 @@ export const OPENAI_PRICING: Readonly<Record<string, LlmModelPricing>> = {
   'gpt-4-turbo': { input_cents_per_1m: 1000, output_cents_per_1m: 3000 },
   'gpt-3.5-turbo': { input_cents_per_1m: 50, output_cents_per_1m: 150 },
 };
+
+/**
+ * Google's Gemini API (Google AI Studio key) — the paid tier's Standard prices from https://aistudio.google.com/docs/pricing
+ * (read 21 Dec 2026). `gemini-helium`: $1.50 per 1M input tokens, $7.50 per 1M output tokens (thinking tokens are output),
+ * $0.075 per 1M cached input tokens; no prompt-length tiers.
+ *
+ * Google's answer carries token counts and never a price, so a call is priced here (basis `catalog`). On the free tier
+ * Google charges nothing for the same call, and nothing in the answer says which tier the key is on: the recorded cost is
+ * then what the call would cost on the paid tier, an overstatement, never an understatement.
+ */
+export const GOOGLE_PRICING: Readonly<Record<string, LlmModelPricing>> = {
+  'gemini-helium': { input_cents_per_1m: 150, output_cents_per_1m: 750, cached_input_cents_per_1m: 7.5 },
+};
+
+/**
+ * Claude on Amazon Bedrock, on the customer's own AWS key, keyed by the id the call names: the inference profile
+ * (`global.` sends a call to any commercial AWS region in the world, `eu.` keeps it in EU regions). Prices in cents per
+ * 1M tokens from AWS's own Price List API (offer AmazonBedrockFoundationModels, regions eu-north-1 and eu-central-1,
+ * which are the same; publication 2026-12-22T10:31:36Z), the Standard tier. AWS bills these through AWS Marketplace.
+ *
+ *   Opus 5.6 global: $4 in, $20 out, $0.20 cache read, $5 cache write (5 minutes), $8 cache write (1 hour).
+ *   Sonnet 5.6 global: $2, $10, $0.10, $2.50, $4.
+ *   Haiku 5.5 global: $0.10, $0.50, $0.01, $0.125, $0.20; a prompt above 100,000 tokens $0.50, $2.50, $0.05, $0.625, $1.
+ *   Haiku 5.5 eu. (and in-Region): $0.11, $0.55, $0.011, $0.1375, $0.22; above 100,000 tokens $0.55, $2.75, $0.055,
+ *   $0.6875, $1.10.
+ *
+ * Opus 5.6 and Sonnet 5.6 have no EU profile: from an EU region they are reachable only through `global.`, so their
+ * calls may be processed outside the EU. AWS's model cards say a Haiku prompt "over 100,000 tokens" is billed at the
+ * higher rates without saying whether cache reads count; this table counts every prompt token, which can only price a
+ * call higher than AWS bills it. A model that is not here is refused before anything is sent.
+ */
+function bedrock(input: number, output: number, read: number, write: number, write1h: number): LlmModelPricing {
+  return {
+    input_cents_per_1m: input,
+    output_cents_per_1m: output,
+    cached_input_cents_per_1m: read,
+    cache_write_cents_per_1m: write,
+    cache_write_1h_cents_per_1m: write1h,
+  };
+}
+
+/** The prompt length above which AWS bills Haiku 5.5's higher rates. */
+export const BEDROCK_LONG_CONTEXT_PROMPT_TOKENS = 100_000;
+
+export const BEDROCK_PRICING: Readonly<Record<string, LlmModelPricing>> = {
+  'global.anthropic.claude-opus-5-6': bedrock(400, 2000, 20, 500, 800),
+  'global.anthropic.claude-sonnet-5-6': bedrock(200, 1000, 10, 250, 400),
+  'global.anthropic.claude-haiku-5-5': {
+    ...bedrock(10, 50, 1, 12.5, 20),
+    long_context: { above_prompt_tokens: BEDROCK_LONG_CONTEXT_PROMPT_TOKENS, pricing: bedrock(50, 250, 5, 62.5, 100) },
+  },
+  'eu.anthropic.claude-haiku-5-5': {
+    ...bedrock(11, 55, 1.1, 13.75, 22),
+    long_context: { above_prompt_tokens: BEDROCK_LONG_CONTEXT_PROMPT_TOKENS, pricing: bedrock(55, 275, 5.5, 68.75, 110) },
+  },
+};
+
+/**
+ * The most the gateway lets one operator's calls on its own Bedrock key cost over the connection's whole life, in cents,
+ * unless the operator's cap row says otherwise: $900. AWS does not stop a key when a promotional credit runs out, so STACK
+ * stops it here, counting each call's worst case before it is sent and its real cost after.
+ */
+export const BEDROCK_SPEND_CAP_DEFAULT_CENTS = 90_000;
+
+/**
+ * The monthly cap on an operator's own Anthropic key, in cents, for an operator the deployment names
+ * (MODEL_MONTHLY_CAP_ANTHROPIC_OPERATORS) and gives no cap of its own (MODEL_MONTHLY_CAP_ANTHROPIC_CENTS): $450, so a
+ * $500 credit is never run past into a card charge. Counted like the Bedrock cap: each call's worst case before it is
+ * sent, its real cost after. An operator not named has no cap on its Anthropic key.
+ */
+export const ANTHROPIC_MONTHLY_SPEND_CAP_DEFAULT_CENTS = 45_000;
+
+/**
+ * The highest rate of each kind a call can be billed at: what a worst case is priced with. Every input token at the
+ * highest input-side rate (fresh, cache read, either cache write), every output token at the higher of output and
+ * reasoning, and a long-prompt tier taken when there is one.
+ */
+export function maximumRates(pricing: LlmModelPricing): LlmModelPricing {
+  const tiers = pricing.long_context ? [pricing, pricing.long_context.pricing] : [pricing];
+  const highest = (rates: Array<number | undefined>) => Math.max(...rates.map((rate) => rate ?? 0));
+  return {
+    input_cents_per_1m: highest(tiers.flatMap((p) => [p.input_cents_per_1m, p.cached_input_cents_per_1m, p.cache_write_cents_per_1m, p.cache_write_1h_cents_per_1m])),
+    output_cents_per_1m: highest(tiers.flatMap((p) => [p.output_cents_per_1m, p.internal_reasoning_cents_per_1m])),
+    ...(pricing.request_cents !== undefined ? { request_cents: pricing.request_cents } : {}),
+    ...(pricing.image_cents !== undefined ? { image_cents: pricing.image_cents } : {}),
+    ...(pricing.web_search_cents !== undefined ? { web_search_cents: pricing.web_search_cents } : {}),
+  };
+}
 
 /** Conservative fallback for the OpenRouter resolver when the live
  * fetch fails. Intentionally over-priced (matches the most-expensive
@@ -326,21 +434,25 @@ export function calculateLlmCost(
     markup_bps?: number;
   },
 ): LlmCostBreakdown {
+  // A long prompt is priced at its tier, every token of it.
+  const rates = pricing.long_context && prompt_tokens > pricing.long_context.above_prompt_tokens
+    ? pricing.long_context.pricing
+    : pricing;
   const cached = Math.min(Math.max(opts?.cached_prompt_tokens ?? 0, 0), prompt_tokens);
   const written = Math.min(Math.max(opts?.cache_write_tokens ?? 0, 0), prompt_tokens - cached);
   const written1h = Math.min(Math.max(opts?.cache_write_1h_tokens ?? 0, 0), prompt_tokens - cached - written);
   const fresh = prompt_tokens - cached - written - written1h;
-  const cachedRate = pricing.cached_input_cents_per_1m ?? pricing.input_cents_per_1m;
-  const writeRate = pricing.cache_write_cents_per_1m ?? pricing.input_cents_per_1m;
-  const write1hRate = pricing.cache_write_1h_cents_per_1m ?? writeRate;
+  const cachedRate = rates.cached_input_cents_per_1m ?? rates.input_cents_per_1m;
+  const writeRate = rates.cache_write_cents_per_1m ?? rates.input_cents_per_1m;
+  const write1hRate = rates.cache_write_1h_cents_per_1m ?? writeRate;
   const provider =
-    fresh * pricing.input_cents_per_1m +
+    fresh * rates.input_cents_per_1m +
     cached * cachedRate +
     written * writeRate +
     written1h * write1hRate +
-    completion_tokens * pricing.output_cents_per_1m +
-    Math.max(0, opts?.request_count ?? 0) * (pricing.request_cents ?? 0) * MICROCENTS_PER_CENT +
-    Math.max(0, opts?.image_count ?? 0) * (pricing.image_cents ?? 0) * MICROCENTS_PER_CENT +
-    Math.max(0, opts?.web_search_count ?? 0) * (pricing.web_search_cents ?? 0) * MICROCENTS_PER_CENT;
+    completion_tokens * rates.output_cents_per_1m +
+    Math.max(0, opts?.request_count ?? 0) * (rates.request_cents ?? 0) * MICROCENTS_PER_CENT +
+    Math.max(0, opts?.image_count ?? 0) * (rates.image_cents ?? 0) * MICROCENTS_PER_CENT +
+    Math.max(0, opts?.web_search_count ?? 0) * (rates.web_search_cents ?? 0) * MICROCENTS_PER_CENT;
   return withCents(round(provider), 'catalog', opts?.markup_bps ?? LLM_GATEWAY_MARKUP_BPS);
 }

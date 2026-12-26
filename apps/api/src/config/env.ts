@@ -119,6 +119,23 @@ export const env = resettableConfig(() => checked({
   // their own key. Empty (the default): no agent may; only the platform-staff owner's own credential issues a platform
   // Passport. No agent ever takes a staff one by its own credential. An entry that is not an agent id refuses to start.
   STACK_PLATFORM_MONITOR_AGENT_IDS: optional('STACK_PLATFORM_MONITOR_AGENT_IDS', ''),
+  // The system operator's build lane agent, by id (agt_...): the one agent whose Passport reaches the lane routes and
+  // nothing else, and whose own key reaches only passport issue and refresh. Empty: no agent is the lane agent, and the
+  // lane routes refuse every caller. STACK's own deployment only; an install leaves it unset.
+  STACK_LANE_AGENT_ID: optional('STACK_LANE_AGENT_ID', ''),
+  // The one unit set (wst_...) the lane agent takes units from. Empty: it takes none. STACK's own deployment only.
+  STACK_LANE_UNIT_SET_ID: optional('STACK_LANE_UNIT_SET_ID', ''),
+  // The system operator's reviewer agents, by id, comma-separated (agt_...,agt_...): the only agents whose Passport records a
+  // review of a commit (POST /v1/ship/reviews), and so the only ones whose approval opens a build lane run. Empty: no review is
+  // taken and no lane run opens. STACK's own deployment only; an install leaves it unset.
+  STACK_SHIP_REVIEWER_AGENT_IDS: optional('STACK_SHIP_REVIEWER_AGENT_IDS', ''),
+  // The agents of STACK's own agent team, by id (agt_...): the Captain, and which of the reviewers above is the code reviewer and
+  // which the security reviewer. A review of theirs comes only through a run STACK opened, never by
+  // their Passport. A commit counts as reviewed only once both reviewers approved it and nobody rejected it; a reviewer empty, not in
+  // the list above, or one agent in both roles: no approval counts. STACK's own deployment only; an install leaves them unset.
+  STACK_TEAM_CAPTAIN_AGENT_ID: optional('STACK_TEAM_CAPTAIN_AGENT_ID', ''),
+  STACK_TEAM_CODE_REVIEWER_AGENT_ID: optional('STACK_TEAM_CODE_REVIEWER_AGENT_ID', ''),
+  STACK_TEAM_SECURITY_REVIEWER_AGENT_ID: optional('STACK_TEAM_SECURITY_REVIEWER_AGENT_ID', ''),
 
   // Passport refresh rotation (apps/api/src/config/passport-rotation.ts). `observe` (default) or `enforce`; and
   // whether the token exchange may renew an expired Passport, `refuse` (default) or `allow`. Any other value refuses

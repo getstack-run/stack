@@ -88,6 +88,8 @@ export const PROVIDER_API_HOSTS: Record<string, readonly string[]> = {
   linear_api: ['api.linear.app'],
   // The `verification_url` of RentAHuman's template: its REST API and its hosted MCP endpoint (/api/mcp) are one host.
   rentahuman: ['rentahuman.ai'],
+  // The `verification_url` of the Gemini API template (Google AI Studio key); generateContent is on the same host.
+  google: ['generativelanguage.googleapis.com'],
 
   // ─── (iii) from OAUTH_VERIFY_ENDPOINTS in connection-verifier.ts ────
   slack: ['slack.com'],
@@ -255,6 +257,7 @@ export const PER_TENANT_HOST_PROVIDERS: ReadonlySet<string> = new Set([
   'posthog', // {{host}} — credential-templates.ts
   'algolia', // {{app_id}}-dsn.algolia.net — credential-templates.ts
   'aws', // regional endpoints, no single host
+  'bedrock', // bedrock-runtime.<region>.amazonaws.com: the region is the connection's, so its one host is declared
 
   // Confirmed per-tenant against official docs. Each of these has a real
   // host, but it is the OPERATOR'S host, so there is no correct default and

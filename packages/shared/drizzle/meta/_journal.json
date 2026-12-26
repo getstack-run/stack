@@ -204,6 +204,13 @@
       "when": 1790978600000,
       "tag": "0028_host_deal",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1791250000000,
+      "tag": "0029_llm_spend_caps",
+      "breakpoints": true
     }
   ]
 }

@@ -31,6 +31,9 @@ import { credentialReachesStaffRoutes } from '../middleware/require-platform.js'
 
 // SDK clients send `reason: null` when no reason was given, so every optional
 // field accepts null as well as absence.
+/** Why an agent context is refused a revoke that reaches another agent's Passports. */
+const AGENT_REVOKES_OWN_ONLY = 'An agent revokes only its own Passports: revoke one by its jti, or all of yours with /v1/passports/revoke-agent/<your agent id>';
+
 const RevokePassportBody = z.object({
   jti: z.string().min(1),
   reason: z.string().nullish(),
@@ -304,6 +307,8 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
         jti,
         operatorId: request.operatorId,
         reason: reason ?? 'Revoked by operator',
+        // An agent revokes only its own Passports: another agent's reads as not found.
+        ...(request.agentId !== undefined ? { agentId: request.agentId } : {}),
       });
     } catch (error) {
       if (!(error instanceof PassportRevokeFlagsError)) throw error;
@@ -455,6 +460,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
       requireRole(request, 'standard');
       const { reason } = RevokeReasonBody.parse(request.body ?? {});
       const start = Date.now();
+      if (request.agentId !== undefined && request.params.agentId !== request.agentId) throw new ForbiddenError(AGENT_REVOKES_OWN_ONLY);
 
       // Verify the caller owns the agent before revoking its passports
       await services.agent.getById(request.params.agentId, request.operatorId);
@@ -485,6 +491,8 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
       requireRole(request, 'standard');
       const { reason } = RevokeReasonBody.parse(request.body ?? {});
       const start = Date.now();
+      // A session's Passports can be another agent's: an agent ends its own by revoke-agent on itself.
+      if (request.agentId !== undefined) throw new ForbiddenError(AGENT_REVOKES_OWN_ONLY);
 
       const result = await services.passport.revokeBySession(
         request.operatorId,
@@ -507,6 +515,8 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
   app.post('/v1/passports/revoke-all', { preHandler: auth }, async (request) => {
     // A read-only member may not act: opening, changing, ending or minting is for a standard member or above.
     requireRole(request, 'standard');
+    // Every Passport of the account is other agents' too: the owner's switch, never an agent's.
+    if (request.agentId !== undefined) throw new ForbiddenError(AGENT_REVOKES_OWN_ONLY);
     const input = RevokeAllInput.parse(request.body);
     const start = Date.now();
 

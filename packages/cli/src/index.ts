@@ -14,6 +14,7 @@ import { cmdRentAHuman } from './rentahuman.js';
 import { cmdPay } from './pay.js';
 import { cmdDropoff } from './dropoffs.js';
 import { cmdSkill } from './skills.js';
+import { cmdShip } from './ship.js';
 import { cmdIdentity } from './identity.js';
 import { cmdAudit } from './audit.js';
 import { cmdEvent } from './events.js';
@@ -47,6 +48,7 @@ import { cmdLlm } from './llm.js';
 import { cmdInboundWebhook } from './inbound-webhooks.js';
 import { cmdPartner } from './partner.js';
 import { cmdProxy } from './proxy-serve.js';
+import { cmdRunner } from './runner.js';
 import { cmdQuickstart } from './quickstart.js';
 import { cmdScan } from './scan.js';
 import { cmdUsage } from './usage.js';
@@ -450,6 +452,10 @@ async function main(): Promise<void> {
     await cmdAccounts(argv.slice(3));
     return;
   }
+  if (command === 'ship') {
+    await cmdShip(argv.slice(3));
+    return;
+  }
   if (command === 'catalogue') {
     await cmdCatalogue(argv.slice(3));
     return;
@@ -556,6 +562,10 @@ async function main(): Promise<void> {
   }
   if (command === 'proxy') {
     await cmdProxy(argv.slice(3));
+    return;
+  }
+  if (command === 'runner') {
+    await cmdRunner(argv.slice(3));
     return;
   }
   if (command === 'quickstart' || command === 'init') {

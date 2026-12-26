@@ -153,7 +153,7 @@ describe('what a chat app (Telegram, a text, Slack) may approve', () => {
       'pii_config_upsert', 'pii_config_reset', 'authority_binding_activate', 'authority_principal_erase', 'authority_binding_erase',
       'authority_proof_erase', 'authority_presentation_erase', 'authority_receiver_profile_activate', 'authority_profile_activate',
       'authority_receiver_key_add', 'account_open', 'account_contact_consent_add', 'account_piece_resume',
-      'account_toll_free_verification_submit', 'making_order_approve',
+      'account_toll_free_verification_submit', 'account_text_registration_submit', 'making_order_approve',
     ]);
     const unclassified = GOVERNANCE_ACTIONS.filter((action) => !fromAChatApp.has(action) && !notFromAChatApp.has(action));
     expect(unclassified).toEqual([]);

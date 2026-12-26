@@ -1,6 +1,6 @@
 {
   "name": "@getstackrun/sdk",
-  "version": "7.0.0",
+  "version": "7.1.0",
   "description": "Official JavaScript/TypeScript SDK for STACK - the runtime control plane for AI agents",
   "type": "module",
   "exports": {

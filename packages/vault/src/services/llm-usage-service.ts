@@ -1,6 +1,12 @@
 import {
   ids,
   ANTHROPIC_PRICING,
+  BEDROCK_PRICING,
+  BEDROCK_SPEND_CAP_DEFAULT_CENTS,
+  GOOGLE_PRICING,
+  MICROCENTS_PER_CENT,
+  NotConfiguredError,
+  SpendRefusedError,
   lookupModelPricing,
   OPENAI_PRICING,
   calculateLlmCost,
@@ -15,9 +21,10 @@ import type {
   LlmUsageRowSelect,
   SummaryBucket,
 } from '../repositories/llm-usage-repo.js';
+import type { LlmSpendCapRepository, SpendCapPeriod, SpendCapProvider } from '../repositories/llm-spend-cap-repo.js';
 import type { SecurityEventService } from './security-event-service.js';
 import type { OpenRouterPricingResolver } from './openrouter-pricing.js';
-import type { LlmProvider, LlmUsage } from './llm-gateway-service.js';
+import { LLM_FORWARD_TIMEOUT_MS, LLM_STREAM_TOTAL_TIMEOUT_MS, type LlmProvider, type LlmUsage } from './llm-gateway-service.js';
 
 /**
  * What a gateway call was authorized against: whether its cost can be bounded, the price it was computed
@@ -40,6 +47,8 @@ export interface AuthorizeGatewayInput {
   completionCount: number;
   imageCount: number;
   unsupportedCostReason?: string | null;
+  /** The agent making the call. A deployment may count the call against that agent's budget; the engine does not. */
+  agentId?: string;
 }
 
 export interface RecordUsageInput {
@@ -63,6 +72,64 @@ export interface LlmUsageServiceDeps {
   repo: LlmUsageRepository;
   securityEvent: SecurityEventService;
   openRouterPricing: OpenRouterPricingResolver;
+  /** The spend caps on an operator's own provider key; without it a capped call (Bedrock, a named Anthropic key) is refused. */
+  spendCaps?: LlmSpendCapRepository;
+  /** The monthly caps the deployment sets on some operators' own key (`readModelMonthlyCaps`); none when absent. */
+  monthlyCaps?: ModelMonthlyCaps;
+}
+
+/**
+ * How long a spend cap hold can belong to a call still running: the longest a gateway call can take (a stream's whole
+ * time, `LLM_STREAM_TOTAL_TIMEOUT_MS`, is longer than a plain call's) and 15 minutes for what runs before and after it.
+ * A hold older than this was left by a process that died, and the next reservation settles it at its worst case.
+ */
+export const SPEND_HOLD_LIFETIME_MS = Math.max(LLM_STREAM_TOTAL_TIMEOUT_MS, LLM_FORWARD_TIMEOUT_MS) + 15 * 60 * 1000;
+
+/**
+ * The providers whose calls on an operator's own key are held to a lifetime cap, and each one's default cap in cents.
+ * Only for the operators the deployment names (`ModelMonthlyCaps.bedrockOperatorIds`); nobody else reaches them.
+ */
+export const SPEND_CAPPED_PROVIDERS: Readonly<Partial<Record<LlmProvider, number>>> = {
+  bedrock: BEDROCK_SPEND_CAP_DEFAULT_CENTS,
+};
+
+/** The providers a deployment may hold to a monthly cap for the operators it names. */
+export const MONTHLY_CAPPABLE_PROVIDERS = ['anthropic'] as const;
+export type MonthlyCappableProvider = (typeof MONTHLY_CAPPABLE_PROVIDERS)[number];
+
+/** For each provider, the operators whose own key with it stops at a monthly cap, and that cap in cents. */
+export type ModelMonthlyCaps = Readonly<Partial<Record<MonthlyCappableProvider, { operatorIds: ReadonlySet<string>; capCents: number }>>> & {
+  /**
+   * The operators that may use Bedrock at all (`MODEL_BEDROCK_OPERATORS`), each on its own key held to the lifetime cap.
+   * Bedrock is STACK's own, not a provider offered to customers: for every other operator it is an unknown provider.
+   */
+  readonly bedrockOperatorIds?: ReadonlySet<string>;
+};
+
+/** The cap one operator's calls with one provider are held to. */
+export interface SpendCapRule {
+  capCents: number;
+  period: SpendCapPeriod;
+  /** The deployment's setting: it replaces the cap row's cap on every call. A default only makes the row. */
+  fromSetting: boolean;
+}
+
+/**
+ * The cap an operator's calls with a provider are held to, or null when they have none: Bedrock (a lifetime cap) and
+ * Anthropic (a monthly cap) only for an operator the deployment names. Pure: the gateway's reservation, the Bedrock
+ * route's admission and the vault's refusal to hand such a key to anything but the gateway
+ * (ServiceConnectionHooks.spendCapped) all ask it. A Bedrock call of an operator with no Bedrock cap is never made.
+ */
+export function spendCapRuleFor(monthlyCaps: ModelMonthlyCaps | undefined, operatorId: string, provider: string): SpendCapRule | null {
+  const lifetimeCents = Object.hasOwn(SPEND_CAPPED_PROVIDERS, provider) ? SPEND_CAPPED_PROVIDERS[provider as LlmProvider] : undefined;
+  if (lifetimeCents !== undefined) {
+    return monthlyCaps?.bedrockOperatorIds?.has(operatorId) ? { capCents: lifetimeCents, period: 'lifetime', fromSetting: false } : null;
+  }
+  const monthly = (MONTHLY_CAPPABLE_PROVIDERS as readonly string[]).includes(provider)
+    ? monthlyCaps?.[provider as MonthlyCappableProvider]
+    : undefined;
+  if (monthly && monthly.operatorIds.has(operatorId)) return { capCents: monthly.capCents, period: 'month', fromSetting: true };
+  return null;
 }
 
 /**
@@ -187,10 +254,71 @@ export class LlmUsageService {
       .catch(() => {});
   }
 
+  /**
+   * The cap an operator's calls with a provider are held to, or null when they have none: Bedrock (a lifetime cap) and
+   * Anthropic (a monthly cap) only for an operator the deployment names. Answered from memory, before anything is read
+   * or decrypted.
+   */
+  spendCapFor(operatorId: string, provider: LlmProvider): SpendCapRule | null {
+    return spendCapRuleFor(this.deps.monthlyCaps, operatorId, provider);
+  }
+
+  /**
+   * Reserve a call's worst case under its provider's cap for the operator (`spendCapFor`), before the call's credential
+   * is decrypted. Answers the hold's id; refuses with 402 `PROVIDER_SPEND_CAP_REACHED` when the cap has no room for it.
+   */
+  async reserveSpendCap(input: { operatorId: string; provider: LlmProvider; worstMicrocents: number }): Promise<string> {
+    const rule = this.spendCapFor(input.operatorId, input.provider);
+    if (rule === null) throw new Error(`${input.provider} has no spend cap`);
+    if (!this.deps.spendCaps) throw new NotConfiguredError(`The spend cap of ${input.provider} calls`);
+    const outcome = await this.deps.spendCaps.reserve({
+      holdId: ids.llmSpendHold(),
+      operatorId: input.operatorId,
+      provider: input.provider as SpendCapProvider,
+      amountMicrocents: Math.max(1, Math.ceil(input.worstMicrocents)),
+      defaultCapMicrocents: rule.capCents * MICROCENTS_PER_CENT,
+      ...(rule.period === 'month' ? { period: rule.period } : {}),
+      ...(rule.fromSetting ? { capFromSetting: true } : {}),
+      staleAfterMs: SPEND_HOLD_LIFETIME_MS,
+    });
+    if (outcome.ok) return outcome.holdId;
+    const cents = (microcents: number) => Math.ceil(microcents / MICROCENTS_PER_CENT);
+    const which = rule.period === 'month' ? `monthly spend cap (this calendar month, UTC)` : 'spend cap';
+    throw new SpendRefusedError(
+      `This call could cost up to ${cents(input.worstMicrocents)} cents, and the ${input.provider} key's ${which} has ` +
+        `${Math.max(0, cents(outcome.state.capMicrocents - outcome.state.spentMicrocents - outcome.state.reservedMicrocents))} cents left ` +
+        `(cap ${cents(outcome.state.capMicrocents)}, spent ${cents(outcome.state.spentMicrocents)}, held by calls running ${cents(outcome.state.reservedMicrocents)}).`,
+      'PROVIDER_SPEND_CAP_REACHED',
+      {
+        provider: input.provider,
+        period: rule.period,
+        cap_cents: cents(outcome.state.capMicrocents),
+        spent_cents: cents(outcome.state.spentMicrocents),
+        reserved_cents: cents(outcome.state.reservedMicrocents),
+        needed_cents: cents(input.worstMicrocents),
+      },
+    );
+  }
+
+  /** Count a held call as spent at `microcents`. Settling a closed hold does nothing. */
+  async settleSpendCap(holdId: string, microcents: number): Promise<void> {
+    if (!this.deps.spendCaps) throw new NotConfiguredError('The spend cap of capped model calls');
+    await this.deps.spendCaps.settle(holdId, Math.max(0, Math.ceil(microcents)));
+  }
+
+  /** Give a held call's reservation back: the provider refused it, so nothing was spent. */
+  async releaseSpendCap(holdId: string): Promise<void> {
+    if (!this.deps.spendCaps) throw new NotConfiguredError('The spend cap of capped model calls');
+    await this.deps.spendCaps.release(holdId);
+  }
+
   protected async lookup(provider: LlmProvider, model: string): Promise<LlmModelPricing | null> {
     if (provider === 'anthropic') return lookupModelPricing(ANTHROPIC_PRICING, model);
     if (provider === 'openai') return lookupModelPricing(OPENAI_PRICING, model);
     if (provider === 'openrouter') return this.deps.openRouterPricing.get(model);
+    if (provider === 'google') return lookupModelPricing(GOOGLE_PRICING, model);
+    // An exact profile id only: a Bedrock id names where the call is processed, so no near match stands in for it.
+    if (provider === 'bedrock') return Object.hasOwn(BEDROCK_PRICING, model) ? BEDROCK_PRICING[model] ?? null : null;
     return null;
   }
 

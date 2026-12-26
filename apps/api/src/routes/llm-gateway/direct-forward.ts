@@ -11,7 +11,8 @@ import {
 } from '../../lib/runtime-authority.js';
 import { llmResponseText, recordLlmResponseProvenance } from '../../lib/provenance.js';
 import { writePostCallTelemetry } from './post-call-telemetry.js';
-import { releaseBillingHold } from './billing-hold.js';
+import { failedBeforeSending } from '@stack/vault';
+import { releaseBillingHold, settleSpendCap } from './billing-hold.js';
 import type { ForwardContext } from './types.js';
 
 export async function forwardDirectResponse(ctx: ForwardContext): Promise<void> {
@@ -31,8 +32,13 @@ export async function forwardDirectResponse(ctx: ForwardContext): Promise<void> 
       provider: config.provider,
       apiKey,
       body: providerBody,
+      model: typeof body.model === 'string' ? body.model : undefined,
+      ...(call.region ? { region: call.region } : {}),
     });
   } catch (err) {
+    // A call that may have reached the provider (a timeout, a dropped connection) may have been billed: a capped call
+    // counts its worst case. One refused before anything left gives its reservation back.
+    if (!failedBeforeSending(err)) await settleSpendCap(services, hold, 'worst').catch(() => {});
     await releaseBillingHold(services, operatorId, hold).catch(() => {});
     throw err;
   }
@@ -86,9 +92,16 @@ export async function forwardDirectResponse(ctx: ForwardContext): Promise<void> 
       usage: result.usage,
       streaming: false,
       authorization: hold.authorization,
+    }).catch(async (err: unknown) => {
+      await settleSpendCap(services, hold, 'worst').catch(() => {});
+      throw err;
     });
     recordedCost = recorded.cost;
+    // A call its usage could not price counts its worst case.
+    await settleSpendCap(services, hold, recorded.cost ? recorded.cost.provider_cost_microcents : 'worst');
   } else {
+    // An answer with no usage was still an answer, and billed: a capped call counts its worst case before the rest goes back.
+    if (success) await settleSpendCap(services, hold, 'worst');
     await releaseBillingHold(services, operatorId, hold);
   }
 

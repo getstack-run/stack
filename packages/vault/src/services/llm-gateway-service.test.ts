@@ -377,6 +377,27 @@ describe('LlmGatewayService.forwardStreaming', () => {
     expect(texts.filter((t) => t !== '')).toEqual(['hello ', 'world']);
   });
 
+  it('S1b streaming: an anthropic answer is complete only with its message_stop, also as the last bytes with no blank line', async () => {
+    const start = 'data: {"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":0}}}\n\n';
+    const usage = 'data: {"type":"message_delta","usage":{"output_tokens":2}}\n\n';
+    const cases: Array<[string[], boolean]> = [
+      [[start, usage, 'data: {"type":"message_stop"}\n\n'], true],
+      [[start, usage, 'data: {"type":"message_stop"}'], true],
+      [[start, usage], false],
+      [[start, usage, 'data: {"type":"error","error":{"type":"overloaded_error"}}\n\n'], false],
+    ];
+    for (const [chunks, complete] of cases) {
+      fetchSpy.mockResolvedValue(makeStreamResponse(200, chunks));
+      const result = await new LlmGatewayService().forwardStreaming({ provider: 'anthropic', apiKey: 'k', body: { model: 'claude-x', messages: [], stream: true } });
+      await drain(result.events);
+      expect(result.completed?.(), chunks.at(-1)).toBe(complete);
+    }
+    fetchSpy.mockResolvedValue(makeStreamResponse(200, ['data: [DONE]\n\n']));
+    const other = await new LlmGatewayService().forwardStreaming({ provider: 'openai', apiKey: 'k', body: { model: 'gpt-4o', messages: [], stream: true } });
+    await drain(other.events);
+    expect(other.completed?.()).toBe(true);
+  });
+
   it('S2 streaming: openai choices[].delta.content per block + terminal usage', async () => {
     const chunks = [
       'data: {"choices":[{"delta":{"role":"assistant","content":""}}]}\n\n',

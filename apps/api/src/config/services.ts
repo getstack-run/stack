@@ -22,6 +22,7 @@ import {
   createReconnectNotifier,
 } from './wiring/notification-bridges.js';
 import { createLlmServices } from './wiring/llm.js';
+import { readModelMonthlyCaps, spendCapBootLines } from './model-spend-caps.js';
 import { createDropoffServices } from './wiring/dropoffs.js';
 import { createMissionServices, createIntentGate } from './wiring/missions.js';
 import { createAuthority } from './wiring/authority.js';
@@ -59,6 +60,7 @@ import {
   NO_MISSION_SPEND,
   NO_PROXY_HOLDS,
   NO_SPEND_LEDGER,
+  spendCapRuleFor,
   type ControlReviewService,
   type ReconnectRequiredHandler,
 } from '@stack/vault';
@@ -215,12 +217,21 @@ export async function createServices<H extends object = object>(
     planLimits,
     kms,
   });
+  // The spend caps on operators' own model keys, read once: the gateway counts them, and the vault hands such a key to
+  // nothing but the gateway. A value it cannot read stops the boot; one line each says whether it is on.
+  const monthlyCaps = readModelMonthlyCaps(process.env);
+  for (const line of spendCapBootLines(monthlyCaps)) console.log(line);
   const credentials = createCredentialServices({
     db,
     redis,
     kms,
     signer,
     repos,
+    // A Bedrock key is the gateway's alone whoever holds it (an operator no longer named has no cap, so nothing reads it);
+    // an Anthropic key only for the operators the deployment names.
+    spendCapped: (operatorId, provider) => provider === 'bedrock' || spendCapRuleFor(monthlyCaps, operatorId, provider) !== null,
+    // Bedrock is STACK's own: only the operators MODEL_BEDROCK_OPERATORS names may connect it.
+    operatorOnlyProviderAllowed: (operatorId, provider) => provider === 'bedrock' && monthlyCaps.bedrockOperatorIds?.has(operatorId) === true,
     externalAgentGuard: (operatorId, agentId) => fleets.fleet.assertExternalAgent(operatorId, agentId),
     // The notifier needs the notification service, which needs the provider
     // credentials this service bootstraps below. A reconnect raised during that
@@ -232,6 +243,7 @@ export async function createServices<H extends object = object>(
     },
     planLimits,
     ...(ext?.cachedDecryptOperatorIds ? { cachedDecryptOperatorIds: ext.cachedDecryptOperatorIds } : {}),
+    ...(ext?.reservedCredentialProvider ? { reservedProvider: ext.reservedCredentialProvider } : {}),
     ...(ext?.systemAppScopes ? { systemAppScopes: ext.systemAppScopes } : {}),
     ...(ext?.revokeSystemAppGrant ? { revokeSystemAppGrant: ext.revokeSystemAppGrant } : {}),
     ...(ext?.connectionHooks ? { connectionHooks: ext.connectionHooks } : {}),
@@ -294,6 +306,8 @@ export async function createServices<H extends object = object>(
   const llm = createLlmServices({
     redis,
     llmUsageRepo: money.llmUsageRepo ?? repos.llmUsageRepo,
+    llmSpendCapRepo: repos.llmSpendCapRepo,
+    monthlyCaps,
     llmUsage: money.llmUsage,
     securityEvent,
     openRouterKey: providers.openRouterKey,

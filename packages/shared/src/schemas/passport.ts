@@ -223,6 +223,25 @@ export type ServiceScope = z.infer<typeof ServiceScope>;
 export const PlatformIntent = z.enum(['staff', 'monitor']);
 export type PlatformIntent = z.infer<typeof PlatformIntent>;
 
+/**
+ * The platform intent a signed Passport may carry: the two a caller may ask for, and `ship`, which no caller can ask for. A
+ * `ship` Passport is made only by STACK's exchange of the host platform's OIDC token from the ship promoter's machine
+ * (`POST /v1/ship/passport`), only under the system operator, and it is a bearer on
+ * `/v1/ship/*` and nowhere else: it is never platform staff, never refreshed and never delegated.
+ */
+export const PlatformIntentClaim = z.enum(['staff', 'monitor', 'ship']);
+export type PlatformIntentClaim = z.infer<typeof PlatformIntentClaim>;
+
+/**
+ * Server-derived marker on a `ship` Passport: the host platform's app and machine whose OIDC token it was exchanged for. Never accepted
+ * from a caller. The ship routes hand a release's credentials only to the machine that holds that release's lease.
+ */
+export const ShipPassportBinding = z.object({
+  host_app: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+  host_machine_id: z.string().regex(/^[a-z0-9]{1,32}$/),
+}).strict();
+export type ShipPassportBinding = z.infer<typeof ShipPassportBinding>;
+
 /** Server-derived references. Never accepted by public Passport issue input. */
 export const FleetPassportBinding = z.object({
   policy_id: z.string().min(1).max(128),
@@ -264,8 +283,10 @@ export const PassportClaims = z.object({
   // compatibility with tokens issued before this claim existed.
   intent_refs: z.array(IntentRef).optional(),
   checkpoint_interval: z.number().optional(),
-  // platform-intent. Optional; never present on regular passports.
-  platform_intent: PlatformIntent.optional(),
+  // platform-intent. Optional; never present on regular passports. `ship` only with `ship` below.
+  platform_intent: PlatformIntentClaim.optional(),
+  /** Set only on a `ship` Passport. See `ShipPassportBinding`. */
+  ship: ShipPassportBinding.optional(),
   // mission binding. When set, every intent
   // submitted under this passport implicitly references one of these
   // missions (producer auto-resolve picks the unique active one; explicit

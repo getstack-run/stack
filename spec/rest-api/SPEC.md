@@ -23,7 +23,7 @@ Bodies, in both directions, are one JSON value in UTF-8 (`application/json`). A 
 
 <!-- spec:generated:rest-counts -->
 
-The engine's document lists 321 operations on 269 paths, in 41 groups (OpenAPI tags). 43 of them take no bearer credential: they are public, or carry a credential of their own kind (a signed request, a token in the path).
+The engine's document lists 323 operations on 271 paths, in 41 groups (OpenAPI tags). 43 of them take no bearer credential: they are public, or carry a credential of their own kind (a signed request, a token in the path).
 
 <!-- /spec:generated -->
 
@@ -144,7 +144,7 @@ with `WWW-Authenticate: Bearer error="insufficient_scope", scope="agents:write"`
 | `security-events:read` | 2 |
 | `security-events:write` | 1 |
 | `llm:read` | 2 |
-| `llm:invoke` | 9 |
+| `llm:invoke` | 11 |
 | `scan:read` | 1 |
 | `scan:write` | 1 |
 | `detectors:read` | 2 |
@@ -346,6 +346,7 @@ The action an approval is for is named in `GovernanceApprovalView.action`. Each 
 | `account_contact_consent_add` | on the approval page, or in a chat client that attests the person confirmed |
 | `account_piece_resume` | on the approval page, or in a chat client that attests the person confirmed |
 | `account_toll_free_verification_submit` | on the approval page, or in a chat client that attests the person confirmed |
+| `account_text_registration_submit` | on the approval page, or in a chat client that attests the person confirmed |
 | `account_email_change` | on the approval page in a signed-in browser only |
 | `account_delete` | on the approval page in a signed-in browser only |
 | `control_socket_change` | on the approval page in a signed-in browser only |
@@ -606,6 +607,7 @@ The codes of the engine's source are the table that ends this section, generated
 | `MISSION_PAUSED` | 403 |
 | `MISSION_REQUIRED` | 400 |
 | `MODEL_COST_CAP` | 422 |
+| `MODEL_COST_UNBOUNDED` | 422 |
 | `NOT_CONFIGURED` | 400, 404, 501 |
 | `NOT_FOUND` | 404 |
 | `OIDC_CONFIG_EXISTS` | 409 |

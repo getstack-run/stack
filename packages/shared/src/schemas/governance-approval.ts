@@ -58,6 +58,10 @@ export const GOVERNANCE_ACTIONS = [
   // attests to its opt-in practice in the owner's name and, once approved,
   // lets the number text: a human signs for it.
   'account_toll_free_verification_submit',
+  // The same for the registration US and Canadian carriers want before an
+  // AgentPhone number may text them; the person who signs also accepts its
+  // one-time fee, which the approval names.
+  'account_text_registration_submit',
   // Changes that transfer or destroy the account, move the control socket, or
   // loosen the account's controls are named here so an approval for one can
   // never be replayed against another. Each is browser-only (see

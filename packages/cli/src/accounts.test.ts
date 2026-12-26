@@ -403,6 +403,16 @@ describe('account CLI wire contract', () => {
     ]);
   });
 
+  it('reads the texting registration and submits one through the governance approval flow', async () => {
+    await cmdAccounts(['text-registration', ACCOUNT]);
+    expect(api).toHaveBeenCalledWith('GET', `/v1/accounts/${ACCOUNT}/phone/text-registration`);
+    await cmdAccounts(['text-registration', ACCOUNT, 'submit', '--file', 'toll-free.json']);
+    expect(governedApi).toHaveBeenCalledWith('POST', `/v1/accounts/${ACCOUNT}/phone/text-registration`, {
+      body: { business_name: 'Acme', business_type: 'SOLE_PROPRIETOR' },
+    });
+    await expect(cmdAccounts(['text-registration', ACCOUNT, 'again'])).rejects.toThrow(/submit/);
+  });
+
   it('refuses a toll-free submission without a JSON object file', async () => {
     await expect(cmdAccounts(['toll-free', ACCOUNT, 'submit'])).rejects.toThrow(/--file/);
     await expect(cmdAccounts(['toll-free', ACCOUNT, 'submit', '--file', 'list.json'])).rejects.toThrow(/JSON object/);

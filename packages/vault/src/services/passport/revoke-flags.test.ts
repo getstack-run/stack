@@ -120,6 +120,22 @@ describe('revocation flag writes', () => {
     expect(publish).toHaveBeenCalledOnce();
   });
 
+  it('lets an agent revoke only its own Passport: another agent\'s reads as not found and nothing is revoked', async () => {
+    const { redis } = fakeRedis();
+    const record = { jti: 'ppt_other', operator_id: 'op_a', agent_id: 'agt_other', expires_at: inAnHour() };
+    const revoke = vi.fn(async () => undefined);
+    const ctx = {
+      redis,
+      db: { transaction: async (work: (tx: unknown) => unknown) => work({ execute: async () => undefined }) },
+      passportRepo: { findByJti: vi.fn(async () => record), revoke, findActiveChildren: vi.fn(async () => []), findLiveChain: vi.fn(async () => []) },
+      passportClaimsRepo: { markAllRevokedByPassportId: vi.fn(async () => []) },
+    };
+    await expect(revokePassport(ctx as never, { jti: 'ppt_other', operatorId: 'op_a', reason: 'test', agentId: 'agt_self' })).rejects.toMatchObject({ statusCode: 404 });
+    expect(revoke).not.toHaveBeenCalled();
+    await expect(revokePassport(ctx as never, { jti: 'ppt_other', operatorId: 'op_a', reason: 'test', agentId: 'agt_other' })).resolves.toMatchObject({ agent_id: 'agt_other' });
+    expect(revoke).toHaveBeenCalledOnce();
+  });
+
   it('fails the call when exec reports nothing at all', async () => {
     const redis = { pipeline: () => ({ set() { return this; }, exec: async () => null }) };
     await expect(createMissionPassportRevoker({ redis: redis as never }).afterCommit(rows(1))).rejects.toBeInstanceOf(ServiceUnavailableError);

@@ -13,7 +13,8 @@ import {
 import { llmResponseText, recordLlmResponseProvenance } from '../../lib/provenance.js';
 import { holdRequestEnd, releaseRequestEnd } from '../../middleware/request-end.js';
 import { writePostCallTelemetry } from './post-call-telemetry.js';
-import { releaseBillingHold } from './billing-hold.js';
+import { encodeBedrockChunk, failedBeforeSending } from '@stack/vault';
+import { releaseBillingHold, settleSpendCap } from './billing-hold.js';
 import type { ForwardContext } from './types.js';
 
 /** How much of a streamed response is read for the data trail. */
@@ -56,12 +57,23 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
       provider: config.provider,
       apiKey,
       body: providerBody,
+      model: typeof body.model === 'string' ? body.model : undefined,
+      ...(call.region ? { region: call.region } : {}),
     });
   } catch (err) {
+    if (!failedBeforeSending(err)) await settleSpendCap(services, hold, 'worst').catch(() => {});
     await releaseBillingHold(services, operatorId, hold).catch(() => {});
     throw err;
   }
   const { events, usage: readUsage, status } = streamed;
+  const contentType = streamed.contentType ?? 'text/event-stream';
+  // STACK's own notices go out in the stream's own framing: SSE events, or for Bedrock's event stream a `chunk` message
+  // whose model event is the notice, where a Bedrock client reads the model's events.
+  const eventStream = contentType === 'application/vnd.amazon.eventstream';
+  const notice = (event: string, payload: Record<string, unknown>): string | Uint8Array =>
+    eventStream
+      ? encodeBedrockChunk({ ...payload, type: event })
+      : `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
 
   const bufferedResponseChunks: Buffer[] = [];
   let bufferedResponseBytes = 0;
@@ -82,7 +94,7 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
   };
   if (!bufferUntilAuthorityFinalized) {
     reply.raw.statusCode = status;
-    reply.raw.setHeader('content-type', 'text/event-stream');
+    reply.raw.setHeader('content-type', contentType);
     reply.raw.setHeader('cache-control', 'no-cache');
     reply.raw.setHeader('connection', 'keep-alive');
     hijackReply();
@@ -162,14 +174,12 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
             if (recorded.redactedBody !== null) {
               blocked = true;
               streamLeakWarning = { redacted_body: recorded.redactedBody };
-              emitStreamChunk(
-                `event: stack_leak_blocked\ndata: ${JSON.stringify({
-                  type: 'leak_blocked',
-                  redacted_body: recorded.redactedBody,
-                  note:
-                    'STACK detected a leak in the next chunk of this response and refused to forward it. The stream ends here. Content delivered before this point was scanned and clean.',
-                })}\n\n`,
-              );
+              emitStreamChunk(notice('stack_leak_blocked', {
+                type: 'leak_blocked',
+                redacted_body: recorded.redactedBody,
+                note:
+                  'STACK detected a leak in the next chunk of this response and refused to forward it. The stream ends here. Content delivered before this point was scanned and clean.',
+              }));
               break;
             }
             if (excused(recorded)) echoRecorded = true;
@@ -183,7 +193,8 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
   } catch (err) {
     if (bufferUntilAuthorityFinalized) {
       // Nothing was sent and nothing will be settled below (a stalled provider's `UPSTREAM_TIMEOUT` lands here too):
-      // the hold goes back before the call fails.
+      // the hold goes back before the call fails. The provider was asked, though, so a capped call counts its worst case.
+      await settleSpendCap(services, hold, 'worst').catch(() => {});
       await releaseBillingHold(services, operatorId, hold).catch(() => {});
       throw err;
     }
@@ -196,13 +207,11 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
   // notice, unchanged from before.
   try {
     if ((scanFired || echoRecorded) && !blocked) {
-      emitStreamChunk(
-        `event: stack_leak_warning\ndata: ${JSON.stringify({
-          type: 'leak_detected',
-          note:
-            'STACK detected a potential leak in the streamed content. The stream completed normally; this warning is appended for operator awareness.',
-        })}\n\n`,
-      );
+      emitStreamChunk(notice('stack_leak_warning', {
+        type: 'leak_detected',
+        note:
+          'STACK detected a potential leak in the streamed content. The stream completed normally; this warning is appended for operator awareness.',
+      }));
     }
   } catch (err) {
     request.log.error({ err: safeErrorSummary(err) }, '[LLM] stream warning emission failed');
@@ -229,19 +238,31 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
       recordedCost = recorded.cost;
     } catch (err) {
       request.log.error({ err: safeErrorSummary(err) }, '[LLM] stream settlement failed');
-      if (bufferUntilAuthorityFinalized) throw err;
+      if (bufferUntilAuthorityFinalized) {
+        await settleSpendCap(services, hold, 'worst').catch(() => {});
+        throw err;
+      }
       try {
-        emitStreamChunk(
-          `event: stack_billing_error\ndata: ${JSON.stringify({
-            type: 'billing_error',
-            note: streamBillingErrorNote(err),
-          })}\n\n`,
-        );
+        emitStreamChunk(notice('stack_billing_error', {
+          type: 'billing_error',
+          note: streamBillingErrorNote(err),
+        }));
       } catch {
         // The client can close the socket before settlement completes.
       }
     }
-  } else {
+  }
+  // A capped call (Bedrock) counts against its lifetime cap at its real cost only when it ran to its end and was priced;
+  // a stream cut off, blocked, ended by an exception or without usage was billed for what the provider generated, which
+  // the usage read may not show, so it counts its worst case. A refused call gives its reservation back below. A failure
+  // here leaves the reservation held: the cap fails closed.
+  if (success) {
+    const exact = recordedCost !== null && !blocked && (streamed.completed?.() ?? false);
+    await settleSpendCap(services, hold, exact ? recordedCost!.provider_cost_microcents : 'worst').catch((err) => {
+      request.log.error({ err: safeErrorSummary(err) }, '[LLM] stream spend cap settlement failed');
+    });
+  }
+  if (!(success && usage)) {
     await releaseBillingHold(services, operatorId, hold).catch((err) => {
       request.log.error({ err: safeErrorSummary(err) }, '[LLM] stream hold release failed');
     });
@@ -294,7 +315,7 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
       {
         status,
         headers: {
-          'content-type': 'text/event-stream',
+          'content-type': contentType,
           'cache-control': 'no-cache',
           connection: 'keep-alive',
         },
@@ -303,7 +324,7 @@ export async function forwardStreamingResponse(ctx: ForwardContext): Promise<voi
       authorityClaimRefs,
     );
     reply.raw.statusCode = status;
-    reply.raw.setHeader('content-type', 'text/event-stream');
+    reply.raw.setHeader('content-type', contentType);
     reply.raw.setHeader('cache-control', 'no-cache');
     reply.raw.setHeader('connection', 'keep-alive');
     hijackReply();

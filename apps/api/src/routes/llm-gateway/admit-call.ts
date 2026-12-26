@@ -4,8 +4,8 @@
 // metered, admitted to a Mission or sent upstream yet.
 
 import type { FastifyRequest } from 'fastify';
-import { ConnectionSelector, ForbiddenError, NotFoundError, StackError } from '@stack/shared';
-import { LLM_PROVIDERS } from '@stack/vault';
+import { ConnectionSelector, ForbiddenError, NotFoundError, StackError, bedrockRegionOfHosts } from '@stack/shared';
+import { llmProviderUrl } from '@stack/vault';
 import { connectionEligibility, requireMissionRef } from '../../lib/agent-runtime.js';
 import {
   enforceRuntimeAuthority,
@@ -24,7 +24,8 @@ const CONNECTION_HEADER = 'x-stack-connection';
 export interface CallShape {
   body: Record<string, unknown>;
   method: string;
-  upstream: URL;
+  /** Where the call goes; null when that is the connection's to say (Bedrock: its region), worked out once it is resolved. */
+  upstream: URL | null;
   /**
    * Asked once the caller's key is known, before STACK's provider balance, the authority or anything else is touched:
    * a refusal here (an endpoint an account's agent does not reach on STACK's key) costs nothing.
@@ -46,10 +47,15 @@ export async function admitCall(
       400,
     );
   }
+  const body = parsed.data as Record<string, unknown>;
   return admitCaller(services, request, config, {
-    body: parsed.data as Record<string, unknown>,
+    body,
     method: 'POST',
-    upstream: new URL(config.upstreamUrl ?? LLM_PROVIDERS[config.provider].url),
+    // Google's address names the model and whether the answer streams; the others' is one constant per provider. Bedrock's
+    // also names the connection's region, so it is made once the connection is known.
+    upstream: config.provider === 'bedrock'
+      ? null
+      : new URL(config.upstreamUrl ?? llmProviderUrl(config.provider, typeof body.model === 'string' ? body.model : '', body.stream === true)),
   });
 }
 
@@ -63,7 +69,7 @@ export async function admitCaller(
   config: LlmHandlerConfig,
   shape: CallShape,
 ): Promise<AdmittedCall> {
-  const { body, method, upstream } = shape;
+  const { body, method } = shape;
   const isStreaming = body.stream === true;
 
   // 2. Passport mandatory.
@@ -80,19 +86,6 @@ export async function admitCaller(
   // Required before the authority attribution below; beginAgentRuntime then
   // admits the call against this Mission.
   const missionRef = requireMissionRef(missionIds);
-  const normalizedRequest = {
-    method,
-    url: {
-      pathname: upstream.pathname,
-      host: upstream.host.toLowerCase(),
-      origin: upstream.origin,
-    },
-    body,
-    query: {},
-    headers: {},
-    resource_type: 'llm_model',
-    resource_ref: typeof body.model === 'string' ? body.model : upstream.pathname,
-  };
   // Whose key this call runs on. An agent account's agent runs on STACK's
   // OpenRouter key and has no connection of its own for the provider; a
   // refusal here (account not open, models not ready) happens before anything
@@ -126,6 +119,35 @@ export async function admitCaller(
       }
       throw err;
     });
+  // Bedrock goes to the region of the connection: its one allowed host, which the owner declared when connecting it and
+  // which is read before anything is decrypted. A connection with no such host is refused (fail closed), never sent to a
+  // region STACK guessed.
+  let upstream = shape.upstream;
+  let region: string | undefined;
+  if (upstream === null) {
+    const found = connection ? bedrockRegionOfHosts(connection.allowed_hosts) : null;
+    if (config.provider !== 'bedrock' || !found) {
+      throw new ForbiddenError(
+        'This Bedrock connection names no region STACK can send it to. Its allowed host must be exactly one of ' +
+          'bedrock-runtime.eu-north-1.amazonaws.com or bedrock-runtime.eu-central-1.amazonaws.com: connect it again with one.',
+      );
+    }
+    region = found;
+    upstream = new URL(llmProviderUrl('bedrock', typeof body.model === 'string' ? body.model : '', isStreaming, region));
+  }
+  const normalizedRequest = {
+    method,
+    url: {
+      pathname: upstream.pathname,
+      host: upstream.host.toLowerCase(),
+      origin: upstream.origin,
+    },
+    body,
+    query: {},
+    headers: {},
+    resource_type: 'llm_model',
+    resource_ref: typeof body.model === 'string' ? body.model : upstream.pathname,
+  };
   // No customer connection exists for an agent account. The runtime authority boundary is bound to the account
   // instead, so no receiver bound to a real connection can match it: an authority-protected passport is refused, not
   // widened.
@@ -161,6 +183,7 @@ export async function admitCaller(
     missionIds,
     missionRef,
     upstream,
+    ...(region ? { region } : {}),
     normalizedRequest,
     connectionId: connection?.connection_id,
     authorityConnectionId,

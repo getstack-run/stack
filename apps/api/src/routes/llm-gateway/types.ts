@@ -47,6 +47,8 @@ export interface AdmittedCall {
   missionIds: PassportClaims['stk']['mission_ids'];
   missionRef: string;
   upstream: URL;
+  /** A Bedrock call's AWS region, from its connection's one allowed host; absent for every other provider. */
+  region?: string;
   normalizedRequest: LlmNormalizedRequest;
   /** The customer connection the call resolved to (and runs on); none for an agent account's agent. */
   connectionId: string | undefined;
@@ -66,6 +68,12 @@ export interface BillingHold {
   providerBody: Record<string, unknown>;
   authorization: GatewayAuthorization;
   requestBodyStr: string;
+  /**
+   * A call held to its provider's spend cap (Bedrock's lifetime one, a named Anthropic key's monthly one): the hold's id and the worst case it reserved. Settled to
+   * the call's real cost when it completed with usage, to the worst case when its cost cannot be known (cut off, blocked,
+   * no usage, a failure after the request may have left), released when it never left or the provider refused it.
+   */
+  spendCap?: { holdId: string; worstMicrocents: number };
 }
 
 /** Input to the two forwarding stages (streaming and non-streaming). */

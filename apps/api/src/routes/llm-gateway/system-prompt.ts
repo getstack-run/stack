@@ -2,7 +2,8 @@
 //
 // STACK adds no system prompt and changes none: this only reads the one the agent sent. Every shape the three routes
 // carry is read: Anthropic's `system` (a string or text blocks), the `system` and `developer` messages of a chat
-// completion, and the Responses API's `instructions` and its `system` and `developer` input items. The text goes to the
+// completion, the Responses API's `instructions` and its `system` and `developer` input items, and Google's
+// `systemInstruction` (its parts' text). The text goes to the
 // observers and nowhere else: never to a log, an audit row or an answer.
 
 import { safeErrorSummary } from '@stack/shared';
@@ -42,6 +43,8 @@ export function systemPromptText(body: Record<string, unknown>): string {
   if (typeof body['instructions'] === 'string') parts.push(body['instructions']);
   systemMessages(body['messages'], parts);
   systemMessages(body['input'], parts);
+  const instruction = body['systemInstruction'];
+  if (instruction && typeof instruction === 'object') textOf((instruction as { parts?: unknown }).parts, parts);
   return parts.join('\n').slice(0, SYSTEM_PROMPT_MAX_CHARS);
 }
 

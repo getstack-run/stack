@@ -179,12 +179,14 @@ class WakesService:
         return cast("dict[str, Any]", self._client.request("GET", f"{_agent(agent_id)}/wake/schedules"))
 
     def create_schedule(self, agent_id: str, schedule: dict[str, Any]) -> dict[str, Any]:
-        """``name``, ``cron`` (five fields, no more often than every 5 minutes), ``task``, optional ``time_zone``.
+        """``name``, ``task`` and exactly one of ``cron`` (five fields, no more often than every 5 minutes; optional
+        ``time_zone``) or ``at`` (an ISO 8601 time with an offset, a minute to 366 days ahead: the agent is woken once
+        and the schedule is removed; at most 20 waiting per agent). A schedule's ``once`` says which it is.
 
-        Optional ``run``, ``{"workspace_id", "command", "cwd", "on_events", "stack_access"}``: switch the agent's
-        computer on at each fire and start the command there. ``on_events`` also starts it when anything else wakes
-        the agent; ``stack_access`` gives each run a Passport (``STACK_PASSPORT``), revoked when the command ends. The
-        schedule's ``last_run`` says how the last one went.
+        Optional ``run`` beside ``cron``, ``{"workspace_id", "command", "cwd", "on_events", "stack_access"}``: switch
+        the agent's computer on at each fire and start the command there. ``on_events`` also starts it when anything
+        else wakes the agent; ``stack_access`` gives each run a Passport (``STACK_PASSPORT``), revoked when the
+        command ends. The schedule's ``last_run`` says how the last one went.
         """
         return cast(
             "dict[str, Any]",

@@ -204,6 +204,7 @@ export async function cmdUnits(argv: string[], options: UnitsOptions = {}): Prom
       earlier_attempts?: Array<{ outcome: string | null; reason: FlaggedText | null; started_at: string }>;
       blocked?: number;
       held?: number;
+      available_after?: string;
       input_required?: number;
     }>('POST', `/v1/work/unit-sets/${encodeURIComponent(id)}/next`, { body: { session_id: sessionId } });
     if (json) return printJson(result);
@@ -211,7 +212,9 @@ export async function cmdUnits(argv: string[], options: UnitsOptions = {}): Prom
       out(
         {
           blocked: `Nothing to take: ${result.blocked} unit(s) wait for units that are not done.`,
-          held: `Nothing to take: ${result.held} unit(s) are held by other sessions.`,
+          held: result.available_after
+            ? `Nothing to take: ${result.held} unit(s) are held by other sessions or wait after a release; the first may be taken again at ${result.available_after}.`
+            : `Nothing to take: ${result.held} unit(s) are held by other sessions.`,
           waiting_for_person: `Nothing to take: ${result.input_required} unit(s) wait for a person to accept them.`,
           done: 'Every unit of the set is done.',
           not_signed: `The set is not signed. ${unsignedNote}`,

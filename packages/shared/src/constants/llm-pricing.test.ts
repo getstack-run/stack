@@ -4,6 +4,11 @@ import {
   lookupModelPricing,
   readAnthropicUsage,
   OPENAI_PRICING,
+  GOOGLE_PRICING,
+  BEDROCK_PRICING,
+  BEDROCK_SPEND_CAP_DEFAULT_CENTS,
+  ANTHROPIC_MONTHLY_SPEND_CAP_DEFAULT_CENTS,
+  maximumRates,
   LLM_GATEWAY_MARKUP_BPS,
   MICROCENTS_PER_CENT,
   calculateLlmCost,
@@ -128,13 +133,13 @@ describe('calculateLlmCost — cost truth', () => {
 
 describe('LLM pricing catalog integrity', () => {
   it('C6 no duplicate model IDs across catalogs (collisions would shadow)', () => {
-    const all = [...Object.keys(ANTHROPIC_PRICING), ...Object.keys(OPENAI_PRICING)];
+    const all = [...Object.keys(ANTHROPIC_PRICING), ...Object.keys(OPENAI_PRICING), ...Object.keys(GOOGLE_PRICING), ...Object.keys(BEDROCK_PRICING)];
     const unique = new Set(all);
     expect(unique.size).toBe(all.length);
   });
 
   it('C6 any cache-read rate is below the input rate it discounts', () => {
-    for (const [model, p] of Object.entries({ ...ANTHROPIC_PRICING, ...OPENAI_PRICING })) {
+    for (const [model, p] of Object.entries({ ...ANTHROPIC_PRICING, ...OPENAI_PRICING, ...GOOGLE_PRICING, ...BEDROCK_PRICING })) {
       if (p.cached_input_cents_per_1m === undefined) continue;
       expect(p.cached_input_cents_per_1m, `${model} cached < input`).toBeLessThan(
         p.input_cents_per_1m,
@@ -189,10 +194,12 @@ describe('costFromCatalogueUsdMicros', () => {
 
 describe('Anthropic price list for the current models', () => {
   const expected: Array<[string, number, number, number | undefined]> = [
+    ['claude-opus-5-6', 400, 2000, 20],
     ['claude-opus-5-5', 400, 2000, 20],
     ['claude-opus-5', 500, 2500, undefined],
     ['claude-opus-4-8', 500, 2500, undefined],
     ['claude-opus-4-6', 500, 2500, undefined],
+    ['claude-sonnet-5-6', 200, 1000, 10],
     ['claude-sonnet-5-5', 200, 1000, 10],
     ['claude-sonnet-5', 200, 1000, undefined],
     ['claude-haiku-5-5', 10, 50, undefined],
@@ -209,6 +216,13 @@ describe('Anthropic price list for the current models', () => {
     expect(p?.cached_input_cents_per_1m).toBeCloseTo(cached ?? input * 0.1, 6);
     expect(p?.cache_write_cents_per_1m).toBeCloseTo(input * 1.25, 6);
     expect(p?.cache_write_1h_cents_per_1m).toBeCloseTo(input * 2, 6);
+  });
+
+  it('a Haiku 5.5 prompt above 100,000 tokens is priced at the long rates, and its worst case at the highest', () => {
+    const haiku = lookupModelPricing(ANTHROPIC_PRICING, 'claude-haiku-5-5')!;
+    expect(calculateLlmCost(haiku, 100_000, 1_000).provider_cost_microcents).toBe(100_000 * 10 + 1_000 * 50);
+    expect(calculateLlmCost(haiku, 100_001, 1_000).provider_cost_microcents).toBe(100_001 * 50 + 1_000 * 250);
+    expect(maximumRates(haiku)).toEqual({ input_cents_per_1m: 100, output_cents_per_1m: 250 });
   });
 
   it('a dated id resolves to its undated price, and an undated id to its dated one', () => {
@@ -274,5 +288,51 @@ describe('readAnthropicUsage', () => {
     expect(readAnthropicUsage({ output_tokens: 4 })).toBeNull();
     expect(readAnthropicUsage(null)).toBeNull();
     expect(readAnthropicUsage('x')).toBeNull();
+  });
+});
+
+describe('Google Gemini prices', () => {
+  it('gemini-helium is $1.50 in, $7.50 out and $0.075 cached per million tokens (aistudio.google.com/docs/pricing)', () => {
+    expect(GOOGLE_PRICING['gemini-helium']).toEqual({ input_cents_per_1m: 150, output_cents_per_1m: 750, cached_input_cents_per_1m: 7.5 });
+  });
+
+  it('a call of 1M fresh input, 200k cached input and 100k output costs $1.50 + $0.015 + $0.75, on the catalog basis', () => {
+    const cost = calculateLlmCost(GOOGLE_PRICING['gemini-helium']!, 1_200_000, 100_000, { cached_prompt_tokens: 200_000 });
+    expect(cost.basis).toBe('catalog');
+    expect(cost.provider_cost_microcents).toBe(150 * 1_000_000 + 1.5 * 1_000_000 + 75 * 1_000_000);
+  });
+});
+
+describe('Claude on Amazon Bedrock prices', () => {
+  // AWS Price List API, AmazonBedrockFoundationModels, eu-north-1 and eu-central-1 (the same), read 22 Dec 2026.
+  it('B1 holds the list prices per million tokens, in cents', () => {
+    expect(BEDROCK_PRICING['global.anthropic.claude-opus-5-6']).toEqual({
+      input_cents_per_1m: 400, output_cents_per_1m: 2000, cached_input_cents_per_1m: 20, cache_write_cents_per_1m: 500, cache_write_1h_cents_per_1m: 800,
+    });
+    expect(BEDROCK_PRICING['global.anthropic.claude-sonnet-5-6']).toMatchObject({ input_cents_per_1m: 200, output_cents_per_1m: 1000 });
+    expect(BEDROCK_PRICING['eu.anthropic.claude-haiku-5-5']).toMatchObject({ input_cents_per_1m: 11, output_cents_per_1m: 55 });
+    expect(BEDROCK_SPEND_CAP_DEFAULT_CENTS).toBe(90_000);
+    expect(ANTHROPIC_MONTHLY_SPEND_CAP_DEFAULT_CENTS).toBe(45_000);
+  });
+
+  it('B2 prices a Haiku prompt above 100,000 tokens at the long tier, every token of it', () => {
+    const haiku = BEDROCK_PRICING['global.anthropic.claude-haiku-5-5']!;
+    expect(calculateLlmCost(haiku, 100_000, 1_000).provider_cost_microcents).toBe((100_000 * 10 + 1_000 * 50) * 1);
+    // 100,001 prompt tokens at 50 c/M and 1,000 output tokens at 250 c/M, in microcents (1 c/M per token = 1 microcent).
+    expect(calculateLlmCost(haiku, 100_001, 1_000).provider_cost_microcents).toBe(100_001 * 50 + 1_000 * 250);
+  });
+
+  it('B3 the worst-case rates are the highest input-side and output-side rates of every tier', () => {
+    expect(maximumRates(BEDROCK_PRICING['global.anthropic.claude-opus-5-6']!)).toEqual({ input_cents_per_1m: 800, output_cents_per_1m: 2000 });
+    expect(maximumRates(BEDROCK_PRICING['eu.anthropic.claude-haiku-5-5']!)).toEqual({ input_cents_per_1m: 110, output_cents_per_1m: 275 });
+  });
+
+  it('B4 a worst case is never below the real cost of the same tokens, whatever the cache split', () => {
+    for (const pricing of Object.values(BEDROCK_PRICING)) {
+      const worst = calculateLlmCost(maximumRates(pricing), 150_000, 8_000).provider_cost_microcents;
+      for (const split of [{}, { cached_prompt_tokens: 150_000 }, { cache_write_1h_tokens: 150_000 }, { cache_write_tokens: 75_000, cached_prompt_tokens: 75_000 }]) {
+        expect(calculateLlmCost(pricing, 150_000, 8_000, split).provider_cost_microcents).toBeLessThanOrEqual(worst);
+      }
+    }
   });
 });

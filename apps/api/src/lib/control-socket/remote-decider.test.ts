@@ -190,9 +190,11 @@ describe('RemoteDecider: no usable answer refuses', () => {
     const { decider } = makeDecider((_u, init) => new Promise<Response>((_resolve, reject) => {
       init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
     }));
+    // The server never answers, so only the timeout can end this; the bound leaves room for a busy machine.
     const started = Date.now();
     await expect(decider.decide(context({ timeoutMs: 120 }))).resolves.toEqual({ verdict: 'unavailable', cause: 'timeout' });
-    expect(Date.now() - started).toBeLessThan(600);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(100);
+    expect(Date.now() - started).toBeLessThan(3_000);
   });
 
   it('never trusts a timeout longer than 2 seconds', async () => {

@@ -83,6 +83,13 @@ export {
   type LlmUsageProviderPayer,
   type LlmUsageFeePayer,
 } from './llm-usage-repo.js';
+export {
+  LlmSpendCapRepository,
+  type SpendCapProvider,
+  type SpendCapPeriod,
+  type SpendCapState,
+  type ReserveOutcome as SpendCapReserveOutcome,
+} from './llm-spend-cap-repo.js';
 // Twin runtime orchestration substrate
 export {
   TwinRunsRepository,

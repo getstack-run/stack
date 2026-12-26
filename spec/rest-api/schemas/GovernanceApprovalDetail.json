@@ -43,6 +43,7 @@
             "account_contact_consent_add",
             "account_piece_resume",
             "account_toll_free_verification_submit",
+            "account_text_registration_submit",
             "account_email_change",
             "account_delete",
             "control_socket_change",

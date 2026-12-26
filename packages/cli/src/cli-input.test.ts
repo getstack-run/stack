@@ -33,6 +33,8 @@ describe('an unknown option', () => {
     const missing: string[] = [];
     for (const file of readdirSync(new URL('.', import.meta.url))) {
       if (!file.endsWith('.ts') || file.endsWith('.test.ts') || file === 'cli-input.ts') continue;
+      // Every option it writes is git's own, given to git and never read from the command line.
+      if (file === 'runner-source.ts') continue;
       const source = readFileSync(new URL(file, import.meta.url), 'utf8');
       for (const match of source.matchAll(/['"`](--[a-z][a-z0-9-]*[a-z0-9])['"`]/g)) {
         // `--flag` and `--return-` are fragments in comments and prefix handling, not options.

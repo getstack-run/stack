@@ -9,6 +9,7 @@ import {
   PassportClaimsRepository,
   UsageRepository,
   LlmUsageRepository,
+  LlmSpendCapRepository,
   SecurityEventRepository,
   type OperatorRepositoryOptions,
   type UsageRepositoryOptions,
@@ -28,6 +29,7 @@ export interface CoreRepositories {
   passportClaimsRepo: PassportClaimsRepository;
   usageRepo: UsageRepository;
   llmUsageRepo: LlmUsageRepository;
+  llmSpendCapRepo: LlmSpendCapRepository;
   securityEventRepo: SecurityEventRepository;
 }
 
@@ -46,6 +48,7 @@ export function createCoreRepositories(
     passportClaimsRepo: new PassportClaimsRepository(db),
     usageRepo: new UsageRepository(db, usage),
     llmUsageRepo: new LlmUsageRepository(db),
+    llmSpendCapRepo: new LlmSpendCapRepository(db),
     securityEventRepo: new SecurityEventRepository(db),
   };
 }

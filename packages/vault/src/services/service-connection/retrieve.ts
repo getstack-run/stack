@@ -1,6 +1,6 @@
 import { ConflictError, ConnectionAmbiguousError, ForbiddenError, NotFoundError } from '@stack/shared';
 import { decodeStoredCredential } from '../credential-fields.js';
-import { assertConnectionAccess, type ServiceConnectionContext } from './context.js';
+import { assertConnectionAccess, assertNotSpendCapped, connectionSpendCapped, type ServiceConnectionContext } from './context.js';
 import { applyTokenLifecycle } from './oauth-renewal.js';
 
 /** `credential` for a single-token credential, `credentials` for a multi-field one. */
@@ -112,6 +112,7 @@ export async function retrieveCredential(
   if (allowedConnections !== undefined && !allowedConnections.includes(conn.id)) {
     throw new ForbiddenError('You do not have access to this service connection');
   }
+  assertNotSpendCapped(ctx, conn);
 
   return releaseCredential(ctx, conn);
 }
@@ -177,6 +178,8 @@ export async function retrieveCredentialPinnedByConnectionId(
   ) {
     throw new ConflictError('Service connection changed after proxy policy evaluation');
   }
+  // The proxy, a proxy operation and a transaction-safe call all come here: a capped key never goes out by any of them.
+  assertNotSpendCapped(ctx, conn);
 
   const decryptedRaw = await ctx.decryptCredential(
     conn.operator_id,
@@ -274,6 +277,30 @@ export async function retrieveCredentialByConnectionId(
   if (allowedConnections !== undefined && !allowedConnections.includes(conn.id)) {
     throw new ForbiddenError('You do not have access to this service connection');
   }
+  assertNotSpendCapped(ctx, conn);
 
+  return releaseCredential(ctx, conn);
+}
+
+/**
+ * The one release of a key held to a spend cap: the model gateway's, after the call's worst case is reserved under the cap. Refused for a
+ * connection that is not capped, so it is never a way around the ordinary checks. A structural test names its only caller.
+ */
+export async function retrieveSpendCappedCredential(
+  ctx: ServiceConnectionContext,
+  operatorId: string,
+  connectionId: string,
+  allowedConnections?: string[],
+) {
+  const conn = await ctx.serviceRepo.findConnectionById(connectionId);
+  if (!conn || conn.operator_id !== operatorId || conn.status !== 'active') {
+    throw new NotFoundError('ServiceConnection', connectionId);
+  }
+  if (allowedConnections !== undefined && !allowedConnections.includes(conn.id)) {
+    throw new ForbiddenError('You do not have access to this service connection');
+  }
+  if (connectionSpendCapped(ctx, conn) === null) {
+    throw new ForbiddenError('This connection is not held to a spend cap');
+  }
   return releaseCredential(ctx, conn);
 }

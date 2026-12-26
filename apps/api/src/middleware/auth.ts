@@ -20,7 +20,9 @@ import {
   ENROLLMENT_TICKET_TTL_SECONDS,
   oauthRefreshTokens,
   safeErrorSummary,
-  type PlatformIntent,
+  type PlatformIntentClaim,
+  readShipReviewers,
+  type ShipReviewers,
 } from '@stack/shared';
 import { assertOperatorActive, type BrowserDecisionSession, type EntitlementAccount } from '@stack/vault';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -31,6 +33,7 @@ import type { FeatureGate } from '../config/licence-service.js';
 import { enforceOAuthRouteScope } from './oauth-scope.js';
 import { enforceMemberFloorForRequest } from './member-floor.js';
 import { adoptPassportAgent } from './passport-acting.js';
+import { env } from '../config/env.js';
 
 /** Bound decode/signature work below Fastify's general header ceiling. */
 export const MAX_BEARER_TOKEN_LENGTH = 4_096;
@@ -132,7 +135,35 @@ declare module 'fastify' {
       jti: string;
       operator_id: string;
       agent_id: string;
-      platform_intent: PlatformIntent;
+      platform_intent: PlatformIntentClaim;
+    };
+    /**
+     * Set only for a `ship` Passport (the release promoter's): the host app and machine it was made for. Read by the ship
+     * routes, which hand a release's credentials only to the machine holding its lease.
+     */
+    shipPassport?: {
+      jti: string;
+      host_app: string;
+      host_machine_id: string;
+    };
+    /**
+     * Set only for a Passport of the system operator's build lane agent (`stack-lane`) presented as the bearer on a lane
+     * route (`/v1/ship/lane/*`): the Passport and its one Mission. Read by the lane routes
+     * and nothing else; a lane Passport reaches no other route.
+     */
+    lanePassport?: {
+      jti: string;
+      agent_id: string;
+      operator_id: string;
+      mission_id: string;
+    };
+    /**
+     * Set only for a Passport of one of the system operator's reviewer agents (pinned by id, `STACK_SHIP_REVIEWER_AGENT_IDS`)
+     * presented as the bearer on the review route (`POST /v1/ship/reviews`). Read by that route and nothing else.
+     */
+    reviewerPassport?: {
+      jti: string;
+      agent_id: string;
     };
     /**
      * Verified context for every inbound STACK Passport, including regular
@@ -351,11 +382,30 @@ export function createAuthMiddleware(services: Services, options: AuthMiddleware
   const authenticateCaller = createCallerAuthentication(services);
   return async function authenticate(request: FastifyRequest, reply: FastifyReply) {
     await authenticateCaller(request, reply);
+    // The ship routes take the promoter's ship Passport and nothing else, whatever else authenticated: a key (the owner's or
+    // staff's), a Console session, an OAuth token, an agent JWT, a fleet session or any other Passport. Checked here, after every
+    // credential path, so a new path cannot reach them by forgetting to.
+    if (isShipPassportRoute(request.routeOptions?.url) && !request.shipPassport) {
+      throw new ForbiddenError('The ship routes take only the promoter\'s ship Passport');
+    }
+    // The same for the build lane's routes: the lane agent's Passport as the bearer and nothing else.
+    if (isLaneRoute(request.routeOptions?.url) && !request.lanePassport) {
+      throw new ForbiddenError('The lane routes take only the lane agent\'s Passport');
+    }
+    // And the review route: a pinned reviewer agent's Passport as the bearer and nothing else.
+    if (isReviewRoute(request.routeOptions?.url) && !request.reviewerPassport) {
+      throw new ForbiddenError('The review route takes only a reviewer agent\'s Passport');
+    }
+    // The lane agent's own key reaches only what its runner does, on itself.
+    holdLaneAgentKey(request);
     // A read-only member reads and never acts: refused here, before the billing account is read, before any handler
     // and so before anything is metered (`member-floor.ts`).
     enforceMemberFloorForRequest(services, request);
     await applyBillingAccount(services, request);
-    if (options.actAsPassportAgent) await adoptPassportAgent(services, request);
+    if (options.actAsPassportAgent) {
+      await adoptPassportAgent(services, request);
+      holdLaneAgentKey(request);
+    }
   };
 }
 
@@ -806,6 +856,163 @@ const WORKSPACE_COMMAND_PASSPORT_ROUTES: ReadonlySet<string> = new Set([
   'POST /v1/proxy/operations/get',
 ]);
 
+/** The ship promoter's routes: the only ones a `ship` Passport is a bearer on, and they take no other credential. */
+export const SHIP_PASSPORT_ROUTE_PREFIX = '/v1/ship/';
+/** The exchange itself takes the host platform's OIDC token in its body and no bearer at all. */
+export const SHIP_PASSPORT_EXCHANGE_ROUTE = '/v1/ship/passport';
+export function isShipPassportRoute(url: string | undefined): boolean {
+  return typeof url === 'string' && url.startsWith(SHIP_PASSPORT_ROUTE_PREFIX) && url !== SHIP_PASSPORT_EXCHANGE_ROUTE && !isLaneRoute(url) && !isReviewRoute(url) && !isShipWorkRoute(url);
+}
+/**
+ * The routes STACK's own builder works through: its agent key and Passport, as on every agent route, and never a ship Passport. Which
+ * agent it is, the routes check themselves.
+ */
+export const SHIP_WORK_ROUTE_PREFIX = '/v1/ship/work/';
+export function isShipWorkRoute(url: string | undefined): boolean {
+  return typeof url === 'string' && url.startsWith(SHIP_WORK_ROUTE_PREFIX);
+}
+/** The build lane's routes: the lane agent's Passport only, and it nowhere else. */
+export const SHIP_LANE_ROUTE_PREFIX = '/v1/ship/lane/';
+export function isLaneRoute(url: string | undefined): boolean {
+  return typeof url === 'string' && url.startsWith(SHIP_LANE_ROUTE_PREFIX);
+}
+/** The routes a reviewer agent reads its queue and records its review of a commit on. */
+export const SHIP_REVIEW_ROUTE = '/v1/ship/reviews';
+export const SHIP_REVIEW_QUEUE_ROUTE = '/v1/ship/reviews/queue';
+export function isReviewRoute(url: string | undefined): boolean {
+  return url === SHIP_REVIEW_ROUTE || url === SHIP_REVIEW_QUEUE_ROUTE;
+}
+
+/**
+ * The system operator's reviewer agents, pinned by id in the deployment's config (`STACK_SHIP_REVIEWER_AGENT_IDS`, comma-separated),
+ * never by name, each with its role (`STACK_TEAM_CODE_REVIEWER_AGENT_ID`, `STACK_TEAM_SECURITY_REVIEWER_AGENT_ID`) or null. Empty (no reviewer, so no review is taken and no lane run opens) when unset, when any entry is not an agent id,
+ * when the list names the lane agent, or when no system operator is configured: fail closed, never a partial list. Pure over the
+ * values given; reads the config when left out.
+ */
+export function shipReviewerAgentIds(
+  raw: string = env.STACK_SHIP_REVIEWER_AGENT_IDS,
+  laneAgentId: string = env.STACK_LANE_AGENT_ID,
+  systemOperatorId: string = env.STACK_SYSTEM_OPERATOR_ID,
+  codeReviewer: string = env.STACK_TEAM_CODE_REVIEWER_AGENT_ID,
+  securityReviewer: string = env.STACK_TEAM_SECURITY_REVIEWER_AGENT_ID,
+): ShipReviewers {
+  return readShipReviewers({ list: raw, codeReviewer, securityReviewer, laneAgent: laneAgentId, systemOperator: systemOperatorId });
+}
+
+/** Whether an agent is one of STACK's own agent team, by the ids as set, also when the team's settings contradict each other. */
+export function isTeamAgentId(agentId: string): boolean {
+  return [env.STACK_TEAM_CAPTAIN_AGENT_ID, env.STACK_TEAM_CODE_REVIEWER_AGENT_ID, env.STACK_TEAM_SECURITY_REVIEWER_AGENT_ID].some((id) => id.trim() === agentId);
+}
+
+/**
+ * Whether a Passport is a pinned reviewer agent's: of the system operator, an id in shipReviewerAgentIds, no platform intent, ship
+ * binding or workspace command, and the agent active and not blocked. Never one of the agent team's: their reviews come only through a
+ * run STACK opened, so a Passport of theirs cannot go round a run's limits. A lookup that fails is a 503, never a pass.
+ */
+export async function isReviewerPassportAgent(
+  services: Pick<Services, 'agent'>,
+  request: FastifyRequest,
+  claims: { stk: { operator_id: string; agent_id: string; platform_intent?: unknown; ship?: unknown; workspace_command?: unknown } },
+): Promise<boolean> {
+  if (!shipReviewerAgentIds().has(claims.stk.agent_id) || claims.stk.operator_id !== env.STACK_SYSTEM_OPERATOR_ID) return false;
+  if (isTeamAgentId(claims.stk.agent_id)) return false;
+  if (claims.stk.platform_intent || claims.stk.ship || claims.stk.workspace_command) return false;
+  let agent: Awaited<ReturnType<typeof services.agent.getById>>;
+  try {
+    agent = await services.agent.getById(claims.stk.agent_id, env.STACK_SYSTEM_OPERATOR_ID);
+  } catch (err) {
+    rejectAuthLookup(request, err);
+  }
+  return agent.id === claims.stk.agent_id && agent.operator_id === env.STACK_SYSTEM_OPERATOR_ID
+    && agent.status === 'active' && !agent.passport_blocked;
+}
+
+/** Whether an agent id is the system operator's build lane agent, pinned by id in the deployment's config (`STACK_LANE_AGENT_ID`), never by name. */
+export function isLaneAgentId(agentId: string | undefined): boolean {
+  return Boolean(env.STACK_LANE_AGENT_ID) && Boolean(env.STACK_SYSTEM_OPERATOR_ID) && agentId === env.STACK_LANE_AGENT_ID;
+}
+
+/**
+ * The routes the lane agent's own key (its agent JWT) reaches: what `stack runner` does for it (the lane's command runs
+ * under it), each on the agent itself, and nothing else. The lane routes take its Passport, never its key. Security
+ * decision (fail closed): the agent is the system operator's, which is platform staff, so its key would otherwise reach every
+ * route an agent of that operator reaches, the operator's messages and drive among them; and issuance refuses it a platform
+ * intent (packages/vault/src/services/passport/issue.ts), so its key cannot become a staff or monitor Passport.
+ */
+export const LANE_AGENT_KEY_ROUTES: ReadonlySet<string> = new Set([
+  'POST /v1/passports/issue',
+  'POST /v1/passports/refresh',
+  'POST /v1/passports/revoke',
+  'POST /v1/missions/start',
+  'GET /v1/accounts',
+  'GET /v1/agents/:agentId/wakes',
+  'GET /v1/agents/:agentId/wakes/:wakeId',
+  'POST /v1/agents/:agentId/wakes/:wakeId/acknowledge',
+  'GET /v1/agents/:agentId/approvals/:approvalId',
+  'GET /v1/agents/:agentId/wake/schedules',
+  'POST /v1/agents/:agentId/wake/schedules',
+  'PUT /v1/agents/:agentId/wake/schedules/:scheduleId',
+  'GET /v1/work/todos',
+  'POST /v1/work/todos',
+  'POST /v1/work/unit-sets/:id/next',
+  'POST /v1/work/units/:id/release',
+  'POST /v1/work/units/:id/hand-in',
+  'PUT /v1/work/sessions/:client/:sessionId/state',
+]);
+
+/** The route the lane agent takes units by: only on the unit set pinned in config (`STACK_LANE_UNIT_SET_ID`). */
+export const LANE_UNIT_NEXT_ROUTE = 'POST /v1/work/unit-sets/:id/next';
+
+/**
+ * The private principal the lane agent works as: itself, never `owner` (an agent of the system operator would otherwise read and
+ * write the owner's own work sessions, to-dos and pick-ups). Null for any other caller.
+ */
+export function laneWorkPrincipal(agentId: string | undefined): string | null {
+  return agentId !== undefined && isLaneAgentId(agentId) ? `agent:${agentId}` : null;
+}
+
+/**
+ * Holds a request whose agent is the lane agent: its Passport only on the lane routes (checked where the Passport is read), and
+ * otherwise only its own key (an agent JWT, never a fleet session, an OAuth token or an owner acting as it) on
+ * LANE_AGENT_KEY_ROUTES, naming no other agent in the path, and taking units only from the unit set pinned in config. Its work
+ * sessions and to-dos are its own (laneWorkPrincipal, applied by the work routes); it revokes only its own Passports (the rule
+ * of every agent, routes/passports.ts).
+ */
+export function holdLaneAgentKey(request: FastifyRequest): void {
+  if (!isLaneAgentId(request.agentId) || request.lanePassport) return;
+  const route = `${request.method} ${request.routeOptions?.url ?? ''}`;
+  const params = (request.params ?? {}) as Record<string, unknown>;
+  if (request.freshAgentProof !== true || request.passportContext || !LANE_AGENT_KEY_ROUTES.has(route) ||
+      ('agentId' in params && params['agentId'] !== request.agentId)) {
+    throw new ForbiddenError('The lane agent\'s key reaches only its runner\'s routes');
+  }
+  if (route === LANE_UNIT_NEXT_ROUTE && (!env.STACK_LANE_UNIT_SET_ID || params['id'] !== env.STACK_LANE_UNIT_SET_ID)) {
+    throw new ForbiddenError('The lane agent takes units only from the unit set STACK names for it');
+  }
+}
+
+/**
+ * Whether a Passport's agent is the system operator's build lane agent: the agent id the deployment names
+ * (`STACK_LANE_AGENT_ID`) of the system operator, never an agent found by its name. Read only for the system operator's
+ * Passports of that id that carry no platform intent, so no other Passport costs a lookup. A lookup that fails is a 503,
+ * never a pass.
+ */
+export async function isLanePassportAgent(
+  services: Pick<Services, 'agent'>,
+  request: FastifyRequest,
+  claims: { stk: { operator_id: string; agent_id: string; platform_intent?: unknown } },
+): Promise<{ lane: false } | { lane: true; usable: boolean }> {
+  if (!isLaneAgentId(claims.stk.agent_id) || claims.stk.operator_id !== env.STACK_SYSTEM_OPERATOR_ID || claims.stk.platform_intent) return { lane: false };
+  let agent: Awaited<ReturnType<typeof services.agent.getById>>;
+  try {
+    agent = await services.agent.getById(claims.stk.agent_id, env.STACK_SYSTEM_OPERATOR_ID);
+  } catch (err) {
+    rejectAuthLookup(request, err);
+  }
+  if (agent.id !== env.STACK_LANE_AGENT_ID || agent.operator_id !== env.STACK_SYSTEM_OPERATOR_ID) return { lane: false };
+  return { lane: true, usable: agent.status === 'active' && !agent.passport_blocked };
+}
+
 async function authenticatePlatformPassport(
   services: Services,
   request: FastifyRequest,
@@ -823,7 +1030,8 @@ async function authenticatePlatformPassport(
     // is inbound auth, not outbound credential. The agent rows for
     // op_stack_system's platform agents are stable; the freshness check
     // would just add DB hits to every /v1/admin/* request.
-    claims = await services.passport.verify(token, { check_freshness: false });
+    // ship_bearer: a ship Passport verifies here, and is then held to /v1/ship/* below. Nowhere else passes it.
+    claims = await services.passport.verify(token, { check_freshness: false, ship_bearer: true });
   } catch (err) {
     // The caller holds this Passport, so what is wrong with it is theirs to be told: revoked, expired or not a Passport
     // of this deployment. Only a token that cannot be placed at all stays the uniform "Invalid API key".
@@ -831,6 +1039,28 @@ async function authenticatePlatformPassport(
     // verify touches Redis + DB for revocation — an infra
     // failure there is 503, not "your passport is invalid".
     rejectAuthLookup(request, err);
+  }
+
+  // The lane agent's Passport is never a platform, ship or command Passport (issuance refuses it one); one that says it is, is
+  // refused here before anything else of it is read.
+  if (isLaneAgentId(claims.stk.agent_id) && (claims.stk.platform_intent || claims.stk.ship || claims.stk.workspace_command)) {
+    throw new ForbiddenError('The lane agent\'s Passport is a plain one');
+  }
+  // A ship Passport (the release promoter's) is a bearer on the ship routes and nowhere else: not the admin or monitoring
+  // scopes, not a governance route, not an operator route. Checked before anything of the operator is read.
+  if (claims.stk.platform_intent === 'ship' || claims.stk.ship) {
+    if (!isShipPassportRoute(request.routeOptions?.url) || claims.stk.platform_intent !== 'ship' || !claims.stk.ship) {
+      throw new ForbiddenError('A ship Passport reaches the ship routes only');
+    }
+  } else if (isShipPassportRoute(request.routeOptions?.url)) {
+    // And the ship routes take nothing but a ship Passport.
+    throw new ForbiddenError('The ship routes take only the promoter\'s ship Passport');
+  }
+  // The lane routes take no Passport made for anything else (platform, ship or a workspace command); which agent's it is
+  // is read once the operator is known, below.
+  const laneRoute = isLaneRoute(request.routeOptions?.url);
+  if (laneRoute && (claims.stk.platform_intent || claims.stk.ship || claims.stk.workspace_command)) {
+    throw new ForbiddenError('The lane routes take only the lane agent\'s Passport');
   }
 
   // A command's Passport is a bearer only where WORKSPACE_COMMAND_PASSPORT_ROUTES says.
@@ -847,11 +1077,24 @@ async function authenticatePlatformPassport(
   }
   assertOperatorActive(operator);
 
+  // The build lane agent's Passport is a bearer on the lane routes and nowhere else, and the lane routes take nothing else.
+  const lane = await isLanePassportAgent(services, request, claims);
+  if (lane.lane && !laneRoute) throw new ForbiddenError('The lane agent\'s Passport reaches the lane routes only');
+  if (laneRoute && !lane.lane) throw new ForbiddenError('The lane routes take only the lane agent\'s Passport');
+  if (lane.lane && (!lane.usable || (claims.stk.mission_ids ?? []).length !== 1)) {
+    throw new ForbiddenError('The lane agent cannot use this Passport');
+  }
+  // The review route takes a pinned reviewer agent's Passport and nothing else; a reviewer's Passport elsewhere is a plain one.
+  const reviewer = isReviewRoute(request.routeOptions?.url) && await isReviewerPassportAgent(services, request, claims);
+  if (isReviewRoute(request.routeOptions?.url) && !reviewer) {
+    throw new ForbiddenError('The review route takes only a reviewer agent\'s Passport');
+  }
+
   request.operatorId = operator.id;
   request.operatorTier = operator.tier;
   // Operator-account-admin from the operator row (matches what API key
   // path would set). Distinct from isPlatformStaff below.
-  request.isAdmin = operator.is_admin;
+  request.isAdmin = claims.stk.platform_intent === 'ship' ? false : operator.is_admin;
   request.stripeCustomerId = operator.stripe_customer_id ?? undefined;
   request.agentId = claims.stk.agent_id;
   request.passportContext = {
@@ -869,7 +1112,17 @@ async function authenticatePlatformPassport(
   };
 
   const platformIntent = claims.stk.platform_intent;
-  if (platformIntent) {
+  if (platformIntent === 'ship') {
+    // Only the system operator issues one (issuance refuses any other), checked again here at every request. It is never
+    // platform staff and never a partner: the ship routes read request.shipPassport and nothing else of it.
+    if (!env.STACK_SYSTEM_OPERATOR_ID || operator.id !== env.STACK_SYSTEM_OPERATOR_ID || !operator.is_platform_staff || !claims.stk.ship) {
+      throw new InvalidApiKeyError();
+    }
+    request.isPlatformStaff = false;
+    request.isPartner = false;
+    request.platformPassport = { jti: claims.jti, operator_id: claims.stk.operator_id, agent_id: claims.stk.agent_id, platform_intent: 'ship' };
+    request.shipPassport = { jti: claims.jti, host_app: claims.stk.ship.host_app, host_machine_id: claims.stk.ship.host_machine_id };
+  } else if (platformIntent) {
     // Re-confirm issuer is_platform_staff at request time. Removing the
     // flag invalidates every existing platform passport here (even ones
     // already in flight — verify-time gate, not just refresh).
@@ -892,5 +1145,20 @@ async function authenticatePlatformPassport(
     // operator-scoped. /v1/admin/* gates will refuse.
     request.isPlatformStaff = false;
     request.isPartner = false;
+    if (reviewer) {
+      // The review route reads request.reviewerPassport and nothing else of it; it is never an admin of the system operator.
+      request.isAdmin = false;
+      request.reviewerPassport = { jti: claims.jti, agent_id: claims.stk.agent_id };
+    }
+    if (lane.lane) {
+      // The lane routes read request.lanePassport and nothing else of it; it is never an admin of the system operator.
+      request.isAdmin = false;
+      request.lanePassport = {
+        jti: claims.jti,
+        agent_id: claims.stk.agent_id,
+        operator_id: claims.stk.operator_id,
+        mission_id: (claims.stk.mission_ids ?? [])[0]!,
+      };
+    }
   }
 }

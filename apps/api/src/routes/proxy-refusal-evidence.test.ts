@@ -74,7 +74,11 @@ function harness(gateResult: Record<string, unknown>, scope: Record<string, unkn
     claimRegistry: { recordIntentDenial },
     securityEvent: { record },
     serviceConnection: {
-      resolveProxyConnection: vi.fn(async () => ({ connection_id: 'scon_slack', service_id: 'svc_slack', credential_version: 1, proxy_enabled: true })),
+      resolveProxyConnection: vi.fn(async () => ({
+        provider: 'slack', service_id: 'svc_slack', connection_id: 'scon_slack', name: 'default', credential_version: 1, proxy_enabled: true, allowed_hosts: null, member_id: null,
+      })),
+      spendCappedProviderOf: vi.fn(() => null),
+      isSpendCapped: vi.fn(() => false),
     },
     entitlements: { controlsEnabled: vi.fn(async () => true), resolve: vi.fn(async () => ({ billingOperatorId: 'op_one', isTenant: false, limits: { actionsPerMonth: Infinity, overage: 'bill' } })) },
     actionMeter: { ...NO_METER },

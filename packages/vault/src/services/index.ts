@@ -38,6 +38,10 @@ export {
 export {
   ServiceConnectionService,
   ConnectionPrincipalConflictError,
+  ReservedCredentialError,
+  SpendCappedCredentialError,
+  SPEND_CAPPED_HOSTS,
+  OPERATOR_ONLY_PROVIDERS,
   standaloneServiceConnectionHooks,
   type ConnectionClosingHook,
   type ConnectionLifecycleEvent,
@@ -184,12 +188,26 @@ export {
 // behavioral genome rollup (moved from apps/worker/src for
 // reuse by both the worker poll loop AND apps/api/src/scripts smokes).
 export { maybeRunBehavioralGenomeRollup } from './behavioral-genome-rollup.js';
+// Amazon Bedrock's two wire pieces: the request signature and the event stream framing.
+export { signAwsRequest, readAwsCredentials, awsUriEncode, type AwsCredentials } from './aws-sigv4.js';
+export {
+  EventStreamDecoder,
+  EventStreamFormatError,
+  encodeEventStreamMessage,
+  encodeBedrockChunk,
+  bedrockChunkEvent,
+  type EventStreamMessage,
+} from './aws-event-stream.js';
 // LLM gateway substrate (provider URL resolution + header
 // injection + streaming SSE passthrough for /v1/llm/<provider>/* routes).
 export {
   LlmGatewayService,
   LLM_PROVIDERS,
   LLM_IMAGE_ENDPOINTS,
+  googleResponseText,
+  llmProviderUrl,
+  failedBeforeSending,
+  BEDROCK_CREDENTIAL_INVALID,
   type LlmProvider,
   type LlmImageResult as LlmGatewayImageResult,
   type LlmProviderConfig,
@@ -223,6 +241,12 @@ export {
 // after every successful forward.
 export {
   LlmUsageService,
+  SPEND_CAPPED_PROVIDERS,
+  MONTHLY_CAPPABLE_PROVIDERS,
+  spendCapRuleFor,
+  type MonthlyCappableProvider,
+  type ModelMonthlyCaps,
+  type SpendCapRule,
   type LlmUsageServiceDeps,
   type RecordUsageInput,
   type RecordUsageResult,

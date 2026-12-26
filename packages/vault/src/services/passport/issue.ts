@@ -21,7 +21,9 @@ import {
   type Constraint,
   type FleetPassportBinding,
   type IssuePassportInput,
+  type ShipPassportBinding,
   type WorkspaceCommandBinding,
+  SHIP_PASSPORT_MAX_TTL_SECONDS,
 } from '@stack/shared';
 import type { PassportPayload } from '../../crypto/passport-signer.js';
 import {
@@ -42,7 +44,7 @@ export async function issuePassport(
   caller?: PassportIssueCaller,
 ) {
   await ctx.fleetLookup().assertUnboundIssue(operatorId, input.agent_id);
-  return issuePassportInternal(ctx, operatorId, input, undefined, undefined, undefined, caller);
+  return issuePassportInternal(ctx, operatorId, input, undefined, undefined, undefined, undefined, caller);
 }
 
 export async function issuePassportInternal(
@@ -52,12 +54,30 @@ export async function issuePassportInternal(
   fleet?: FleetPassportBinding,
   fleetSessionId?: string,
   workspaceCommand?: WorkspaceCommandBinding,
+  ship?: ShipPassportBinding,
   caller?: PassportIssueCaller,
 ) {
+  // A ship Passport (the promoter's) is made only here, from the server-derived binding the
+  // host platform's OIDC exchange passes: never from a caller's input, never with a fleet, a command, a Mission or delegation.
+  if (ship && (fleet || fleetSessionId !== undefined || workspaceCommand || input.intent?.platform_intent || input.intent?.will_delegate || (input.mission_ids?.length ?? 0) > 0)) {
+    throw new ForbiddenError();
+  }
+  // The input's own platform intent is only ever staff or monitor (`PlatformIntent`); a caller that skipped the schema
+  // cannot name 'ship' or anything else and get a Passport with no Machine binding.
+  const inputIntent = input.intent?.platform_intent;
+  if (inputIntent !== undefined && inputIntent !== 'staff' && inputIntent !== 'monitor') {
+    throw new ForbiddenError('platform_intent is staff or monitor');
+  }
   const agent = await ctx.agentRepo.findById(input.agent_id);
   if (!agent) throw new NotFoundError('Agent', input.agent_id);
   if (agent.operator_id !== operatorId) throw new NotFoundError('Agent', input.agent_id);
   if (agent.status !== 'active') throw new AgentNotActiveError(agent.id, agent.status);
+  // The build lane agent gets a plain Passport under one Mission and nothing else: never a platform intent (staff or monitor),
+  // a ship binding, a fleet, a workspace command or delegation, whoever asks and by whatever path.
+  if (ctx.laneAgentId && agent.id === ctx.laneAgentId &&
+      (input.intent?.platform_intent || input.intent?.will_delegate || ship || fleet || fleetSessionId !== undefined || workspaceCommand)) {
+    throw new ForbiddenError('The lane agent is given a plain Passport only');
+  }
 
   // Check if agent is blocked from passport issuance
   if (agent.passport_blocked) {
@@ -95,7 +115,7 @@ export async function issuePassportInternal(
   // Defense-in-depth: the request middleware will RE-CHECK the staff
   // flag at verify time, so removing is_platform_staff invalidates
   // every existing platform passport even before TTL.
-  const platformIntent = input.intent?.platform_intent;
+  const platformIntent = ship ? ('ship' as const) : input.intent?.platform_intent;
   if (platformIntent) {
     // No co-existence with delegation. A platform passport that was
     // also will_delegate=true could be chained into a child without
@@ -105,7 +125,11 @@ export async function issuePassportInternal(
     if (input.intent?.will_delegate) {
       throw new ForbiddenError('platform_intent cannot be combined with will_delegate');
     }
-    assertPlatformIntentIssuer(ctx, platformIntent, agent.id, caller);
+    // The caller is checked for every platform intent a request asked for. A ship Passport asked for none: its intent comes
+    // only from the binding the API's OIDC exchange derived (issueShip), and an input that names one is refused above.
+    if (!ship && input.intent?.platform_intent) {
+      assertPlatformIntentIssuer(ctx, input.intent.platform_intent, agent.id, caller);
+    }
     const issuer = await ctx.operatorRepo.findById(operatorId);
     if (!issuer || issuer.status !== 'active') {
       throw new PassportRevokedError();
@@ -113,12 +137,12 @@ export async function issuePassportInternal(
     if (!issuer.is_platform_staff) {
       throw new ForbiddenError('platform_intent requires is_platform_staff on the issuing operator');
     }
-    if (platformIntent === 'monitor') {
+    if (platformIntent === 'monitor' || platformIntent === 'ship') {
       if (!ctx.systemOperatorId) {
-        throw new ForbiddenError('platform_intent=monitor requires STACK_SYSTEM_OPERATOR_ID configured');
+        throw new ForbiddenError(`platform_intent=${platformIntent} requires STACK_SYSTEM_OPERATOR_ID configured`);
       }
       if (operatorId !== ctx.systemOperatorId) {
-        throw new ForbiddenError('platform_intent=monitor restricted to the system operator');
+        throw new ForbiddenError(`platform_intent=${platformIntent} restricted to the system operator`);
       }
     }
   }
@@ -321,6 +345,9 @@ export async function issuePassportInternal(
     ttl = Math.min(input.ttl_seconds ?? PASSPORT_DEFAULT_TTL_SECONDS, PASSPORT_MAX_TTL_SECONDS);
   }
 
+  // A ship Passport lives 15 minutes at most, whatever the agent's mode says.
+  if (ship) ttl = Math.min(ttl, SHIP_PASSPORT_MAX_TTL_SECONDS);
+
   const jti = ids.passport();
   if (fleetSessionId !== undefined && (!fleet || !/^ses_[A-Za-z0-9_-]+$/.test(fleetSessionId)))
     throw new ForbiddenError();
@@ -380,6 +407,7 @@ export async function issuePassportInternal(
     ...(authorityRefs ? { authority_refs: authorityRefs } : {}),
     ...(fleet ? { fleet } : {}),
     ...(workspaceCommand ? { workspace_command: workspaceCommand } : {}),
+    ...(ship ? { ship } : {}),
   };
 
   const signed = await withActiveOperatorLock(ctx, operatorId, async (tx, operator) => {

@@ -142,7 +142,7 @@ function ruleBody(args: string[]): Record<string, unknown> {
 function scheduleBody(args: string[]): Record<string, unknown> {
   const file = flag(args, '--file');
   const body: Record<string, unknown> = file === undefined ? {} : jsonObject(file);
-  for (const [name, key] of [['--name', 'name'], ['--cron', 'cron'], ['--task', 'task']] as const) {
+  for (const [name, key] of [['--name', 'name'], ['--cron', 'cron'], ['--at', 'at'], ['--task', 'task']] as const) {
     const value = flag(args, name);
     if (value !== undefined) body[key] = value;
   }
@@ -167,8 +167,12 @@ function scheduleBody(args: string[]): Record<string, unknown> {
       ...(stackAccess ? { stack_access: true } : {}),
     };
   }
-  for (const key of ['name', 'cron', 'task']) {
+  for (const key of ['name', 'task']) {
     if (typeof body[key] !== 'string') throw new Error(`Invalid input: a schedule needs --${key} (or "${key}" in --file)`);
+  }
+  // A repeating schedule takes --cron; a one-time wake-up takes --at (an ISO time with its offset). Exactly one.
+  if ((typeof body['cron'] === 'string') === (typeof body['at'] === 'string')) {
+    throw new Error('Invalid input: a schedule needs exactly one of --cron (repeating) or --at (once, an ISO time with its offset)');
   }
   return body;
 }

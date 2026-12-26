@@ -317,6 +317,27 @@ describe('beginAgentRuntime: one Mission admission for every agent action', () =
     await f.app.close();
   });
 
+  it('refuses a fleet Passport on self_write (a write outside the fleet ledger) and reads it under self without the ledger', async () => {
+    const f = fixture();
+    const selfInput = (producer: 'self' | 'self_write'): AgentRuntimeInput => ({
+      agentId: 'agt_one', producer, requestedService: 'stack:wakes', internal: true, targetId: 'agt_one', action: 'schedule.create',
+      normalizedRequest: normalizedFleetOperation('wakes.schedule.create', {}),
+      denial: { intentType: 'a2a_dispatch', namedIntent: 'stack:wakes:schedule.create', parameters: {} },
+    });
+    f.app.post('/write', async request => beginAgentRuntime(f.services as unknown as Services, request, selfInput('self_write')));
+    f.app.post('/read', async request => {
+      const a = await beginAgentRuntime(f.services as unknown as Services, request, selfInput('self'));
+      return { fleet: a?.fleet ?? null, passport: a?.passportJti ?? null };
+    });
+    const written = await f.app.inject({ method: 'POST', url: '/write', headers: { 'x-passport-token': 'verified' } });
+    expect(written.statusCode).toBe(403);
+    const read = await f.app.inject({ method: 'POST', url: '/read', headers: { 'x-passport-token': 'verified' } });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toEqual({ fleet: null, passport: 'pp_one' });
+    expect(f.services.fleetAdmission.prepare).not.toHaveBeenCalled();
+    await f.app.close();
+  });
+
   it('discounts the approved intent this call executes, exactly once', async () => {
     const s = admission({
       claims: { accountability: 'enforced' },

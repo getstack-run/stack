@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis';
-import { ForbiddenError, WorkspaceCommandBinding } from '@stack/shared';
+import { ForbiddenError, SHIP_PASSPORT_MAX_TTL_SECONDS, ShipPassportBinding, WorkspaceCommandBinding } from '@stack/shared';
 import type {
   Database,
   DelegatePassportInput,
@@ -164,6 +164,28 @@ export class PassportService {
     );
   }
 
+  /**
+   * A `ship` Passport for the release promoter's agent under the system operator, bound to the host platform's app and machine whose OIDC
+   * token the API verified (`POST /v1/ship/passport`). Nothing a caller sends reaches the binding. 15 minutes at most.
+   */
+  async issueShip(operatorId: string, agentId: string, binding: ShipPassportBinding) {
+    const parsed = ShipPassportBinding.parse(binding);
+    await this.ctx.fleetLookup().assertUnboundIssue(operatorId, agentId);
+    return issuePassportInternal(
+      this.ctx,
+      operatorId,
+      {
+        agent_id: agentId,
+        ttl_seconds: SHIP_PASSPORT_MAX_TTL_SECONDS,
+        intent: { summary: `Ship a staged release to production from machine ${parsed.host_machine_id} of ${parsed.host_app}`, services: [] },
+      },
+      undefined,
+      undefined,
+      undefined,
+      parsed,
+    );
+  }
+
   async verify(token: string, options?: VerifyOptions) {
     return (await verifyPassportCore(this.ctx, token, options)).claims;
   }
@@ -225,7 +247,7 @@ export class PassportService {
    * operator it acts for; a Passport owned by any other operator is reported as
    * not found, so a jti never reveals whether another tenant holds it.
    */
-  async revoke(input: { jti: string; operatorId: string; reason: string; scope?: 'chain' | 'passport' }) {
+  async revoke(input: { jti: string; operatorId: string; reason: string; scope?: 'chain' | 'passport'; agentId?: string }) {
     return revokePassport(this.ctx, input);
   }
 

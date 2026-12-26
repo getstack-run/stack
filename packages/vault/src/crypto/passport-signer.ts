@@ -152,6 +152,10 @@ function verifiedPassportPayload(payload: import('jose').JWTPayload): {
  *                Gates the read-only monitoring + write-resolution surface
  *                via `requirePlatformMonitor`. Issuance restricted to
  *                op_stack_system as the parent operator.
+ *  - `ship`    — the ship promoter's machine. Made only by the exchange of a
+ *                host platform OIDC token (`POST /v1/ship/passport`), under
+ *                op_stack_system, with the `ship` binding below; a bearer on
+ *                /v1/ship/* only, never platform staff, never refreshed.
  *
  * Invariants:
  *  - platform_intent NEVER carries through delegation. The child of a
@@ -162,7 +166,7 @@ function verifiedPassportPayload(payload: import('jose').JWTPayload): {
  *    STILL platform-staff at refresh time. Removing the flag invalidates
  *    every existing platform passport at next refresh, even before TTL.
  */
-type PlatformIntent = 'staff' | 'monitor';
+type PlatformIntent = 'staff' | 'monitor' | 'ship';
 
 export interface PassportPayload {
   operator_id: string;
@@ -201,6 +205,8 @@ export interface PassportPayload {
   fleet?: import('@stack/shared').FleetPassportBinding;
   /** Set only on a Passport made for one workspace command; delegation carries it and refresh refuses it. */
   workspace_command?: import('@stack/shared').WorkspaceCommandBinding;
+  /** Set only on a `ship` Passport: the promoter's host app and machine. Delegation and refresh refuse it. */
+  ship?: import('@stack/shared').ShipPassportBinding;
   delegation_depth: number;
   parent_passport_id?: string;
   session_id: string;

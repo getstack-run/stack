@@ -2,6 +2,13 @@
 
 This specification follows semantic versioning applied to the tool catalog (see section 9 of the specification). `tools.json` is regenerated from the code with every change; this file records what a client or integrator needs to know.
 
+## Unreleased
+
+An addition. No tool is removed or renamed.
+
+- Added: `stack_submit_account_text_registration` and `stack_get_account_text_registration`, the registration US carriers want before a customer's AgentPhone numbers may text the US and Canada. For US residents and US businesses only; a one-time fee, after a person's approval. A ChatGPT session, or one whose client cannot be identified, is not listed `stack_submit_account_text_registration`, which asks for a business's US tax number.
+- Changed: the descriptions of `stack_send_account_sms` and `stack_place_account_call` say an AgentPhone number texts the US and Canada once registered.
+
 ## 4.1.0 - 2026-12-24
 
 An addition. No tool is removed or renamed and the new input is optional.

@@ -58,8 +58,12 @@ const PINNED: PinTable = {
   'packages/vault/src/services/openrouter-pricing.ts': 'https://openrouter.ai/api/v1/models',
   'packages/vault/src/services/resend-email-service.ts': 'https://api.resend.com/emails',
   'packages/shared/src/llm/openrouter-client.ts': 'https://openrouter.ai/api/v1/chat/completions',
-  // The provider catalogue is the pin: LLM_PROVIDERS holds three literal URLs
-  // and forwardStreaming/forward can only reach LLM_PROVIDERS[provider].url.
+  // The provider catalogue is the pin: LLM_PROVIDERS holds literal URLs, and
+  // forwardStreaming/forward reach only llmProviderUrl(provider): the constant
+  // URL, or for Google an address under its constant models URL whose model is
+  // held to GOOGLE_MODEL_ID_PATTERN (no slash), so it cannot leave that host,
+  // or for Bedrock https://bedrock-runtime.<region>.amazonaws.com/model/ with the
+  // region one of the constant BEDROCK_REGIONS and the model id encoded whole.
   'packages/vault/src/services/llm-gateway-service.ts': 'https://api.anthropic.com/v1/messages',
   // The OpenRouter passthrough: the caller names a path and a query below the API base and nothing else
   // (`request.ts` builds the URL from OPENROUTER_API_BASE and refuses a path that leaves it); the call refuses any

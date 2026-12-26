@@ -249,6 +249,8 @@ export interface ApiExtension<H extends object = object> {
   readonly policyRepository?: (db: Database) => ControlPolicyRepository;
   /** Operators whose decrypted credentials may be cached in memory (a traffic simulator's). Absent: none. */
   readonly cachedDecryptOperatorIds?: readonly string[];
+  /** Vault providers no ordinary read decrypts (ServiceConnectionHooks.reservedProvider). Absent: none. */
+  readonly reservedCredentialProvider?: (provider: string) => boolean;
   /** A line the platform A2A card opens its description with, before the engine's own sentence. Absent: the card says only the engine's sentence. */
   readonly agentCardTagline?: string;
   /**

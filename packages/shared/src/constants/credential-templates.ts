@@ -48,6 +48,31 @@ export const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
     verification_url: 'https://api.anthropic.com/v1/models',
     verification_headers: { 'x-api-key': '{{api_key}}', 'anthropic-version': '2023-06-01' },
   },
+  // Google's Gemini API, on a Google AI Studio key: REST calls carry the key in `x-goog-api-key`, and `GET /v1beta/models`
+  // lists the models the key reaches, so it is the probe that a key is valid. Source: aistudio.google.com/docs/api-key and
+  // aistudio.google.com/api-reference/models.
+  google: {
+    provider: 'google',
+    fields: [
+      { key: 'api_key', label: 'Gemini API key', type: 'secret', required: true, placeholder: 'AIza...' },
+    ],
+    help_url: 'https://aistudio.google.com/apikey',
+    verification_url: 'https://generativelanguage.googleapis.com/v1beta/models',
+    verification_headers: { 'x-goog-api-key': '{{api_key}}' },
+  },
+  // Claude on Amazon Bedrock, on the customer's own AWS key: an IAM user's access key, which STACK uses to sign each call
+  // (AWS Signature Version 4) and never sends anywhere. The connection names its region by its one allowed host,
+  // bedrock-runtime.<region>.amazonaws.com. No probe: a key is only checked by signing a call with it, and every call to
+  // Bedrock costs money. Source: docs.aws.amazon.com/bedrock/latest/userguide/inference-invoke.html and
+  // docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html.
+  bedrock: {
+    provider: 'bedrock',
+    fields: [
+      { key: 'access_key_id', label: 'Access key ID', type: 'text', required: true, placeholder: 'AKIA...' },
+      { key: 'secret_access_key', label: 'Secret access key', type: 'secret', required: true },
+    ],
+    help_url: 'https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html',
+  },
   // RentAHuman: an agent hires people for real-world tasks. Its REST API and its hosted MCP endpoint take the account's
   // key in an `X-API-Key` header. `GET /api/keys` lists the account's keys (metadata only), so it is the probe that a
   // key is valid. Source: rentahuman.ai/docs and the published `rentahuman-mcp` 4.7.0 README.

@@ -21,7 +21,7 @@ import { PiiConfigService } from './services/pii-config.js';
 import { IntentsService } from './services/intents.js';
 import { MissionsService } from './services/missions.js';
 export { MISSION_RECIPIENT_ANY_PATH } from './services/missions.js';
-export { createAgentTokenProvider } from './agent-auth.js';
+export { createAgentKey, createAgentTokenProvider, type AgentKey } from './agent-auth.js';
 export { delegationScopesFromToken } from './delegation-scopes.js';
 import { FleetsService } from './services/fleets.js';
 export * from './services/fleets.js';
@@ -343,6 +343,8 @@ export {
   type PassportInput,
   type AnthropicMessagesBody,
   type OpenAIChatCompletionsBody,
+  type GoogleGenerateContentBody,
+  type GoogleStreamEvent,
   type LlmImageBody,
   type LlmImageResult,
   type OpenRouterMethod,

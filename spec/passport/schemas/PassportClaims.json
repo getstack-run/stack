@@ -597,8 +597,27 @@
       "type": "string",
       "enum": [
         "staff",
-        "monitor"
+        "monitor",
+        "ship"
       ]
+    },
+    "ship": {
+      "type": "object",
+      "properties": {
+        "host_app": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "host_machine_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{1,32}$"
+        }
+      },
+      "required": [
+        "host_app",
+        "host_machine_id"
+      ],
+      "additionalProperties": false
     },
     "mission_ids": {
       "type": "array",

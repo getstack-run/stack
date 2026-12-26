@@ -122,15 +122,17 @@ async function connectionLabel(
 export function registerServiceRoutes(app: FastifyInstance, services: Services) {
   const auth = createAuthMiddleware(services);
 
-  app.get('/v1/services/templates', { preHandler: auth }, async () => {
+  app.get('/v1/services/templates', { preHandler: auth }, async (request) => {
     // `per_tenant_host_providers` is served rather than duplicated in the
     // dashboard because the dashboard is workspace-excluded and cannot import
     // @stack/shared. One source of truth, no drift. The connect dialog uses it
     // to render a required API-host field for providers whose host is the
     // operator's own instance.
+    // A provider the deployment keeps to the operators it names (Bedrock) is not listed to anybody else.
+    const offered = (provider: string) => services.serviceConnection.serviceOffered(request.operatorId, provider);
     return {
-      templates: CREDENTIAL_TEMPLATES,
-      per_tenant_host_providers: [...PER_TENANT_HOST_PROVIDERS],
+      templates: Object.fromEntries(Object.entries(CREDENTIAL_TEMPLATES).filter(([key]) => offered(key))),
+      per_tenant_host_providers: [...PER_TENANT_HOST_PROVIDERS].filter(offered),
     };
   });
 

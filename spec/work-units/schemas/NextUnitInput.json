@@ -7,6 +7,9 @@
     "session_id": {
       "type": "string",
       "pattern": "^wsn_[\\w-]{8,64}$"
+    },
+    "without_check": {
+      "type": "boolean"
     }
   },
   "required": [

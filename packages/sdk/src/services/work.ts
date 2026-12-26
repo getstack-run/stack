@@ -396,8 +396,9 @@ export interface ListUnitSetsQuery {
 export type NextWorkUnitResult =
   | { status: 'unit'; unit: WorkUnit; attempt: WorkUnitAttempt; earlier_attempts: WorkUnitAttempt[] }
   | { status: 'blocked'; blocked: number }
-  | { status: 'held'; held: number }
+  | { status: 'held'; held: number; available_after?: string }
   | { status: 'waiting_for_person'; input_required: number }
+  | { status: 'only_checked'; checked: number }
   | { status: 'done' }
   | { status: 'not_signed' };
 
@@ -630,8 +631,11 @@ export class WorkService {
     return this.client.put<{ sets: WorkUnitSet[] }>('/v1/work/unit-sets/order', input);
   }
 
-  /** Take the next unit of a signed set under an exclusive lease, or learn why there is none. A session that holds a unit of the set gets it back. */
-  async nextUnit(setId: string, input: { session_id: string }, options?: WorkCallOptions): Promise<NextWorkUnitResult> {
+  /**
+   * Take the next unit of a signed set under an exclusive lease, or learn why there is none. A session that holds a unit of the set gets
+   * it back. without_check: only a unit with no check.
+   */
+  async nextUnit(setId: string, input: { session_id: string; without_check?: boolean }, options?: WorkCallOptions): Promise<NextWorkUnitResult> {
     return this.client.post<NextWorkUnitResult>(`/v1/work/unit-sets/${seg(setId)}/next`, input, passport(options));
   }
 
@@ -641,8 +645,11 @@ export class WorkService {
     return this.client.get<WorkUnitDetail>(`/v1/work/units/${seg(unitId)}`, undefined, passport(options));
   }
 
-  /** End the holding of a unit with a reason and open it again. Only the holding session. */
-  async releaseUnit(unitId: string, input: { session_id: string; reason: string }, options?: WorkCallOptions): Promise<WorkUnitResult> {
+  /**
+   * End the holding of a unit with a reason and open it again. Only the holding session. kind `failed` (tried and failed): the unit rests
+   * before it is handed out again and its fifth failure goes to a person; `returned` (the default): open again at once.
+   */
+  async releaseUnit(unitId: string, input: { session_id: string; reason: string; kind?: 'returned' | 'failed' }, options?: WorkCallOptions): Promise<WorkUnitResult> {
     return this.client.post<WorkUnitResult>(`/v1/work/units/${seg(unitId)}/release`, input, passport(options));
   }
 

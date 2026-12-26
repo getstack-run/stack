@@ -32,7 +32,7 @@ import { LLM_PROVIDERS, isLlmProvider } from './llm.js';
 const DASHBOARD_URL = 'https://getstack.run';
 
 const PROVIDER_CALLS: Record<
-  LlmProvider,
+  (typeof LLM_PROVIDERS)[number],
   (stack: Stack, session: unknown) => Promise<unknown>
 > = {
   anthropic: (stack, session) =>
@@ -50,6 +50,15 @@ const PROVIDER_CALLS: Record<
         model: 'gpt-4o-mini',
         max_tokens: 32,
         messages: [{ role: 'user', content: 'Reply with the single word: works' }],
+      },
+      { passport: session as never },
+    ),
+  google: (stack, session) =>
+    stack.llm.google.models.generateContent(
+      'gemini-helium',
+      {
+        contents: [{ role: 'user', parts: [{ text: 'Reply with the single word: works' }] }],
+        generationConfig: { maxOutputTokens: 32 },
       },
       { passport: session as never },
     ),

@@ -212,8 +212,12 @@ stack.accounts.messages.read_attachment(account_id, message_id, file_id, passpor
 # Message access, owner or admin only (an agent is refused; a change applies at once, with no approval).
 # read_teammates (default True): the agent reads the messages of every message account of the customer; False: only its own.
 # messages_read_only (default False): True lets the agent read but not send, reply, forward, text or post from any account.
-stack.message_access.get(agent_id=None)  # {agent_id, read_teammates, messages_read_only, effective, source}
-stack.message_access.set(agent_id=None, read_teammates=None, messages_read_only=None)  # a value left out is not touched
+# use_shared (default True): the agent uses the files, knowledge base, computers, memory and work records the account's agents
+# share; False: only its own files and computers.
+stack.message_access.get(agent_id=None)  # {agent_id, read_teammates, messages_read_only, use_shared, effective, source}
+stack.message_access.set(
+    agent_id=None, read_teammates=None, messages_read_only=None, use_shared=None
+)  # a value left out is not touched
 stack.message_access.clear(agent_id, ["read_teammates", "messages_read_only"])  # the agent follows the account again
 
 # The customer's do-not-contact list (list: owner, admin or the account's agent; remove: owner or admin): a number that
@@ -341,7 +345,7 @@ stack.accounts.mail_domains.verify(domain_id)  # check the DNS records now
 
 An account opened with `{"inbox": {"domain": "mail.example.com"}}` gets its inbox on a verified own domain.
 
-Opening an account needs no approval. `set_budget` (raising or removing), `resume_piece` and `toll_free_verification.submit` wait for a human approval outside a dashboard session: retry the same request with `governance_approval_id` once it is approved.
+Opening an account needs no approval. `set_budget` (raising or removing), `resume_piece`, `toll_free_verification.submit` and `text_registration.submit` wait for a human approval outside a dashboard session: retry the same request with `governance_approval_id` once it is approved.
 
 Errors: `CallWayNotAvailableError` (`held_by`, `from_number`, `available_with`), `NumberBusyError` (`from_number`), `CallVoiceFixedError` and `CallHeldByProviderError` (`call_id`), `GovernanceApprovalRequiredError` (`approval_id`, `approval_url`; a `ForbiddenError`), `GovernanceApprovalStateError` (`approval_id`, `approval_status`: a retry named an approval that is still pending, rejected or expired; a `ForbiddenError`), `AccountPieceNotReadyError` (`account_id`, `piece`, `state`), `AgentBudgetExceededError` (`account_id`, `remaining_cents`), `ProviderCapacityUnavailableError` (`provider`), `AccountCallFailedError` (`reason`, `retryable`: when true the call may have been placed, so read the calls before retrying), `DestinationNotAvailableError` (texts and calls to this number are not available; `reason` `no_price` when Twilio has no price for the destination, `refused_by_twilio` when its geographic permissions or high-risk number blocking do not allow it, `refused_by_provider` when the number's carrier refused it, `number_cannot_text` when this kind of number does not text; `reachable_with` names a kind of number that can, with its monthly price, and the user decides; nothing was charged), `ToolPriceRefusedError` (`reason`, `provider`, `endpoint`: `max_results` out of range, or an input too deep), `ToolsUnavailableError` (`reason`), `ToolRunRejectedError` (`provider_status`), `BudgetNeedsControlsError` (a `ForbiddenError`), `PlatformSubscriptionRequiredError` (`subscription_status`), `RecipientOptedOutError` (`account_id`; a `ForbiddenError`: the number asked not to be contacted), `SharedMailDailyLimitError` (`limit`) `UnboundedSendRuleError` (`rules`: the policy rules that allow a send without naming its recipients, each with `unbound_paths`), `ControlDeniedError` (`decision_id`, `reason_code`, `rule`, `retry`; a `ForbiddenError`) and `ControlLimitExceededError` (`limit`, `remaining`, `max_per_action_cents`; a `ForbiddenError`). All are `StackError`s.
 

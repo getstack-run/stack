@@ -96,8 +96,10 @@ describe('a model call on the customer\'s own key, on an install with no wallet'
   it('a call that would run on a key of the deployment\'s own is not something the engine can make: it has no way to hold one', () => {
     const { service } = usageService();
     const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(service)).filter((name) => name !== 'constructor');
+    // The four spend-cap methods hold a capped key's worst case on that key's own ledger (llm_spend_caps), never on a wallet.
     expect(methods.sort()).toEqual([
-      'assertGatewayInput', 'authorizeGateway', 'list', 'lookup', 'record', 'recordPricingMiss', 'releaseGatewayAuthorization', 'summary',
+      'assertGatewayInput', 'authorizeGateway', 'list', 'lookup', 'record', 'recordPricingMiss', 'releaseGatewayAuthorization',
+      'releaseSpendCap', 'reserveSpendCap', 'settleSpendCap', 'spendCapFor', 'summary',
     ]);
   });
 });

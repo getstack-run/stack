@@ -392,6 +392,17 @@ export function llmResponseText(body: unknown): string {
       else if (Array.isArray(content)) parts.push(...collectStrings(content));
     }
   }
+  // Google: each candidate's content is a list of parts, the text in `text`.
+  if (Array.isArray(record['candidates'])) {
+    for (const candidate of record['candidates'] as unknown[]) {
+      const content = candidate && typeof candidate === 'object' ? (candidate as Record<string, unknown>)['content'] : null;
+      const list = content && typeof content === 'object' ? (content as Record<string, unknown>)['parts'] : null;
+      if (!Array.isArray(list)) continue;
+      for (const part of list) {
+        if (part && typeof part === 'object' && typeof (part as Record<string, unknown>)['text'] === 'string') parts.push((part as Record<string, string>)['text']!);
+      }
+    }
+  }
   return parts.length > 0 ? parts.join('\n') : collectStrings(body).join(' ');
 }
 

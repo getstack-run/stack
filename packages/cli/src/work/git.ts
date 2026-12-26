@@ -24,6 +24,17 @@ export const runGit: GitRunner = (cwd, args) => {
   }
 };
 
+const line = (cwd: string, args: string[], git: GitRunner): string | null => git(cwd, args)?.trim() || null;
+
+/** The branch checked out in a folder, or null when none is. */
+export const checkedOutBranch = (cwd: string, git: GitRunner = runGit): string | null => line(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'], git);
+/** The full id of a local branch's last commit, or null when there is no such branch. */
+export const tipOfBranch = (cwd: string, branch: string, git: GitRunner = runGit): string | null => line(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], git);
+/** Whether files git follows have changes that are in no commit. */
+export const hasUncommittedChanges = (cwd: string, git: GitRunner = runGit): boolean => line(cwd, ['status', '--porcelain', '--untracked-files=no'], git) !== null;
+/** A commit's first line, or null when the folder does not have the commit. */
+export const commitTitle = (cwd: string, commit: string, git: GitRunner = runGit): string | null => line(cwd, ['log', '-1', '--format=%s', commit], git);
+
 const runSshG = (host: string): string => execFileSync('ssh', ['-G', host], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 1_500, windowsHide: true });
 
 export interface RepoContext {

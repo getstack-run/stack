@@ -34,8 +34,11 @@ import { StackError } from '../errors.js';
 // Types stay inline so the SDK doesn't take a peer-dep on
 // @stack/shared schemas (same convention as missions.ts).
 
-/** A copy of `LLM_PROVIDER_IDS` in `@stack/shared`; `llm-providers.test.ts` holds the two equal. */
-export type LlmProvider = 'anthropic' | 'openai' | 'openrouter';
+/**
+ * A copy of `LLM_PROVIDER_IDS` in `@stack/shared`; `llm-providers.test.ts` holds the two equal. `bedrock` is STACK's own
+ * (the API answers 404 to every operator it does not name) and is kept here only for the CLI's `proxy serve`.
+ */
+export type LlmProvider = 'anthropic' | 'openai' | 'openrouter' | 'google' | 'bedrock';
 type LlmUsageSurface =
   | 'gateway'
   | 'sealed_execution'
@@ -177,6 +180,14 @@ export interface OpenAIChatCompletionsBody {
   [key: string]: unknown;
 }
 
+/** Google's `generateContent` body (the model goes in the address, not here). */
+export interface GoogleGenerateContentBody {
+  contents: Array<{ role?: string; parts: Array<Record<string, unknown>> }>;
+  systemInstruction?: { role?: string; parts: Array<Record<string, unknown>> };
+  generationConfig?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
 /** An image on your own OpenAI key: the model, a prompt, how many, and OpenAI's `size` and `quality`. */
 export interface LlmImageBody {
   /** OpenAI's own model id, such as `gpt-image-1`. */
@@ -302,6 +313,83 @@ class OpenRouterChat {
   }
 }
 
+/** A Gemini model id as Google's address takes it (`gemini-helium`): lowercase letters, digits, dots and hyphens. */
+const GOOGLE_MODEL_ID = /^[a-z0-9][a-z0-9.-]{0,127}$/;
+
+function googlePath(model: string, method: 'generateContent' | 'streamGenerateContent'): string {
+  if (!GOOGLE_MODEL_ID.test(model)) {
+    throw new StackError('A Gemini model id is lowercase letters, digits, dots and hyphens, such as gemini-helium.', 'INVALID_REQUEST', 400, {});
+  }
+  return `/v1/llm/google/models/${model}:${method}`;
+}
+
+/**
+ * Google's Gemini API on your own Google AI Studio key, in Google's own shape: the model is in the address, as in
+ * `models.generateContent` of Google's SDK. STACK adds the key from the vault; the answer is Google's.
+ */
+class GoogleModels {
+  constructor(private client: HttpClient) {}
+
+  /** `POST /v1/llm/google/models/{model}:generateContent`: one answer, parsed. */
+  async generateContent(model: string, body: GoogleGenerateContentBody, options: LlmCallOptions): Promise<unknown> {
+    const path = googlePath(model, 'generateContent');
+    return this.client.post(path, body, { headers: await buildHeaders(options) });
+  }
+
+  /** `POST /v1/llm/google/models/{model}:streamGenerateContent`: the answer's chunks as Google sends them, parsed. */
+  async streamGenerateContent(model: string, body: GoogleGenerateContentBody, options: LlmCallOptions): Promise<AsyncIterable<GoogleStreamEvent>> {
+    const path = googlePath(model, 'streamGenerateContent');
+    const stream = await this.client.postStream(path, body, { headers: await buildHeaders(options) });
+    return iterateSseEvents<GoogleStreamEvent>(stream, 'google');
+  }
+}
+
+class GoogleProvider {
+  readonly models: GoogleModels;
+  constructor(client: HttpClient) {
+    this.models = new GoogleModels(client);
+  }
+}
+
+/**
+ * A Claude model or inference profile id as Bedrock's address takes it (`global.anthropic.claude-opus-5-6`,
+ * `eu.anthropic.claude-haiku-5-5`); held equal to `BEDROCK_MODEL_ID_PATTERN` in @stack/shared by a test.
+ */
+export const BEDROCK_MODEL_ID = /^(?:(?:global|eu|us|apac|jp|au|ca|in)\.)?anthropic\.claude-[a-z0-9-]{1,80}(?::\d{1,3})?$/;
+
+function bedrockPath(modelId: string, method: 'invoke' | 'invoke-with-response-stream'): string {
+  if (!BEDROCK_MODEL_ID.test(modelId)) {
+    throw new StackError('A Bedrock model id is a Claude model or inference profile id, such as global.anthropic.claude-opus-5-6.', 'INVALID_REQUEST', 400, {});
+  }
+  return `/v1/llm/bedrock/model/${encodeURIComponent(modelId)}/${method}`;
+}
+
+/**
+ * @internal STACK's own: not offered to customers, and the API answers 404 to every operator it does not name. Claude on
+ * Amazon Bedrock in Bedrock's own shape (the model in the address, the body Anthropic's Messages body without `model`);
+ * STACK signs the request with the access key in the vault, holds the call to the key's lifetime spend cap and answers
+ * as Bedrock does. Kept for the CLI's `proxy serve`, which STACK's own agent runner uses.
+ */
+class BedrockProvider {
+  constructor(private client: HttpClient) {}
+
+  /** `POST /v1/llm/bedrock/model/{modelId}/invoke`: one answer, parsed. */
+  async invoke(modelId: string, body: Record<string, unknown>, options: LlmCallOptions): Promise<unknown> {
+    return this.client.post(bedrockPath(modelId, 'invoke'), body, { headers: await buildHeaders(options) });
+  }
+
+  /**
+   * `POST /v1/llm/bedrock/model/{modelId}/invoke-with-response-stream`: the answer's bytes as Bedrock sends them, an AWS
+   * event stream (`application/vnd.amazon.eventstream`) whose `chunk` messages carry Anthropic's stream events. Passed on
+   * unparsed, so an AWS client reads it as Bedrock's own.
+   */
+  async invokeWithResponseStream(modelId: string, body: Record<string, unknown>, options: LlmCallOptions): Promise<ReadableStream<Uint8Array>> {
+    return this.client.postStream(bedrockPath(modelId, 'invoke-with-response-stream'), body, {
+      headers: { ...(await buildHeaders(options)), Accept: 'application/vnd.amazon.eventstream' },
+    });
+  }
+}
+
 /** The methods OpenRouter's API uses. */
 export type OpenRouterMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -421,12 +509,17 @@ export class LlmService {
   readonly anthropic: AnthropicProvider;
   readonly openai: OpenAIProvider;
   readonly openrouter: OpenRouterProvider;
+  readonly google: GoogleProvider;
+  /** @internal STACK's own (see `BedrockProvider`); refused to every other operator. */
+  readonly bedrock: BedrockProvider;
   readonly usage: LlmUsageQuery;
 
   constructor(client: HttpClient) {
     this.anthropic = new AnthropicProvider(client);
     this.openai = new OpenAIProvider(client);
     this.openrouter = new OpenRouterProvider(client);
+    this.google = new GoogleProvider(client);
+    this.bedrock = new BedrockProvider(client);
     this.usage = new LlmUsageQuery(client);
   }
 }
@@ -443,6 +536,13 @@ export interface AnthropicStreamEvent {
 export interface OpenAIStreamEvent {
   choices?: Array<{ delta?: { content?: string; [key: string]: unknown }; [key: string]: unknown }>;
   usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+  [key: string]: unknown;
+}
+
+/** One chunk of Google's streamed answer: candidates with the text so far added, and the usage so far. */
+export interface GoogleStreamEvent {
+  candidates?: Array<{ content?: { role?: string; parts?: Array<Record<string, unknown>> }; [key: string]: unknown }>;
+  usageMetadata?: Record<string, number>;
   [key: string]: unknown;
 }
 
@@ -463,37 +563,45 @@ async function buildHeaders(options: LlmCallOptions): Promise<Record<string, str
  * payload (after JSON parsing). Skips `event:` / `id:` / `retry:` /
  * comment lines. Terminates on `data: [DONE]` (OpenAI convention) or
  * when the upstream stream closes. Anthropic doesn't emit `[DONE]` —
- * the stream just ends with `event: message_stop`.
+ * the stream just ends with `event: message_stop`. Google ends its blocks
+ * with CRLF (`\r\n\r\n`): line ends are read as LF, and a last block with
+ * no blank line after it is still read.
  */
 async function* iterateSseEvents<T>(
   stream: ReadableStream<Uint8Array>,
-  _provider: 'anthropic' | 'openai',
+  _provider: 'anthropic' | 'openai' | 'google',
 ): AsyncIterable<T> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  function* eventsOf(eventBlock: string): Generator<T> {
+    for (const line of eventBlock.split('\n')) {
+      if (!line.startsWith('data: ')) continue;
+      const payload = line.slice(6).trim();
+      if (payload === '[DONE]' || payload === '') continue;
+      try {
+        yield JSON.parse(payload) as T;
+      } catch {
+        // ignore non-JSON data lines (partial chunks at boundaries)
+      }
+    }
+  }
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      // A CR left at the end of a chunk waits for the LF of the next one.
+      buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
       let sep = buffer.indexOf('\n\n');
       while (sep >= 0) {
         const eventBlock = buffer.slice(0, sep);
         buffer = buffer.slice(sep + 2);
         sep = buffer.indexOf('\n\n');
-        for (const line of eventBlock.split('\n')) {
-          if (!line.startsWith('data: ')) continue;
-          const payload = line.slice(6).trim();
-          if (payload === '[DONE]' || payload === '') continue;
-          try {
-            yield JSON.parse(payload) as T;
-          } catch {
-            // ignore non-JSON data lines (partial chunks at boundaries)
-          }
-        }
+        yield* eventsOf(eventBlock);
       }
     }
+    buffer = (buffer + decoder.decode()).replace(/\r\n/g, '\n');
+    if (buffer.trim() !== '') yield* eventsOf(buffer);
   } finally {
     reader.releaseLock();
   }

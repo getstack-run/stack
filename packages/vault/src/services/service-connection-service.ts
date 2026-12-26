@@ -4,7 +4,10 @@ import type {
   GrantAgentAccessInput,
   OperatorTier,
 } from '@stack/shared';
+import { ForbiddenError, NotFoundError } from '@stack/shared';
 import type { Redis } from 'ioredis';
+import { decodeStoredCredential } from './credential-fields.js';
+export { ReservedCredentialError, SpendCappedCredentialError, SPEND_CAPPED_HOSTS } from './service-connection/context.js';
 import type { ServiceRepository } from '../repositories/service-repo.js';
 import type { AgentRepository } from '../repositories/agent-repo.js';
 import type { KmsService } from '../crypto/kms.js';
@@ -16,10 +19,12 @@ import {
   connectCustom,
   connectService,
   assertConnectionPrincipal,
+  serviceOffered,
   type ConnectCustomOptions,
 } from './service-connection/connect.js';
 import {
   assertConnectionAccess,
+  connectionSpendCapped,
   createCredentialDecryptor,
   type ServiceConnectionContext,
 } from './service-connection/context.js';
@@ -68,6 +73,7 @@ import {
   retrieveCredentialByConnectionId,
   retrieveCredentialPinned,
   retrieveCredentialPinnedByConnectionId,
+  retrieveSpendCappedCredential,
 } from './service-connection/retrieve.js';
 
 // The pieces of connection management live in ./service-connection/, one module
@@ -76,6 +82,7 @@ import {
 export type { ProxyEligibility } from './service-connection/retrieve.js';
 export {
   ConnectionPrincipalConflictError,
+  OPERATOR_ONLY_PROVIDERS,
   type ConnectCustomOptions,
   type ConnectionPrincipalConflictReason,
 } from './service-connection/connect.js';
@@ -119,8 +126,23 @@ export class ServiceConnectionService {
       kms,
       redis,
       hooks,
-      decryptCredential: createCredentialDecryptor(kms, hooks.cachedDecryptOperatorIds),
+      decryptCredential: createCredentialDecryptor(kms, hooks.cachedDecryptOperatorIds, hooks.reservedProvider),
     };
+  }
+
+  /**
+   * The one read of a reserved credential (ServiceConnectionHooks.reservedProvider): the account's active shared connection of
+   * that provider, decrypted with no OAuth lifecycle. Refused for a provider that is not reserved, so it is never a way around
+   * the ordinary checks. NotFound when there is none. Its only caller is the ship promoter's deploy token reader;
+   * `reserved-credentials.structure.test.ts` fails on any other.
+   */
+  async retrieveReservedCredential(operatorId: string, provider: string): Promise<{ credential: string } | { credentials: Record<string, string> }> {
+    if (!this.ctx.hooks.reservedProvider?.(provider)) throw new ForbiddenError('Not a reserved credential');
+    const conn = await this.ctx.serviceRepo.findActiveConnectionByOperatorAndProvider(operatorId, provider);
+    if (!conn) throw new NotFoundError('ServiceConnection', provider);
+    const decrypted = await this.ctx.kms.decrypt(conn.credential_encrypted, { operator_id: conn.operator_id, provider: conn.provider });
+    const stored = decodeStoredCredential(decrypted);
+    return typeof stored === 'string' ? { credential: stored } : { credentials: stored };
   }
 
   /** Undefined means owner-wide access; a present list is an exact connection ceiling. */
@@ -364,6 +386,40 @@ export class ServiceConnectionService {
     allowedConnections?: string[],
   ) {
     return retrieveCredentialByConnectionId(this.ctx, operatorId, connectionId, allowedConnections);
+  }
+
+  /**
+   * The provider whose spend cap holds a connection (ServiceConnectionHooks.spendCapped): its own provider's, or the capped
+   * provider whose API host it may send its key to. Null when none does. From memory, the row's own fields.
+   */
+  spendCappedProviderOf(conn: { operator_id: string; provider: string; allowed_hosts?: readonly string[] | null }): string | null {
+    return connectionSpendCapped(this.ctx, conn);
+  }
+
+  /**
+   * Whether this operator may see and connect a service of this provider: false only for a provider the deployment keeps to
+   * the operators it names (`OPERATOR_ONLY_PROVIDERS`, Bedrock) and does not name this one for. From memory.
+   */
+  serviceOffered(operatorId: string, provider: string): boolean {
+    return serviceOffered(this.ctx, operatorId, provider);
+  }
+
+  /** Whether this operator's key with this provider is held to a spend cap. From memory. */
+  isSpendCapped(operatorId: string, provider: string): boolean {
+    return this.ctx.hooks.spendCapped?.(operatorId, provider) === true;
+  }
+
+  /**
+   * The key of a connection held to a spend cap, for the model gateway only, after it reserved the call's worst case
+   * (`apps/api/src/routes/llm-gateway/credential-retrieval.ts`; `spend-capped-credentials.structure.test.ts` fails on any other caller).
+   * Refused for a connection that is not capped.
+   */
+  async retrieveSpendCappedCredential(
+    operatorId: string,
+    connectionId: string,
+    allowedConnections?: string[],
+  ) {
+    return retrieveSpendCappedCredential(this.ctx, operatorId, connectionId, allowedConnections);
   }
 
   /**

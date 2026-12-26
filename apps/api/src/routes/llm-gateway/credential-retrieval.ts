@@ -24,7 +24,11 @@ export async function retrieveProviderCredential(
   try {
     // The connection the call was authorized on, not a second lookup by provider.
     if (!connectionId) throw new NotFoundError('ServiceConnection', config.provider);
-    const credResult = await services.serviceConnection.retrieveCredentialByConnectionId(operatorId, connectionId, request.allowedConnections);
+    // A key held to a spend cap is released only here, and only for a call whose worst case is reserved under the cap;
+    // every other read of it (this one without a hold included) is refused by the vault before it is decrypted.
+    const credResult = hold?.spendCap
+      ? await services.serviceConnection.retrieveSpendCappedCredential(operatorId, connectionId, request.allowedConnections)
+      : await services.serviceConnection.retrieveCredentialByConnectionId(operatorId, connectionId, request.allowedConnections);
     apiKey = 'credential' in credResult
       ? credResult.credential
       : (credResult.credentials.api_key ?? JSON.stringify(credResult.credentials));

@@ -196,6 +196,11 @@ export interface PassportServiceDependencies {
    * credential. Absent or empty: no agent may take either, and only the platform-staff owner's credential issues one.
    */
   platformMonitorAgentIds?: readonly string[];
+  /**
+   * The deployment's build lane agent (its id), whose Passports are only ever plain ones under one Mission: issuance refuses it a
+   * platform intent, a ship binding, a fleet, a workspace command and delegation. Absent or empty: no agent is held so.
+   */
+  laneAgentId?: string;
 }
 
 /** Seals and opens a refresh's successor under the operator and the jti it replaced. */

@@ -195,12 +195,17 @@ export async function revokePassport(
      * holder: its refreshed successor carries the current grants and must live on.
      */
     scope?: 'chain' | 'passport';
+    /**
+     * The agent that asks, when an agent asks: it revokes only its own Passports. Another agent's reads as not found, as another
+     * operator's does, so a jti never reveals whose it is.
+     */
+    agentId?: string;
   },
 ) {
   const { jti, operatorId, reason: revokeReason } = input;
 
   const record = await ctx.passportRepo.findByJti(jti);
-  if (!record || !operatorId || record.operator_id !== operatorId) {
+  if (!record || !operatorId || record.operator_id !== operatorId || (input.agentId !== undefined && record.agent_id !== input.agentId)) {
     throw new NotFoundError('Passport', jti);
   }
 

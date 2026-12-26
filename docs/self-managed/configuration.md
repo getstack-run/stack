@@ -37,6 +37,12 @@ Nothing a self-managed install signs or links contains `getstack.run`. Two publi
 | `STACK_KEY_FILE` | Path of a file with the key-encryption key: 64 hex characters or base64 of 32 random bytes. One key per line; the first wraps, every one unwraps (rotation: put the new key first, keep the old below it until nothing is wrapped under it). `#` starts a comment. |
 | `STACK_KEY_ENCRYPTION_KEY` | The same, inline. Not both. |
 | `AWS_KMS_KEY_ID`, `AWS_REGION`, `STACK_SYSTEM_OPERATOR_ID` | AWS KMS instead. |
+| `STACK_LANE_AGENT_ID` | Leave unset. STACK's own deployment names its build agent here; unset, no agent is one. |
+| `STACK_PROMOTER_MACHINE_ID`, `STACK_SHIP_NORMAL_PER_DAY`, `STACK_SHIP_NORMAL_GAP_MINUTES` | Leave unset. STACK's own deployment names the machine that ships its releases, how many it starts a day and the time between them. |
+| `STACK_LANE_UNIT_SET_ID` | Leave unset. STACK's own deployment names the one unit set its build agent takes units from. |
+| `STACK_TEAM_CAPTAIN_AGENT_ID` | Leave unset. STACK's own deployment names the agent that rewrites a work unit that keeps failing. |
+| `STACK_SHIP_REVIEWER_AGENT_IDS` | Leave unset. STACK's own deployment names the agents that review its own commits before they are built. |
+| `STACK_TEAM_CODE_REVIEWER_AGENT_ID`, `STACK_TEAM_SECURITY_REVIEWER_AGENT_ID` | Leave unset. STACK's own deployment names which of those agents reviews the code and which the security. |
 | `SESSION_SIGNING_KEY_FILE` | Path of an Ed25519 PEM. Accepted only by a self-managed install. (`SESSION_SIGNING_KEY_WRAPPED`, wrapped by the key service, also works.) |
 | `API_KEY_PEPPER` | 32 or more bytes, **shared** by the API and the worker. Required in production. |
 | `MCP_ELICITATION_ATTESTATION_KEY` | 32 or more bytes, shared by the API and the MCP server. Without it, in-chat approval is off. |
@@ -78,6 +84,8 @@ The base64 stand-in used in development (`STACK_ALLOW_INSECURE_DEV_KMS`) is refu
 | `STACK_SIEM_STREAMS` | `security` (default), `audit`, or both. |
 | `STACK_SIEM_TLS_CA_FILE` | An extra CA for the collector. |
 | `SSO_DNS_SERVERS` | Name servers (addresses, comma separated) that look up the DNS records proving an e-mail domain for single sign-on. Empty: the machine's own resolver. Needs a name server that answers for your public domains. |
+| `MODEL_MONTHLY_CAP_ANTHROPIC_OPERATORS`, `MODEL_MONTHLY_CAP_ANTHROPIC_CENTS` | Operators (`op_...`, comma separated) whose own Anthropic key stops at a monthly cap, and the cap in whole cents per calendar month in UTC (45000, $450, when unset). The model gateway reserves each call's worst case before it is sent and counts its real cost after; a call the month has no room for is refused with 402 `PROVIDER_SPEND_CAP_REACHED`. Unset: no Anthropic key is capped. A value that cannot be read stops the boot. |
+| `MODEL_BEDROCK_OPERATORS` | Leave unset. STACK's own deployment names here (`op_...`, comma separated) the operators that may use Claude on Amazon Bedrock through the model gateway and connect a Bedrock key; every other operator is answered as if the route and the service did not exist. Unset: nobody can. A value that cannot be read stops the boot. |
 
 ## Left as they were
 

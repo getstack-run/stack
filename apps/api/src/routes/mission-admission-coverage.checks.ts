@@ -36,6 +36,8 @@ export interface Admitted {
   region: string;
   sinks: string[];
   gate?: string;
+  /** Further gates of a handler that admits two kinds of caller two ways: each must also come before every sink. */
+  alsoGates?: string[];
 }
 
 /** What one scanner is checked against. */
@@ -116,6 +118,11 @@ export function defineMissionAdmissionCoverage(scanner: RouteScanner, tables: Mi
             gate < at,
             `${route}: beginAgentRuntime now runs AFTER ${sink}. A refusal after that point is not a refusal.`,
           ).toBe(true);
+          for (const also of spec.alsoGates ?? []) {
+            const alsoAt = body.indexOf(also);
+            expect(alsoAt, `${spec.file}: gate ${also} not found; update this test with the real call`).toBeGreaterThan(-1);
+            expect(alsoAt < at, `${route}: ${also} now runs AFTER ${sink}. A refusal after that point is not a refusal.`).toBe(true);
+          }
         }
       });
     }

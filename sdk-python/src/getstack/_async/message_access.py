@@ -22,6 +22,7 @@ class AsyncMessageAccessService:
         *,
         read_teammates: bool | None = None,
         messages_read_only: bool | None = None,
+        use_shared: bool | None = None,
     ) -> dict[str, Any]:
         """See ``MessageAccessService.set``."""
         values: dict[str, bool | None] = {}
@@ -29,6 +30,8 @@ class AsyncMessageAccessService:
             values["read_teammates"] = read_teammates
         if messages_read_only is not None:
             values["messages_read_only"] = messages_read_only
+        if use_shared is not None:
+            values["use_shared"] = use_shared
         return cast(
             "dict[str, Any]", await self._client.put(message_access_path(agent_id), json=message_access_body(values))
         )

@@ -23,18 +23,24 @@ function sources(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-// Six assignments are in middleware/auth.ts. STACK's own tree has a seventh, the network install's, in a file the public export does not
-// carry; the floor is 7 where that file is present and 6 where it is not, so neither tree can lose an assignment unseen.
+// Six assignments are in middleware/auth.ts. STACK's own tree has three more in files the public export does not carry: the network
+// install's, the run key's and the promoter's. The floor is 9 where those files are present and 6 where they are not, so neither tree can
+// lose an assignment unseen.
 const NETWORK_AUTH = ['network', 'auth.ts'].join('/');
 export function expectedAssignments(files: string[]): number {
-  return files.some((file) => file.replaceAll('\\', '/').endsWith(`/${NETWORK_AUTH}`)) ? 7 : 6;
+  return files.some((file) => file.replaceAll('\\', '/').endsWith(`/${NETWORK_AUTH}`)) ? 9 : 6;
 }
+
+// The run key of STACK's agent team: its service reads the operator's status in the same query as the key, so
+// the call that authenticates it is the assertion, and the last test holds that query to it.
+const RUN_KEY_AUTH = ['middleware', 'run-key-auth.ts'].join('/');
+const isRunKeyAuth = (file: string) => file.replaceAll('\\', '/').endsWith(`/${RUN_KEY_AUTH}`);
 
 const apiSources = sources(join(repo, 'apps', 'api', 'src'));
 
 describe('the skipped operator read is safe on every authentication path', () => {
-  it('expects seven assignments where the network install file is present and six where it is not', () => {
-    expect(expectedAssignments(['/r/apps/api/src/middleware/auth.ts', '/r/apps/api/src/' + NETWORK_AUTH])).toBe(7);
+  it('expects nine assignments where the network install file is present and six where it is not', () => {
+    expect(expectedAssignments(['/r/apps/api/src/middleware/auth.ts', '/r/apps/api/src/' + NETWORK_AUTH])).toBe(9);
     expect(expectedAssignments(['/r/apps/api/src/middleware/auth.ts'])).toBe(6);
   });
 
@@ -47,11 +53,20 @@ describe('the skipped operator read is safe on every authentication path', () =>
         if (!/\brequest\.operatorId\s*=[^=]/.test(line)) return;
         assignments += 1;
         const before = lines.slice(Math.max(0, index - 30), index).join('\n');
-        if (!/assertOperatorActive\(|authenticateByApiKey\(/.test(before)) unasserted.push(`${rel(file)}:${index + 1}`);
+        const asserted = isRunKeyAuth(file) ? /await runs\.authenticate\(/ : /assertOperatorActive\(|authenticateByApiKey\(/;
+        if (!asserted.test(before)) unasserted.push(`${rel(file)}:${index + 1}`);
       });
     }
     expect(assignments).toBeGreaterThanOrEqual(expectedAssignments(apiSources));
     expect(unasserted).toEqual([]);
+  });
+
+  it.runIf(apiSources.some(isRunKeyAuth))('refuses a run key whose operator is not active, in the query that reads the key', () => {
+    const service = (name: string) => readFileSync(join(repo, 'packages', 'vault', 'src', 'hosted', 'services', 'team-runs', name), 'utf8');
+    expect(service('common.ts')).toMatch(/export const agentStands = [^;]*AND o\.status = 'active'\)`;/);
+    const runs = service('run-service.ts');
+    expect(runs).toContain('${agentStands(operatorId)} AS agent_stands');
+    expect(runs).toMatch(/row\.agent_stands !== true\) throw new RunKeyRefusedError\('key'/);
   });
 
   it('skips the read in one place, for the operator the request authenticated and for nothing a client sent', () => {

@@ -4,7 +4,7 @@ import { LLM_PROVIDER_IDS } from '../../../shared/src/constants/llm-pricing.js';
 import type { LlmProvider } from './llm.js';
 
 // Every member of the SDK's `LlmProvider`, and only those (a missing or extra key is a type error).
-const SDK_PROVIDERS: Record<LlmProvider, true> = { anthropic: true, openai: true, openrouter: true };
+const SDK_PROVIDERS: Record<LlmProvider, true> = { anthropic: true, openai: true, openrouter: true, google: true, bedrock: true };
 
 describe('the SDK LlmProvider type', () => {
   it('names exactly the providers of the shared list', () => {

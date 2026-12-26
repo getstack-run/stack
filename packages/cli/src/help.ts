@@ -4,9 +4,9 @@
 
 import { CLI_COMMAND, invokeHint } from './auth.js';
 import {
-  COMMAND_GROUPS,
   HELP_EXAMPLES,
   OPTION_SECTIONS,
+  PUBLIC_COMMAND_GROUPS,
   commandPath,
   type CommandEntry,
 } from './commands.js';
@@ -95,7 +95,7 @@ export function renderHelp(p: Palette = PLAIN_PALETTE, apiUrl: string = DEFAULT_
     '',
   ];
 
-  for (const group of COMMAND_GROUPS) {
+  for (const group of PUBLIC_COMMAND_GROUPS) {
     out.push(`${p.white}${group.title}${p.reset}`);
     for (const entry of group.entries) out.push(...renderEntry(entry, p));
     if (group.footnote) {
@@ -143,7 +143,7 @@ function codeCell(text: string): string {
 export function renderReadmeCommands(apiUrl: string = DEFAULT_API_URL): string {
   const out: string[] = [README_BEGIN, ''];
 
-  for (const group of COMMAND_GROUPS) {
+  for (const group of PUBLIC_COMMAND_GROUPS) {
     out.push(`#### ${group.title}`, '', '| Command | What it does |', '| --- | --- |');
     for (const entry of group.entries) {
       const detail = [tableCell(entry.summary), ...(entry.notes ?? []).map(codeCell)].join('<br>');

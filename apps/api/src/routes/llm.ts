@@ -7,9 +7,24 @@
 // schemas + SSE streaming passthrough + LlmGatewayService.forward as
 // the credential-injection + upstream-call primitive.
 //
-// Two chat routes, on the customer's own key:
+// Three chat routes, on the customer's own key:
 //   POST /v1/llm/anthropic/messages          → api.anthropic.com/v1/messages
 //   POST /v1/llm/openai/chat/completions     → api.openai.com/v1/chat/completions
+//   POST /v1/llm/google/models/{model}:generateContent
+//                                            → generativelanguage.googleapis.com/v1beta/models/{model}:generateContent
+//   POST /v1/llm/google/models/{model}:streamGenerateContent
+//                                            → …/v1beta/models/{model}:streamGenerateContent?alt=sse
+// Google names the model and the streaming choice in the path, so its route reads them there (withGooglePath) and
+// hands the same handler a body carrying them as `model` and `stream`; the path is Google's own below /v1beta, so a
+// client of Google's API (Gemini CLI, @google/genai) is pointed at it by its base URL alone.
+//   POST /v1/llm/bedrock/model/{modelId}/invoke
+//                                            → bedrock-runtime.<region>.amazonaws.com/model/{modelId}/invoke
+//   POST /v1/llm/bedrock/model/{modelId}/invoke-with-response-stream
+//                                            → …/model/{modelId}/invoke-with-response-stream (an AWS event stream)
+// Claude on Amazon Bedrock on the customer's own AWS key: the same path shape as Bedrock's own, so Claude Code in
+// Bedrock mode is pointed at it by its base URL alone. STACK signs each request with the connection's access key (the
+// key never leaves the vault), the region is the connection's allowed host, and every call is held to the connection's
+// lifetime spend cap, its worst case reserved before it is sent (withBedrockPath, `bedrock-request.ts`).
 //
 // and, for an image on the customer's own key (makeImageHandler, below the chat handler):
 //   POST /v1/llm/openai/images               → api.openai.com/v1/images/generations
@@ -20,14 +35,14 @@
 // as a passthrough (llm-gateway/openrouter/handler.ts), on the customer's own OpenRouter
 // key or, for an agent account's agent, on STACK's, charged at the cost OpenRouter reports.
 //
-// Gate sequence of the Anthropic and OpenAI routes (mirrors proxy.ts):
+// Gate sequence of the Anthropic, OpenAI and Google routes (mirrors proxy.ts):
 //   1.  Parse + validate body (provider Zod schema)
 //   2.  Passport verification (X-Passport-Token header required)
 //   3.  Approval gate (X-Intent-Approval-Id header for enforced mode)
 //   4.  Scope check (provider in claims.stk.intent_services / services)
 //   5.  Mission gate (if passport carries mission_ids)
 //   6.  Inbound prompt-injection scan (DetectorService L1-L5)
-//   7.  Credential retrieval (operator's anthropic/openai/openrouter conn)
+//   7.  Credential retrieval (operator's anthropic/openai/google conn)
 //   8.  PII redaction on user messages (5.2.3)
 //   9.  Reserve the maximum STACK gateway fee in the wallet
 //   10. Forward via LlmGatewayService (streaming or non-streaming)
@@ -88,6 +103,8 @@ import {
 import { beginAgentRuntime } from '../lib/agent-runtime.js';
 import { decideModelCall } from './llm-gateway/control-decision.js';
 import { admitCall } from './llm-gateway/admit-call.js';
+import { GoogleModelParams, googleRequestBody } from './llm-gateway/google-request.js';
+import { BedrockModelParams, bedrockRequestBody } from './llm-gateway/bedrock-request.js';
 import { meterLlmCall } from './llm-gateway/meter.js';
 import { enforceApprovalGate } from './llm-gateway/approval-gate.js';
 import { enforceProviderScope } from './llm-gateway/scope-wall.js';
@@ -103,6 +120,8 @@ import { listLlmUsage, summarizeLlmUsage } from './llm-gateway/usage-routes.js';
 import { observeSystemPrompt } from './llm-gateway/system-prompt.js';
 import {
   ANTHROPIC_CONFIG,
+  BEDROCK_CONFIG,
+  GOOGLE_CONFIG,
   OPENAI_CONFIG,
   OPENAI_IMAGES_CONFIG,
   type LlmHandlerConfig,
@@ -125,6 +144,11 @@ export function registerLlmRoutes(app: FastifyInstance, services: Services, open
   const opts = { preHandler: auth };
   app.post('/v1/llm/anthropic/messages', opts, makeLlmHandler(services, ANTHROPIC_CONFIG));
   app.post('/v1/llm/openai/chat/completions', opts, makeLlmHandler(services, OPENAI_CONFIG));
+  // Google: one wildcard, `{model}:generateContent` or `{model}:streamGenerateContent` below it, nothing else.
+  app.post('/v1/llm/google/models/*', opts, withGooglePath(makeLlmHandler(services, GOOGLE_CONFIG)));
+  // Bedrock: one wildcard, `{modelId}/invoke` or `{modelId}/invoke-with-response-stream` below it, nothing else.
+  // STACK's own: open only to the operators MODEL_BEDROCK_OPERATORS names, an unknown route to everybody else.
+  app.post('/v1/llm/bedrock/model/*', opts, withBedrockPath(services, makeLlmHandler(services, BEDROCK_CONFIG)));
 
   // Images on the customer's own key, through the same gates. Anthropic has no image endpoint: a clear refusal.
   app.post('/v1/llm/openai/images', opts, makeImageHandler(services, OPENAI_IMAGES_CONFIG));
@@ -193,6 +217,31 @@ function makeLlmHandler(services: Services, config: LlmHandlerConfig) {
       return;
     }
     await forwardDirectResponse(forward);
+  };
+}
+
+/** Google's route: the path's model and method and the body's camelCase form, read once before the handler (`google-request.ts`). */
+function withGooglePath(handler: (request: FastifyRequest, reply: FastifyReply) => Promise<void>) {
+  return async function googleHandler(request: FastifyRequest, reply: FastifyReply) {
+    request.body = googleRequestBody(GoogleModelParams.parse(request.params)['*'], request.body);
+    await handler(request, reply);
+  };
+}
+
+/**
+ * Bedrock's route: the path's model and method, and a refusal of a call whose cost cannot be bounded, before the handler.
+ * Bedrock is STACK's own, not a provider offered to customers: an operator the deployment does not name in
+ * MODEL_BEDROCK_OPERATORS (it then has no Bedrock cap, `spendCapFor`) gets the answer of a route that does not exist,
+ * before its body is read or a connection looked at.
+ */
+function withBedrockPath(services: Services, handler: (request: FastifyRequest, reply: FastifyReply) => Promise<void>) {
+  return async function bedrockHandler(request: FastifyRequest, reply: FastifyReply) {
+    if (services.llmUsage.spendCapFor(request.operatorId, 'bedrock') === null) {
+      reply.callNotFound();
+      return;
+    }
+    request.body = bedrockRequestBody(BedrockModelParams.parse(request.params)['*'], request.body);
+    await handler(request, reply);
   };
 }
 

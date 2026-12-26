@@ -1,4 +1,5 @@
-import { ForbiddenError, normalizeRequest } from '@stack/shared';
+import { ForbiddenError, defaultHostsForProvider, hostOfUrl, normalizeRequest } from '@stack/shared';
+import { SPEND_CAPPED_HOSTS, SpendCappedCredentialError } from '@stack/vault';
 import type { Services } from '../../config/services.js';
 import { connectionEligibility } from '../../lib/agent-runtime.js';
 import { enforceServiceScope } from './service-scope.js';
@@ -42,6 +43,21 @@ export async function resolveProxyTarget(
   );
   if (conn.proxy_enabled === false) {
     throw new ForbiddenError(`Proxy access disabled for service ${input.service}`);
+  }
+  // A key held to a spend cap (Bedrock's, a named operator's Anthropic key) is used only through the model gateway, which
+  // counts what each call costs. Decided by the connection the pick named (its own operator and provider), never by the
+  // service name the caller wrote, and before any reservation, approval or decryption. The vault refuses it again.
+  const cappedByConnection = services.serviceConnection.spendCappedProviderOf({
+    operator_id: operatorId,
+    provider: conn.provider,
+    allowed_hosts: conn.allowed_hosts ?? defaultHostsForProvider(conn.provider) ?? null,
+  });
+  if (cappedByConnection !== null) throw new SpendCappedCredentialError(cappedByConnection);
+  // And by where the call goes: a capped provider's own API host, whatever connection the caller named. Read as the host
+  // binding reads it, so `api.anthropic.com.` (the same address, with the root dot) is the same host.
+  const cappedByHost = SPEND_CAPPED_HOSTS[hostOfUrl(input.url) ?? ''];
+  if (cappedByHost !== undefined && services.serviceConnection.isSpendCapped(operatorId, cappedByHost)) {
+    throw new SpendCappedCredentialError(cappedByHost);
   }
   // Per-service identity requirements (humanity / identity / assurance).
   // This used to be a second full verify with service_id; everything else

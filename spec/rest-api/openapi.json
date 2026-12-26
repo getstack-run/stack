@@ -7888,6 +7888,60 @@
         }
       }
     },
+    "/v1/llm/bedrock/model/*": {
+      "post": {
+        "operationId": "postV1LlmBedrockModel",
+        "tags": [
+          "llm"
+        ],
+        "summary": "POST /v1/llm/bedrock/model/*",
+        "x-stack-oauth-scope": "llm:invoke",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-stack-body": "not described",
+        "responses": {
+          "200": {
+            "description": "Success. The body is not described by this document."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/llm/google/models/*": {
+      "post": {
+        "operationId": "postV1LlmGoogleModels",
+        "tags": [
+          "llm"
+        ],
+        "summary": "POST /v1/llm/google/models/*",
+        "x-stack-oauth-scope": "llm:invoke",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-stack-body": "not described",
+        "responses": {
+          "200": {
+            "description": "Success. The body is not described by this document."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/llm/openai/chat/completions": {
       "post": {
         "operationId": "postV1LlmOpenaiChatCompletions",
@@ -8109,7 +8163,8 @@
               "enum": [
                 "anthropic",
                 "openai",
-                "openrouter"
+                "openrouter",
+                "google"
               ]
             }
           },
@@ -8230,7 +8285,8 @@
               "enum": [
                 "anthropic",
                 "openai",
-                "openrouter"
+                "openrouter",
+                "google"
               ]
             }
           },
@@ -18720,6 +18776,7 @@
                   "account_contact_consent_add",
                   "account_piece_resume",
                   "account_toll_free_verification_submit",
+                  "account_text_registration_submit",
                   "account_email_change",
                   "account_delete",
                   "control_socket_change",
@@ -18988,6 +19045,7 @@
                     "account_contact_consent_add",
                     "account_piece_resume",
                     "account_toll_free_verification_submit",
+                    "account_text_registration_submit",
                     "account_email_change",
                     "account_delete",
                     "control_socket_change",

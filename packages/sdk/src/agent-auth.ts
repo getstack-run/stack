@@ -319,6 +319,32 @@ async function enroll(args: {
   return stored;
 }
 
+/** The key of a bot a host runs itself, made where the bot runs. The private half never leaves this object but to be saved. */
+export interface AgentKey {
+  publicKey: { kty: 'OKP'; crv: 'Ed25519'; x: string };
+  /** The signature over a challenge from `accounts.agentKeyChallenge()`, for `agent_key.signed_challenge`. */
+  sign(challenge: string): string;
+  /** Save the key on this machine for the agent the account was opened with, so `new Stack({ agent_id })` signs in with it. */
+  save(agentId: string): Promise<void>;
+}
+
+/** Make a key pair for a bot before its account exists. */
+export async function createAgentKey(): Promise<AgentKey> {
+  const { createPrivateKey } = await import('node:crypto');
+  const pair = await generateKeyPair('EdDSA', { crv: 'Ed25519', extractable: true });
+  const publicKey = await exportJWK(pair.publicKey);
+  const privateKey = await exportJWK(pair.privateKey);
+  const signer = createPrivateKey({ key: privateKey as { kty: string; crv: string; x: string; d: string }, format: 'jwk' });
+  return {
+    publicKey: { kty: 'OKP', crv: 'Ed25519', x: publicKey.x as string },
+    sign: (challenge) => cryptoSign(null, Buffer.from(challenge, 'utf8'), signer).toString('base64url'),
+    save: (agentId) => {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(agentId)) return Promise.reject(new TypeError('agentId is not an agent id'));
+      return writeStoredKey({ agent_id: agentId, publicKey, privateKey, enrolled_at: Math.floor(Date.now() / 1000) });
+    },
+  };
+}
+
 /**
  * Mint a fresh agent JWT (60s TTL) signed with the agent's privkey.
  * One JWT per request — no caching. Cheap (≈1ms EdDSA sign) and the

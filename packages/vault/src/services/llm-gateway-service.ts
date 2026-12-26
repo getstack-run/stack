@@ -5,7 +5,11 @@
 // the generic /v1/proxy route). Handles:
 //   - Provider URL resolution (anthropic → api.anthropic.com, etc.)
 //   - Provider-specific header injection (x-api-key + anthropic-version
-//     for Anthropic; Authorization: Bearer for OpenAI + OpenRouter)
+//     for Anthropic; Authorization: Bearer for OpenAI + OpenRouter;
+//     x-goog-api-key for Google, whose address names the model; for Amazon
+//     Bedrock no key at all: the request is signed with the customer's AWS
+//     access key, AWS Signature Version 4, and the answer streams as an AWS
+//     event stream rather than SSE)
 //   - Non-streaming upstream call + JSON response parsing
 //   - Streaming (SSE) upstream call with usage extraction from the
 //     terminal event
@@ -28,13 +32,35 @@
 // argument, provider URLs are in the LLM_PROVIDERS constant. Caller
 // (route handler) owns credential retrieval + audit + claim emission.
 
-import { StackError, readAnthropicUsage, type LlmProviderId } from '@stack/shared';
+import {
+  BEDROCK_MODEL_ID_PATTERN,
+  BEDROCK_REGIONS,
+  GOOGLE_MODEL_ID_PATTERN,
+  StackError,
+  bedrockRuntimeHost,
+  readAnthropicUsage,
+  type BedrockRegion,
+  type LlmProviderId,
+} from '@stack/shared';
+import { readAwsCredentials, signAwsRequest } from './aws-sigv4.js';
+import {
+  EventStreamDecoder,
+  EventStreamFormatError,
+  bedrockChunkEvent,
+} from './aws-event-stream.js';
 
 export type LlmProvider = LlmProviderId;
 
 export interface LlmProviderConfig {
-  /** Absolute URL for the provider's completions endpoint. */
+  /** Absolute URL for the provider's completions endpoint (Google: the models collection its addresses are built under). */
   url: string;
+  /**
+   * The address of one call, for a provider that puts the model and the streaming choice in the address (Google). Built
+   * here from the constant above and a model the caller cannot steer anywhere else; absent, every call goes to `url`.
+   */
+  endpoint?: (model: string, streaming: boolean, region?: string) => string;
+  /** The request is signed with an AWS access key (Bedrock) rather than carrying a key in `authHeader`. */
+  awsSigned?: { service: string };
   /** Header name carrying the API key. */
   authHeader: string;
   /** Optional auth-header value formatter. Default: identity. */
@@ -118,6 +144,40 @@ function anthropicLlmUsage(usage: unknown): LlmUsage | null {
   };
 }
 
+/**
+ * Google's `usageMetadata` as the gateway records it. `promptTokenCount` already counts the cached prompt tokens
+ * (`cachedContentTokenCount`, kept apart for pricing); the tool-use prompt is input too; thinking tokens are billed as
+ * output, so they are added to the candidates. Source: aistudio.google.com/api-reference/generate-content (UsageMetadata).
+ *
+ * A stream: Google's reference does not say whether every chunk of `streamGenerateContent` carries `usageMetadata` or
+ * only the last one, nor whether a chunk's counts are running totals (read 21 Dec 2026; the streaming guide covers only
+ * the Interactions API). The gateway keeps the last `usageMetadata` it read. A stream cut off midway therefore records
+ * the counts of the last chunk that carried any (up to that chunk, if Google sends running totals) and, when none did,
+ * no usage row at all: the audit row and the metered action stand, and the recorded cost can be below Google's bill.
+ */
+function googleLlmUsage(metadata: unknown): LlmUsage | null {
+  if (metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+  const m = metadata as Record<string, unknown>;
+  const count = (key: string): number | undefined => {
+    const value = m[key];
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
+  };
+  const prompt = count('promptTokenCount');
+  if (prompt === undefined) return null;
+  const input = prompt + (count('toolUsePromptTokenCount') ?? 0);
+  const output = (count('candidatesTokenCount') ?? 0) + (count('thoughtsTokenCount') ?? 0);
+  const cached = count('cachedContentTokenCount');
+  return {
+    prompt_tokens: input,
+    completion_tokens: output,
+    total_tokens: input + output,
+    ...(cached !== undefined && cached > 0 ? { cached_prompt_tokens: Math.min(cached, input) } : {}),
+  };
+}
+
+/** Google's models collection: every Gemini call goes to `<this>/<model>:<method>`. */
+const GOOGLE_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
+
 export const LLM_PROVIDERS: Record<LlmProvider, LlmProviderConfig> = {
   anthropic: {
     url: 'https://api.anthropic.com/v1/messages',
@@ -184,7 +244,73 @@ export const LLM_PROVIDERS: Record<LlmProvider, LlmProviderConfig> = {
       };
     },
   },
+  // Google's Gemini API on a Google AI Studio key (aistudio.google.com/api-reference/generate-content): the model and the
+  // streaming choice are in the address, the key in `x-goog-api-key` (aistudio.google.com/docs/api-key). Streaming asks
+  // for server-sent events (`alt=sse`); Google reports tokens, never a price.
+  google: {
+    url: GOOGLE_MODELS_URL,
+    endpoint: (model, streaming) => {
+      if (!GOOGLE_MODEL_ID_PATTERN.test(model)) throw new StackError('A Gemini model id is lowercase letters, digits, dots and hyphens', 'INVALID_REQUEST', 400);
+      return streaming ? `${GOOGLE_MODELS_URL}/${model}:streamGenerateContent?alt=sse` : `${GOOGLE_MODELS_URL}/${model}:generateContent`;
+    },
+    authHeader: 'x-goog-api-key',
+    formatAuth: (key) => key,
+    extraHeaders: {},
+    extractUsage: (body) => googleLlmUsage((body as { usageMetadata?: unknown } | null)?.usageMetadata),
+  },
+  // Claude on Amazon Bedrock, on the customer's own AWS key (docs.aws.amazon.com/bedrock/latest/APIReference/
+  // API_runtime_InvokeModel.html): the region is the connection's (one of BEDROCK_REGIONS), the model and the streaming
+  // choice are in the address, and the request is signed (service `bedrock`). The body and the answer are Anthropic's,
+  // the answer's usage included; a streamed answer is an AWS event stream of Anthropic's events.
+  bedrock: {
+    url: 'https://bedrock-runtime.eu-north-1.amazonaws.com/model',
+    endpoint: (model, streaming, region) => {
+      if (!region || !(BEDROCK_REGIONS as readonly string[]).includes(region)) {
+        throw new StackError('The Bedrock connection names no region STACK has prices for', 'INVALID_REQUEST', 400);
+      }
+      if (!BEDROCK_MODEL_ID_PATTERN.test(model)) throw new StackError('A Bedrock model id is a Claude model or inference profile id', 'INVALID_REQUEST', 400);
+      const host = bedrockRuntimeHost(region as BedrockRegion);
+      return `https://${host}/model/${encodeURIComponent(model)}/${streaming ? 'invoke-with-response-stream' : 'invoke'}`;
+    },
+    authHeader: 'authorization',
+    formatAuth: () => {
+      throw new Error('A Bedrock request is signed, never sent with a key');
+    },
+    awsSigned: { service: 'bedrock' },
+    extraHeaders: {},
+    extractUsage: (body) => anthropicLlmUsage((body as { usage?: unknown } | null)?.usage),
+  },
 };
+
+/** The headers of one upstream call: the key in the provider's header, or for Bedrock the request signed with it. */
+function upstreamHeaders(args: LlmGatewayForwardArgs, url: string, body: string, accept: string | null): Record<string, string> {
+  const config = LLM_PROVIDERS[args.provider];
+  const base: Record<string, string> = { 'content-type': 'application/json', ...(accept ? { accept } : {}), ...config.extraHeaders };
+  if (!config.awsSigned) return { [config.authHeader]: config.formatAuth(args.apiKey), ...base };
+  const credentials = readAwsCredentials(args.apiKey);
+  if (!credentials) {
+    throw new StackError(
+      'The Bedrock connection\'s credential is not an AWS access key id and secret access key. Connect it again with both.',
+      BEDROCK_CREDENTIAL_INVALID,
+      422,
+    );
+  }
+  return signAwsRequest({ method: 'POST', url, headers: base, body, region: args.region ?? '', service: config.awsSigned.service, credentials });
+}
+
+/** The address one call goes to: the provider's endpoint, or for Google and Bedrock the model's own address. */
+export function llmProviderUrl(provider: LlmProvider, model: string, streaming: boolean, region?: string): string {
+  const config = LLM_PROVIDERS[provider];
+  return config.endpoint ? config.endpoint(model, streaming, region) : config.url;
+}
+
+/** The connection's AWS key is not one: refused before anything is sent, and never echoed. */
+export const BEDROCK_CREDENTIAL_INVALID = 'BEDROCK_CREDENTIAL_INVALID';
+
+/** Whether an error was raised before a request left STACK (so nothing can have been billed for it). */
+export function failedBeforeSending(error: unknown): boolean {
+  return error instanceof StackError && (error.code === BEDROCK_CREDENTIAL_INVALID || error.code === 'INVALID_REQUEST');
+}
 
 /** The images endpoints, which are constants for the same reason the chat endpoints are: no caller names where a key goes. */
 export const LLM_IMAGE_ENDPOINTS: Record<LlmImageProvider, { url: string }> = {
@@ -320,6 +446,10 @@ export interface LlmGatewayForwardArgs {
   apiKey: string;
   /** Request body already validated against the provider's Zod schema. */
   body: unknown;
+  /** The model, for a provider whose address names it (Google, Bedrock); the others read it from the body. */
+  model?: string;
+  /** The AWS region of a Bedrock connection, from its allowed host. */
+  region?: string;
 }
 
 export interface LlmGatewayStreamingResult {
@@ -349,6 +479,14 @@ export interface LlmGatewayStreamingResult {
    * without one, or when nothing identified the generation.
    */
   generationId(): string | null;
+  /** The answer's media type: `text/event-stream` when absent, or Bedrock's `application/vnd.amazon.eventstream`. */
+  contentType?: string;
+  /**
+   * Whether the answer ran to its end. Call AFTER the generator is exhausted. Bedrock: the model's `message_stop` was
+   * read and no exception came; the others: the stream ended by itself. A call that did not is billed by its provider for
+   * what it generated, which the usage read so far may not show. Absent: read as completed.
+   */
+  completed?(): boolean;
 }
 
 import type { LlmImageProvider, PiiScanOptions } from '@stack/shared';
@@ -410,8 +548,10 @@ export class LlmGatewayService {
   }): { body: unknown; totalHits: number; nearMisses: number; nearMissCategories: string[] } {
     const body = JSON.parse(JSON.stringify(args.body)) as Record<string, unknown>;
     const acc: RedactionTally = { hits: 0, nearMisses: 0, nearMissCategories: new Set<string>() };
-    if (args.provider === 'anthropic') {
+    if (args.provider === 'anthropic' || args.provider === 'bedrock') {
       this.redactAnthropicUserMessages(body, args.redactor, acc, args.scanOptions);
+    } else if (args.provider === 'google') {
+      this.redactGoogleUserContents(body, args.redactor, acc, args.scanOptions);
     } else {
       // openai + openrouter share the messages-array shape
       this.redactOpenAIUserMessages(body, args.redactor, acc, args.scanOptions);
@@ -489,6 +629,36 @@ export class LlmGatewayService {
   }
 
   /**
+   * Google's `contents`: every turn that is not the model's own (`user`, the role a function's answer comes back in). Its
+   * text parts are scrubbed, and every string inside a `functionResponse` (a tool's output, which Google takes as an
+   * object): the same reach as the user and tool messages of the other providers. The system instruction is the agent
+   * runtime's own and the model's turns are earlier output, neither read.
+   */
+  private redactGoogleUserContents(
+    body: Record<string, unknown>,
+    redactor: PiiRedactorLike,
+    acc: RedactionTally,
+    scanOptions?: PiiScanOptions,
+  ): void {
+    const contents = body.contents;
+    if (!Array.isArray(contents)) return;
+    for (const content of contents as Array<Record<string, unknown>>) {
+      if (!content || typeof content !== 'object' || content.role === 'model' || !Array.isArray(content.parts)) continue;
+      for (const part of content.parts as Array<Record<string, unknown>>) {
+        if (!part || typeof part !== 'object') continue;
+        if (typeof part.text === 'string') {
+          const next = this.tally(redactor.redact(part.text, scanOptions), acc);
+          if (next !== null) part.text = next;
+        }
+        const answer = part.functionResponse as Record<string, unknown> | undefined;
+        if (answer && typeof answer === 'object' && 'response' in answer) {
+          answer.response = redactStrings(answer.response, (text) => this.tally(redactor.redact(text, scanOptions), acc));
+        }
+      }
+    }
+  }
+
+  /**
    * Extract the tool output of the new turn for the inbound injection scan.
    *
    * Only tool output is read: `role: 'tool'` messages (OpenAI, OpenRouter), the
@@ -532,6 +702,7 @@ export class LlmGatewayService {
     scannedRoles: string;
   } {
     const body = args.body as Record<string, unknown> | null;
+    if (args.provider === 'google') return googleUntrustedText(body);
     const messages = body?.messages;
     const input = body?.input;
     const parts: string[] = [];
@@ -577,6 +748,16 @@ export class LlmGatewayService {
   extractReadText(args: { provider: LlmProvider; body: unknown }): string[] {
     const body = args.body as Record<string, unknown> | null;
     const parts: string[] = [];
+    if (args.provider === 'google') {
+      // The system instruction, and every turn that is not the model's own: its text and its tools' answers.
+      collectGoogleParts(body?.systemInstruction, parts, true);
+      if (Array.isArray(body?.contents)) {
+        for (const content of body.contents as Array<Record<string, unknown>>) {
+          if (content && typeof content === 'object' && content.role !== 'model') collectGoogleParts(content, parts, true);
+        }
+      }
+      return parts;
+    }
     collectText(body?.system, parts);
     if (typeof body?.instructions === 'string' && body.instructions !== '') parts.push(body.instructions);
     if (typeof body?.input === 'string' && body.input !== '') parts.push(body.input);
@@ -606,21 +787,21 @@ export class LlmGatewayService {
    */
   async forward(args: LlmGatewayForwardArgs): Promise<LlmGatewayResult> {
     const config = LLM_PROVIDERS[args.provider];
-    const headers: Record<string, string> = {
-      [config.authHeader]: config.formatAuth(args.apiKey),
-      'content-type': 'application/json',
-      ...config.extraHeaders,
-    };
+    const url = llmProviderUrl(args.provider, args.model ?? '', false, args.region);
+    const requestBody = JSON.stringify(args.body);
+    const headers = upstreamHeaders(args, url, requestBody, config.awsSigned ? 'application/json' : null);
     // One clock over the headers and the whole body. A body cut off by it is a timeout, never an unreadable answer.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(llmUpstreamTimeout('response')), LLM_FORWARD_TIMEOUT_MS);
     let response: Response | undefined;
     let body: unknown;
     try {
-      response = await fetch(config.url, {
+      // The host is the provider's own; a redirect would carry the key's request somewhere else, so it is an error.
+      response = await fetch(url, {
         method: 'POST',
         headers,
-        body: JSON.stringify(args.body),
+        body: requestBody,
+        redirect: 'error',
         signal: controller.signal,
       });
       body = await Promise.race([
@@ -647,7 +828,7 @@ export class LlmGatewayService {
     // call reports what it charged, and a STACK-key call must pass that on.
     // The customer-key path records usage only on success, as before.
     const usage = config.extractUsage(body);
-    const model = (body as { model?: string }).model ?? null;
+    const model = (body as { model?: string; modelVersion?: string }).model ?? (body as { modelVersion?: string }).modelVersion ?? null;
     const generationId = generationIdFrom(response.headers.get('x-generation-id'))
       ?? generationIdFrom((body as { id?: unknown } | null)?.id);
     return {
@@ -710,12 +891,10 @@ export class LlmGatewayService {
    */
   async forwardStreaming(args: LlmGatewayForwardArgs): Promise<LlmGatewayStreamingResult> {
     const config = LLM_PROVIDERS[args.provider];
-    const headers: Record<string, string> = {
-      [config.authHeader]: config.formatAuth(args.apiKey),
-      'content-type': 'application/json',
-      accept: 'text/event-stream',
-      ...config.extraHeaders,
-    };
+    const url = llmProviderUrl(args.provider, args.model ?? '', true, args.region);
+    const requestBody = JSON.stringify(args.body);
+    const contentType = config.awsSigned ? 'application/vnd.amazon.eventstream' : 'text/event-stream';
+    const headers = upstreamHeaders(args, url, requestBody, contentType);
     // Three clocks: to the first chunk, between chunks, and the whole call. One that runs out cancels the upstream
     // read and ends the call with `UPSTREAM_TIMEOUT` (504): before the headers, from here; after them, from the
     // generator, which the caller consumes inside its own settlement (the hold is settled on what usage was seen, or
@@ -724,10 +903,11 @@ export class LlmGatewayService {
     let response: Response;
     try {
       response = await Promise.race([
-        fetch(config.url, {
+        fetch(url, {
           method: 'POST',
           headers,
-          body: JSON.stringify(args.body),
+          body: requestBody,
+          redirect: 'error',
           signal: clocks.signal,
         }),
         clocks.expired,
@@ -750,12 +930,19 @@ export class LlmGatewayService {
     const state: StreamState = {
       usage: null,
       generationId: generationIdFrom(response.headers.get('x-generation-id')),
+      completed: false,
     };
+    const ok = response.status >= 200 && response.status < 300;
     return {
-      events: streamSseEvents(upstreamBody, args.provider, state, clocks),
+      events: config.awsSigned && ok
+        ? streamBedrockEvents(upstreamBody, state, clocks)
+        : streamSseEvents(upstreamBody, args.provider, state, clocks),
       usage: () => state.usage,
       status: response.status,
       generationId: () => state.generationId,
+      // A refusal is the provider's JSON, passed on as it came.
+      contentType: ok ? contentType : (response.headers.get('content-type') ?? 'application/json'),
+      completed: () => state.completed,
     };
   }
 }
@@ -771,6 +958,9 @@ export class LlmGatewayService {
  *     - `data: {"choices":[{"delta":{"content":"..."}}]}` — text chunks
  *     - penultimate `data: {...,"usage":{...}}` before `data: [DONE]` — usage
  *       (requires stream_options.include_usage=true; null otherwise)
+ *   Google (`alt=sse`, blocks end in `\r\n\r\n`):
+ *     - `data: {"candidates":[{"content":{"parts":[{"text":"..."}]}}],"usageMetadata":{...}}` — text, and the usage so
+ *       far on each chunk; the last one seen is the call's
  *
  * A block is held until its separator arrives, because a caller cannot decide
  * whether to forward bytes whose text it has not seen. The separator is
@@ -787,6 +977,10 @@ interface StreamState {
   /** Anthropic's usage across the stream: `message_start` carries the input and cache tokens, `message_delta` the output. */
   anthropicUsage?: Record<string, unknown>;
   generationId: string | null;
+  /** The stream ran to its end (Bedrock: the model's `message_stop`, and no exception). */
+  completed: boolean;
+  /** Bedrock: an exception message came. */
+  exception?: boolean;
 }
 
 type ChunkRead = Awaited<ReturnType<ReadableStreamDefaultReader<Uint8Array>['read']>>;
@@ -845,13 +1039,16 @@ async function* streamSseEvents(
             if (part && typeof part === 'object') state.anthropicUsage = { ...state.anthropicUsage, ...(part as Record<string, unknown>) };
           }
           if (state.anthropicUsage) state.usage = anthropicLlmUsage(state.anthropicUsage) ?? state.usage;
-        } else if (parsed.usage) {
+        } else if (provider === 'google' ? parsed.usageMetadata : parsed.usage) {
           const candidate = config.extractUsage(parsed);
           if (candidate) state.usage = candidate;
         }
         if (provider === 'anthropic') {
           const delta = (parsed as { delta?: { type?: string; text?: string } }).delta;
           if (delta?.type === 'text_delta' && typeof delta.text === 'string') text += delta.text;
+          if (parsed.type === 'message_stop') state.completed = true;
+        } else if (provider === 'google') {
+          text += googleResponseText(parsed);
         } else {
           // openai + openrouter share the chat-completion shape
           const choices = (parsed as { choices?: Array<{ delta?: { content?: unknown } }> }).choices;
@@ -881,6 +1078,9 @@ async function* streamSseEvents(
       const { done, value } = read;
       if (done) {
         finished = true;
+        // Claude ends its answer with `message_stop` (read above): a stream that closes without one was cut off, whatever closed it.
+        // Bedrock's refusals come here too, read as they came: they are never a completed answer.
+        if (provider !== 'bedrock' && provider !== 'anthropic') state.completed = true;
         break;
       }
       buffer += decoder.decode(value, { stream: true });
@@ -904,6 +1104,71 @@ async function* streamSseEvents(
     // A caller that stopped early (it broke out, or a clock ran out) leaves the provider still sending: the upstream
     // read is cancelled, so the connection closes and the provider stops generating.
     if (!finished) await reader.cancel(clocks?.error ?? undefined).catch(() => undefined);
+    try {
+      reader.releaseLock();
+    } catch {
+      // A read still pending when the call was cut off settles by itself.
+    }
+  }
+}
+
+/**
+ * Walk a Bedrock answer (an AWS event stream) once, yielding one whole message at a time, as received, with the assistant
+ * text of the Anthropic event it carries. Both CRCs of every message are checked before its bytes are yielded; a stream
+ * that fails one, or that ends inside a message, ends with `EventStreamFormatError` (the caller treats it as a stream cut
+ * off). Usage is Anthropic's, read from `message_start` and `message_delta` as on the Anthropic route; the answer is
+ * complete when `message_stop` was read and no exception message came.
+ */
+async function* streamBedrockEvents(
+  stream: ReadableStream<Uint8Array>,
+  state: StreamState,
+  clocks: StreamClocks,
+): AsyncGenerator<LlmStreamEvent> {
+  const reader = stream.getReader();
+  const decoder = new EventStreamDecoder();
+  let finished = false;
+  let firstRead = true;
+  try {
+    for (;;) {
+      if (clocks.error) throw clocks.error;
+      if (!firstRead) clocks.chunk();
+      firstRead = false;
+      let read: ChunkRead;
+      try {
+        read = await Promise.race([reader.read(), clocks.expired]);
+      } catch (error) {
+        throw clocks.error ?? error;
+      }
+      if (read.done) {
+        finished = true;
+        if (decoder.rest().byteLength > 0) throw new EventStreamFormatError('The Bedrock stream ended inside a message');
+        break;
+      }
+      for (const message of decoder.push(read.value)) {
+        if (message.headers[':message-type'] === 'exception') {
+          state.exception = true;
+          state.completed = false;
+          yield { bytes: message.raw, text: '' };
+          continue;
+        }
+        const event = bedrockChunkEvent(message);
+        let text = '';
+        if (event) {
+          const seen = [(event.message as { usage?: unknown } | undefined)?.usage, event.usage];
+          for (const part of seen) {
+            if (part && typeof part === 'object') state.anthropicUsage = { ...state.anthropicUsage, ...(part as Record<string, unknown>) };
+          }
+          if (state.anthropicUsage) state.usage = anthropicLlmUsage(state.anthropicUsage) ?? state.usage;
+          const delta = (event as { delta?: { type?: string; text?: string } }).delta;
+          if (delta?.type === 'text_delta' && typeof delta.text === 'string') text = delta.text;
+          if (event.type === 'message_stop' && !state.exception) state.completed = true;
+        }
+        yield { bytes: message.raw, text };
+      }
+    }
+  } finally {
+    clocks.stop();
+    if (!finished) await reader.cancel(clocks.error ?? undefined).catch(() => undefined);
     try {
       reader.releaseLock();
     } catch {
@@ -978,6 +1243,92 @@ function collectResponsesToolOutput(items: Array<Record<string, unknown>>, into:
     if (into.length > before) count++;
   }
   return count;
+}
+
+/** Most strings read out of one tool answer object, and how deep: an answer is someone else's JSON, read within bounds. */
+const OBJECT_STRINGS_MAX = 2_000;
+const OBJECT_DEPTH_MAX = 8;
+
+/** Every string inside a JSON value (keys left out), into `into`, within the bounds above. */
+function collectObjectStrings(value: unknown, into: string[], depth = 0, seen = { count: 0 }): void {
+  if (seen.count >= OBJECT_STRINGS_MAX || depth > OBJECT_DEPTH_MAX) return;
+  if (typeof value === 'string') {
+    if (value !== '') {
+      into.push(value);
+      seen.count += 1;
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) collectObjectStrings(entry, into, depth + 1, seen);
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const entry of Object.values(value as Record<string, unknown>)) collectObjectStrings(entry, into, depth + 1, seen);
+  }
+}
+
+/** A JSON value with each string passed through `change` (null keeps it), at any depth up to the bound; a copy. */
+function redactStrings(value: unknown, change: (text: string) => string | null, depth = 0): unknown {
+  if (typeof value === 'string') return change(value) ?? value;
+  if (depth > OBJECT_DEPTH_MAX) return value;
+  if (Array.isArray(value)) return value.map((entry) => redactStrings(entry, change, depth + 1));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) out[key] = redactStrings(entry, change, depth + 1);
+    return out;
+  }
+  return value;
+}
+
+/** The text of a Google `Content` (its parts' `text`), and with `answers` the strings of its `functionResponse` parts. */
+function collectGoogleParts(content: unknown, into: string[], answers: boolean): void {
+  const parts = content && typeof content === 'object' ? (content as { parts?: unknown }).parts : undefined;
+  if (!Array.isArray(parts)) return;
+  for (const part of parts as Array<Record<string, unknown>>) {
+    if (!part || typeof part !== 'object') continue;
+    if (typeof part.text === 'string' && part.text !== '') into.push(part.text);
+    if (answers && part.functionResponse && typeof part.functionResponse === 'object') {
+      collectObjectStrings((part.functionResponse as Record<string, unknown>).response, into);
+    }
+  }
+}
+
+/**
+ * The tool output of a Google call's new turn: the `functionResponse` parts of every turn after the model's last one (with
+ * no model turn yet, every turn). The caller's own text parts are not read, as with the other providers.
+ */
+function googleUntrustedText(body: Record<string, unknown> | null): { text: string; untrustedCount: number; scannedRoles: string } {
+  const contents = Array.isArray(body?.contents) ? (body.contents as Array<Record<string, unknown>>) : [];
+  let firstNew = 0;
+  for (let i = contents.length - 1; i >= 0; i--) {
+    if (contents[i]?.role === 'model') {
+      firstNew = i + 1;
+      break;
+    }
+  }
+  const parts: string[] = [];
+  let untrustedCount = 0;
+  for (const content of contents.slice(firstNew)) {
+    if (!content || typeof content !== 'object' || !Array.isArray(content.parts)) continue;
+    let carried = false;
+    for (const part of content.parts as Array<Record<string, unknown>>) {
+      if (!part || typeof part !== 'object' || !part.functionResponse || typeof part.functionResponse !== 'object') continue;
+      carried = true;
+      collectObjectStrings((part.functionResponse as Record<string, unknown>).response, parts);
+    }
+    if (carried) untrustedCount++;
+  }
+  return { text: parts.join('\n'), untrustedCount, scannedRoles: untrustedCount > 0 ? 'tool' : '' };
+}
+
+/** The model's text in a Google answer (or one streamed chunk): every candidate's text parts, thought summaries included. */
+export function googleResponseText(body: unknown): string {
+  const candidates = body && typeof body === 'object' ? (body as { candidates?: unknown }).candidates : undefined;
+  if (!Array.isArray(candidates)) return '';
+  const parts: string[] = [];
+  for (const candidate of candidates as Array<Record<string, unknown>>) collectGoogleParts(candidate?.content, parts, false);
+  return parts.join('');
 }
 
 function collectText(content: unknown, into: string[], depth = 0): void {

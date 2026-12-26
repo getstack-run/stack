@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GUARDED_MARKER, skippedMigrations, type JournalMigration } from './migration-order.js';
+import { GUARDED_MARKER, pendingMigrations, skippedMigrations, type JournalMigration } from './migration-order.js';
 
 const entry = (tag: string, folderMillis: number, guarded = true): JournalMigration => ({ tag, folderMillis, hash: `hash-${tag}`, guarded });
 const row = (migration: JournalMigration, overrides: Partial<{ hash: string; createdAt: number }> = {}) => ({
@@ -37,6 +37,21 @@ describe('the migrations drizzle would skip', () => {
   it('returns them in journal order', () => {
     const second = entry('0266_second', 1200);
     expect(skippedMigrations([first, merged, second, later], [row(first), row(later)]).map((m) => m.tag)).toEqual(['0266_from_main', '0266_second']);
+  });
+});
+
+describe('the migrations a release runs', () => {
+  const first = entry('0265_first', 1000);
+  const second = entry('0266_second', 2000, false);
+  const third = entry('0267_third', 3000);
+
+  it('are the entries later than the newest recorded row, in journal order, guarded or not', () => {
+    expect(pendingMigrations([first, second, third], [row(first)])).toEqual([second, third]);
+    expect(pendingMigrations([first, second, third], [row(first), row(third)])).toEqual([]);
+  });
+
+  it('are none on a database drizzle has never migrated: drizzle runs the whole chain there', () => {
+    expect(pendingMigrations([first, second], [])).toEqual([]);
   });
 });
 

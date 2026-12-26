@@ -9,6 +9,27 @@ export {
   type OpenAIChatCompletionsRequest as OpenAIChatCompletionsRequestType,
 } from './openai-chat-completions.js';
 export { OpenRouterChatCompletionsRequest } from './openrouter-chat-completions.js';
+export {
+  GOOGLE_GENERATE_METHODS,
+  GOOGLE_MODEL_ID_PATTERN,
+  GoogleGenerateContentRequest,
+  normalizeGoogleRequest,
+  parseGoogleModelPath,
+  type GoogleGenerateMethod,
+  type GoogleGenerateContentRequest as GoogleGenerateContentRequestType,
+} from './google-generate-content.js';
+export {
+  BEDROCK_INVOKE_METHODS,
+  BEDROCK_MODEL_ID_PATTERN,
+  BEDROCK_REGIONS,
+  BedrockInvokeRequest,
+  bedrockRegionOfHosts,
+  bedrockRuntimeHost,
+  parseBedrockModelPath,
+  type BedrockInvokeMethod,
+  type BedrockRegion,
+  type BedrockInvokeRequest as BedrockInvokeRequestType,
+} from './bedrock-invoke.js';
 
 // A file a model or a tool made.
 export { GeneratedFile } from './generated-file.js';

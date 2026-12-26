@@ -266,6 +266,8 @@ export const ids = {
   intentApproval: () => generateId('ia'),
   // LLM usage — one row per successful /v1/llm/* call
   llmUsage: () => generateId('usg'),
+  // A model call's reservation against its provider's lifetime spend cap (Bedrock)
+  llmSpendHold: () => generateId('lsh'),
   // Twin run — one row per mission with active twin run
   twinRun: () => generateId('twr'),
   // Evidence pack — one row per export of a pack
@@ -492,3 +494,4 @@ export * from './agent-list-view.js';
 export * from './list-page.js';
 export * from './lean-list-views.js';
 export * from './zod-json-schema.js';
+export * from './ship-reviewers.js';

@@ -19,6 +19,8 @@ import { HttpClient } from '../client.js';
  *   L10 — openrouter.request sends any method and path under /v1/llm/openrouter with the passport and the cap
  *   L11 — openrouter.request streams when the body asks for it; requestBytes returns a file's bytes
  *   L12 — the client's requestBytes sends the key, the passport and the body, returns the bytes, and throws the API's error
+ *   L13 — google.models.generateContent and streamGenerateContent put the model and method in the path, Google's shape
+ *   L14 — bedrock.invoke and invokeWithResponseStream put the model and method in the path; the stream is raw bytes
  */
 
 function makeHttpStub(overrides: Partial<HttpClient> = {}): HttpClient {
@@ -362,5 +364,75 @@ describe('HttpClient.requestBytes', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('LlmService — Google', () => {
+  const body = { contents: [{ role: 'user', parts: [{ text: 'hi' }] }], generationConfig: { maxOutputTokens: 16 } };
+
+  it('L13 generateContent posts Google\'s body to the model\'s path with the passport', async () => {
+    const client = makeHttpStub();
+    await new LlmService(client).google.models.generateContent('gemini-helium', body, { passport: 'tok' });
+    expect(client.post).toHaveBeenCalledWith(
+      '/v1/llm/google/models/gemini-helium:generateContent',
+      body,
+      expect.objectContaining({ headers: expect.objectContaining({ 'X-Passport-Token': 'tok' }) }),
+    );
+  });
+
+  it('L13 streamGenerateContent reads Google\'s server-sent events, CRLF-separated', async () => {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"candidates":[{"content":{"parts":[{"text":"a"}]}}]}\r\n\r\ndata: {"candidates":[{"content":{"parts":[{"text":"b"}]}}]'));
+        controller.enqueue(encoder.encode(',"usageMetadata":{"promptTokenCount":2}}\r\n\r\n'));
+        controller.close();
+      },
+    });
+    const client = makeHttpStub({ postStream: vi.fn(async () => stream) as unknown as HttpClient['postStream'] });
+    const events: unknown[] = [];
+    for await (const event of await new LlmService(client).google.models.streamGenerateContent('gemini-helium', body, { passport: 'tok' })) events.push(event);
+    expect(client.postStream).toHaveBeenCalledWith('/v1/llm/google/models/gemini-helium:streamGenerateContent', body, expect.any(Object));
+    expect(events).toHaveLength(2);
+    expect((events[1] as { usageMetadata: unknown }).usageMetadata).toEqual({ promptTokenCount: 2 });
+  });
+
+  it('L13 refuses a model id that is not one, before any call', async () => {
+    const client = makeHttpStub();
+    await expect(new LlmService(client).google.models.generateContent('../x', body, { passport: 'tok' })).rejects.toThrow(/Gemini model id/);
+    expect(client.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('LlmService — Bedrock', () => {
+  const body = { max_tokens: 16, messages: [{ role: 'user', content: 'hi' }] };
+
+  it('L14 invoke posts the body to the model\'s path, the id encoded whole, with the passport', async () => {
+    const client = makeHttpStub();
+    await new LlmService(client).bedrock.invoke('anthropic.claude-3-5-sonnet-20240620-v1:0', body, { passport: 'tok' });
+    expect(client.post).toHaveBeenCalledWith(
+      '/v1/llm/bedrock/model/anthropic.claude-3-5-sonnet-20240620-v1%3A0/invoke',
+      body,
+      expect.objectContaining({ headers: expect.objectContaining({ 'X-Passport-Token': 'tok' }) }),
+    );
+  });
+
+  it('L14 invokeWithResponseStream hands back the event stream\'s bytes unparsed, asking for Bedrock\'s media type', async () => {
+    const stream = new ReadableStream<Uint8Array>();
+    const client = makeHttpStub({ postStream: vi.fn(async () => stream) as unknown as HttpClient['postStream'] });
+    expect(await new LlmService(client).bedrock.invokeWithResponseStream('global.anthropic.claude-opus-5-6', body, { passport: 'tok' })).toBe(stream);
+    expect(client.postStream).toHaveBeenCalledWith(
+      '/v1/llm/bedrock/model/global.anthropic.claude-opus-5-6/invoke-with-response-stream',
+      body,
+      { headers: expect.objectContaining({ 'X-Passport-Token': 'tok', Accept: 'application/vnd.amazon.eventstream' }) },
+    );
+  });
+
+  it('L14 refuses an id that is not a Claude model, before any call', async () => {
+    const client = makeHttpStub();
+    for (const id of ['../x', 'meta.llama3-70b', 'global.anthropic.claude-x/../../y']) {
+      await expect(new LlmService(client).bedrock.invoke(id, body, { passport: 'tok' })).rejects.toThrow(/Bedrock model id/);
+    }
+    expect(client.post).not.toHaveBeenCalled();
   });
 });

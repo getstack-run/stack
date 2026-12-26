@@ -70,6 +70,8 @@ export async function refreshPassport(
   const claims = await ctx.signer.verify(token, { ignoreExpiration: true });
   // A command's Passport is that command's credential: it ends with the command and is never renewed.
   if (claims.stk.workspace_command) throw new ForbiddenError('A workspace command Passport is not refreshed');
+  // A ship Passport is renewed only by a fresh OIDC token from the promoter's machine (POST /v1/ship/passport).
+  if (claims.stk.platform_intent === 'ship' || claims.stk.ship) throw new ForbiddenError('A ship Passport is not refreshed');
   await validateFleet(ctx, claims);
   if (claims.stk.operator_id !== operatorId) {
     throw new ForbiddenError('Passport belongs to a different operator');

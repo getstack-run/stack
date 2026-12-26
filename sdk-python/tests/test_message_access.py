@@ -83,6 +83,14 @@ def test_async_requests_match_sync() -> None:
     assert client.calls == EXPECTED
 
 
+def test_use_shared_is_sent_and_cleared() -> None:
+    client = Capture()
+    service = MessageAccessService(client)  # type: ignore[arg-type]
+    service.set("agt_one", use_shared=False)
+    service.clear("agt_one", ["use_shared"])
+    assert [call[2] for call in client.calls] == [{"use_shared": False}, {"use_shared": None}]
+
+
 def test_refuses_a_bad_change_before_any_request() -> None:
     client = Capture()
     service = MessageAccessService(client)  # type: ignore[arg-type]

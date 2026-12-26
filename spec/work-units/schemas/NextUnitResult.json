@@ -1032,6 +1032,10 @@
         "held": {
           "type": "integer",
           "minimum": 1
+        },
+        "available_after": {
+          "type": "string",
+          "format": "date-time"
         }
       },
       "required": [
@@ -1055,6 +1059,24 @@
       "required": [
         "status",
         "input_required"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "const": "only_checked"
+        },
+        "checked": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "status",
+        "checked"
       ],
       "additionalProperties": false
     },

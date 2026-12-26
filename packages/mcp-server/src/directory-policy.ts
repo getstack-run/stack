@@ -65,6 +65,10 @@ export function directoryClientKindOf(clientId: string | undefined): DirectoryCl
  * - A tool that only an agent's own session may call (enrolling in a fleet, renewing a fleet Mission): a ChatGPT session is
  *   the owner's, so it would always be refused. And `stack_start_mission`, which answers with a new Passport's token in the
  *   chat: `stack_open_mission` and `stack_issue_passport` do the same for an owner.
+ * - A tool whose name says something it no longer does: `stack_set_mission_making_allowance` only clears a limit that nothing
+ *   reads any more.
+ * - A tool that asks for a government identifier: `stack_submit_account_text_registration` takes a business's US tax number, and
+ *   a home address and contact details with it, and charges a one-time fee.
  *
  * A tool that needs an agent's Passport is served without asking for it (`directoryHidesAgentCredentials`): the rule reads
  * the tool's arguments, so it holds for a tool added later.
@@ -85,6 +89,8 @@ export const CHATGPT_HIDDEN_TOOLS: readonly string[] = [
   'stack_enroll_fleet_agent',
   'stack_renew_mission',
   'stack_start_mission',
+  'stack_set_mission_making_allowance',
+  'stack_submit_account_text_registration',
 ];
 
 /**

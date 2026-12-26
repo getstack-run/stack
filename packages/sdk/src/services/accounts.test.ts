@@ -237,6 +237,25 @@ describe('AccountsService', () => {
     ]);
   });
 
+  it('submits a texting registration with its approval as a header, and reads it', async () => {
+    const calls = stubFetch({ status: 201, body: {} });
+    const details = {
+      registration_type: 'sole_proprietor' as const,
+      contact: { first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.test', phone: '+14155550111' },
+      address: { street: '1 Main St', city: 'Springfield', region: 'IL', postal_code: '62701', country: 'US' },
+      description: 'Appointment reminders to people who booked with me on my site.',
+      use_cases: ['customer_care'],
+      message_samples: ['Ada: see you at 10am tomorrow.', 'Ada: your booking has moved to 11am.'],
+      consent_flow: 'People tick a box on the booking page that says they want reminders by text.',
+      opt_in_image_url: 'https://example.test/opt-in.png',
+    };
+    const registration = stack().accounts.textRegistration;
+    await registration.submit(ACCOUNT, details, { governanceApprovalId: 'gvr_6' });
+    await registration.get(ACCOUNT);
+    const path = `/v1/accounts/${ACCOUNT}/phone/text-registration`;
+    expect(calls.map((c) => [c.method, c.path, c.body])).toEqual([['POST', path, details], ['GET', path, undefined]]);
+  });
+
   it('sends the toll-free verification `from` in the body, and nothing when it is not given', async () => {
     const calls = stubFetch({ status: 201, body: {} });
     const tollFree = stack().accounts.tollFreeVerification;

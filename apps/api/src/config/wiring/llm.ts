@@ -3,8 +3,10 @@ import {
   LlmUsageService,
   OpenRouterPricingResolver,
   PiiRedactor,
+  type LlmSpendCapRepository,
   type LlmUsageRepository,
   type LlmUsageServiceDeps,
+  type ModelMonthlyCaps,
   type SecurityEventService,
 } from '@stack/vault';
 import { OpenRouterService } from '@stack/shared';
@@ -34,6 +36,10 @@ export type LlmUsageFactory = (deps: LlmUsageServiceDeps) => LlmUsageService;
 export function createLlmServices(deps: {
   redis: RedisClient;
   llmUsageRepo: LlmUsageRepository;
+  /** The spend caps on an operator's own provider key (Bedrock's lifetime cap, a named Anthropic key's monthly one). */
+  llmSpendCapRepo: LlmSpendCapRepository;
+  /** The monthly caps the deployment sets on named operators' own key (`readModelMonthlyCaps`). */
+  monthlyCaps: ModelMonthlyCaps;
   /** The deployment's own ledger, or null for the engine's. */
   llmUsage: LlmUsageFactory | null;
   securityEvent: SecurityEventService;
@@ -43,7 +49,13 @@ export function createLlmServices(deps: {
   const openRouter = openRouterKey ? new OpenRouterService({ apiKey: openRouterKey }) : null;
 
   const openRouterPricing = new OpenRouterPricingResolver(redis);
-  const usageDeps: LlmUsageServiceDeps = { repo: llmUsageRepo, securityEvent, openRouterPricing };
+  const usageDeps: LlmUsageServiceDeps = {
+    repo: llmUsageRepo,
+    securityEvent,
+    openRouterPricing,
+    spendCaps: deps.llmSpendCapRepo,
+    monthlyCaps: deps.monthlyCaps,
+  };
   const llmUsage = deps.llmUsage ? deps.llmUsage(usageDeps) : new LlmUsageService(usageDeps);
 
   // LLM gateway substrate (stateless service; takes the provider API key as an

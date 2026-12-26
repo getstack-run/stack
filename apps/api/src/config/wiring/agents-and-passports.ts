@@ -78,6 +78,7 @@ export function createAgentsAndPassports(deps: {
       successorSealer: kmsSuccessorSealer(kms),
       rotation: passportRotationFromEnv(env),
       platformMonitorAgentIds: platformMonitorAgentIdsFromEnv(env.STACK_PLATFORM_MONITOR_AGENT_IDS),
+      ...(env.STACK_LANE_AGENT_ID ? { laneAgentId: env.STACK_LANE_AGENT_ID } : {}),
     },
   );
   return { agent, passport };

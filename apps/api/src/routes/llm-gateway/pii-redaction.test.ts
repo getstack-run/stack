@@ -41,6 +41,25 @@ describe('redactUserPii', () => {
     });
   }
 
+  it('google: with controls on, the user turn and a function answer are redacted and the model\'s turn is not', async () => {
+    const body = {
+      model: 'gemini-helium',
+      contents: [
+        { role: 'user', parts: [{ text: 'write to ada@example.com' }] },
+        { role: 'model', parts: [{ text: 'ada@example.com' }] },
+        { role: 'user', parts: [{ functionResponse: { name: 'lookup', response: { email: 'ada@example.com' } } }] },
+      ],
+    };
+    const { redactedBody, piiHits } = await redactUserPii(services(true), request, { provider: 'google' }, { ...call, body }, agent(true));
+    const contents = (redactedBody as typeof body).contents;
+    expect(JSON.stringify(contents[0])).not.toContain('ada@example.com');
+    expect(JSON.stringify(contents[2])).not.toContain('ada@example.com');
+    expect(contents[1]!.parts[0]).toEqual({ text: 'ada@example.com' });
+    expect(piiHits).toBe(2);
+    const off = await redactUserPii(services(false), request, { provider: 'google' }, { ...call, body }, agent(true));
+    expect(off.redactedBody).toBe(body);
+  });
+
   it('with controls on, an agent whose flag is off is not redacted', async () => {
     const { redactedBody, piiHits } = await redactUserPii(services(true), request, { provider: 'openai' }, call, agent(false));
     expect(redactedBody).toBe(BODY);

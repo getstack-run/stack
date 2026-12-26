@@ -48,6 +48,8 @@ import {
   inboundWebhookReceipts,
   inboundWebhooks,
   intentApprovals,
+  llmSpendCaps,
+  llmSpendHolds,
   llmUsage,
   magicLinkTokens,
   missions,
@@ -168,6 +170,7 @@ export const ENGINE_OPERATOR_FOREIGN_KEYS: readonly string[] = [
   'identity_verification_sessions.operator_id',
   'inbound_webhooks.operator_id',
   'intent_approvals.operator_id',
+  'llm_spend_caps.operator_id',
   'llm_usage.operator_id',
   'magic_link_tokens.operator_id',
   'missions.operator_id',
@@ -954,6 +957,21 @@ export async function seedEngineFixtures(db: Database, fixture: DeleteFixture) {
     sealed_step_index: 0,
     streaming: false,
   });
+  // A capped model key's ledger and a hold open on it: both go with the operator (the hold through the cap row).
+  await db.insert(llmSpendCaps).values({
+    operator_id: VICTIM,
+    provider: 'anthropic',
+    cap_microcents: 45_000_000_000,
+    spent_microcents: 1_000_000,
+    reserved_microcents: 2_000_000,
+    period: 'month',
+  });
+  await db.insert(llmSpendHolds).values({
+    id: id('lsh'),
+    operator_id: VICTIM,
+    provider: 'anthropic',
+    amount_microcents: 2_000_000,
+  });
   await db.insert(oidcIdpConfigs).values({
     id: id('oidc'),
     operator_id: VICTIM,
@@ -1080,6 +1098,8 @@ export async function countEngineRowsOfVictim(db: Database, fixture: DeleteFixtu
     + (SELECT count(*) FROM control_policy_revisions       WHERE operator_id = ${VICTIM})
     + (SELECT count(*) FROM control_reviews                WHERE operator_id = ${VICTIM})
     + (SELECT count(*) FROM inbound_webhooks               WHERE operator_id = ${VICTIM})
+    + (SELECT count(*) FROM llm_spend_caps                 WHERE operator_id = ${VICTIM})
+    + (SELECT count(*) FROM llm_spend_holds                WHERE operator_id = ${VICTIM})
     + (SELECT count(*) FROM llm_usage                      WHERE operator_id = ${VICTIM})
     + (SELECT count(*) FROM oidc_idp_configs               WHERE operator_id = ${VICTIM})
     + (SELECT count(*) FROM sso_verified_domains           WHERE operator_id = ${VICTIM})

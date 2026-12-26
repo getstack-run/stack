@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { describeMigrationFailure, secretsOf, type MigrationFile } from './migration-failure.js';
-import { runSkippedMigrations, SkippedMigrationError } from './migration-order.js';
+import { runPendingMigrations, runSkippedMigrations, SkippedMigrationError } from './migration-order.js';
 
 // Resolve the migrations folder relative to this file, not process.cwd().
 // A release command invokes us from /app (repo root); pnpm --filter
@@ -76,6 +76,8 @@ async function runMigrations() {
       process.exitCode = 1;
       return;
     }
+    for (const tag of await runPendingMigrations(client, MIGRATIONS_FOLDER)) console.log('[migrate] applied:', tag);
+    // A database never migrated before is migrated here; on any other nothing is left to do.
     await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
     console.log('Migrations complete.');
   } finally {

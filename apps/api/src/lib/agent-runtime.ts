@@ -105,10 +105,14 @@ export function normalizedFleetOperation(action: string, body: unknown): Normali
 type FleetProducer = PrepareFleetAdmission['producer'];
 // 'account' is an agent account's own surfaces (its mail and texts, sandbox
 // runs, browser, purchases and wallet). It has no fleet rules, so a fleet
-// Passport is refused on it. 'self' is an agent reading or acknowledging what is
-// its own and acts on nobody (its queue of wake-ups): no fleet rule governs it, so
-// a fleet Passport is admitted on it without the fleet ledger.
-type AgentRuntimeProducer = FleetProducer | 'intent' | 'authority' | 'account' | 'self';
+// Passport is refused on it. 'self' is only an agent reading or acknowledging what
+// is its own and acts on nobody (its queue of wake-ups): no fleet rule governs it,
+// so a fleet Passport is admitted on it without the fleet ledger. 'self_write' is
+// an agent with no account writing something of its own that costs its owner later
+// (its own one-time wake-ups, each metered when delivered): no fleet rule governs
+// it either, and it is outside the fleet ledger, so a fleet Passport is refused on
+// it, as on 'account'.
+type AgentRuntimeProducer = FleetProducer | 'intent' | 'authority' | 'account' | 'self' | 'self_write';
 
 export interface AgentRuntimeInput {
   /** The agent the action is performed as. */
@@ -339,7 +343,9 @@ export async function beginAgentRuntime(services: Services, request: FastifyRequ
 
   const base = { passportJti: passport.jti, missionId, missionIds: passport.missionIds, accountability: passport.accountability };
   if (!fleetBinding || !passport.claims) return { ...base, fleet: null };
-  // What is the agent's own touches no fleet operation.
+  // Reading or acknowledging what is the agent's own touches no fleet operation.
+  // Every other producer outside the fleet ones ('self_write' and 'account' among
+  // them) falls to the refusal below.
   if (input.producer === 'self') return { ...base, fleet: null };
   // Fleet policy has rules only for the fleet producers. A fleet Passport on any
   // other action is refused rather than run outside the ledger.

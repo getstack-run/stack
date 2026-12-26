@@ -244,6 +244,8 @@ EXPECTED_METHODS = [
     ("accounts.blocked_callers", "remove"),
     ("accounts.toll_free_verification", "submit"),
     ("accounts.toll_free_verification", "get"),
+    ("accounts.text_registration", "submit"),
+    ("accounts.text_registration", "get"),
     ("accounts.calls", "place"),
     ("accounts.calls", "list"),
     ("accounts.calls", "get"),

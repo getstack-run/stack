@@ -13,6 +13,8 @@ export interface CommandEntry {
   readonly summary: string;
   /** Extra lines shown under the summary: flags and caveats. */
   readonly notes?: readonly string[];
+  /** For STACK's own team: left out of `--help`, the README and the docs site. `<command> --help` still answers. */
+  readonly teamOnly?: true;
 }
 
 export interface CommandGroup {
@@ -20,6 +22,8 @@ export interface CommandGroup {
   readonly entries: readonly CommandEntry[];
   /** Printed under the group in `--help` only. */
   readonly footnote?: string;
+  /** Every command of the group is for STACK's own team (see `CommandEntry.teamOnly`). */
+  readonly teamOnly?: true;
 }
 
 export const COMMAND_GROUPS: readonly CommandGroup[] = [
@@ -43,7 +47,17 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         usage: 'proxy serve --agent <name|id>',
         summary:
           "Run a localhost LLM gateway. Point any tool's baseURL at it (dummy key ok); STACK injects the real key. No key on the box.",
-        notes: ['[--port 8788] [--provider anthropic|openai|openrouter] [--mission-ttl 3600]'],
+        notes: ['[--port 8788] [--provider anthropic|openai|openrouter|google] [--mission-ttl 3600]'],
+      },
+      {
+        teamOnly: true,
+        usage: 'proxy serve --passport-file <path>',
+        summary:
+          "The same gateway with a run's Passport: every call uses the Passport in the file, read again each time, so a renewal applies. No Mission of its own, no other STACK credential, loopback only.",
+        notes: [
+          '[--port 8788] [--provider anthropic|openai|openrouter|google] [--host 127.0.0.1|::1|localhost]  <- refuses --agent, --mission-ttl and a set STACK_API_KEY',
+          '[--refusal-events] (one JSON line on stdout per refused call: provider, status and code, never a message)',
+        ],
       },
       {
         usage: 'register',
@@ -656,6 +670,19 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         ],
       },
       {
+        usage: 'account text-registration <id>',
+        summary: 'Read where the texting registration of your AgentPhone numbers stands',
+      },
+      {
+        usage: 'account text-registration <id> submit --file <path>',
+        summary: 'Register with the US carriers so your AgentPhone numbers can text the US and Canada; a one-time fee, after human approval',
+        notes: [
+          '(US residents and US businesses only; $25, or $70 for high_volume)',
+          '(the file holds the details as one JSON object: registration_type, contact, address, description, samples and opt-in)',
+          '(needs an admin role)',
+        ],
+      },
+      {
         usage: 'account mail-domains',
         summary: 'List your own mail domains for agent inboxes, each with the DNS records to publish and its status',
       },
@@ -1132,19 +1159,14 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       { usage: 'wake rule-delete <rule-id>', summary: 'Remove a rule' },
       { usage: 'wake schedules <agent>', summary: "List an agent's schedules, with their next fire" },
       {
-        usage: 'wake schedule-add <agent> --name <name> --cron <expression> --task <text>',
-        summary: "Wake the agent on a cron schedule, five fields, in its time zone; no more often than every 5 minutes",
-        notes: [
-          '[--time-zone <zone|none>] [--disabled] [--file <schedule.json>]',
-          "[--run <command> --workspace <id> [--cwd <folder>]] (switch the agent's computer on at each fire and start the command there)",
+        usage: 'wake schedule-add <agent> --name <name> (--cron <expression> | --at <iso-time>) --task <text>',
+        summary: "Wake the agent on a cron schedule, five fields, in its time zone, no more often than every 5 minutes; or once with --at",
+        notes: ['--at takes a time with its offset, such as 2026-12-21T09:30:00+01:00, a minute to 366 days ahead; it fires once and is removed', '[--time-zone <zone|none>] (cron only) [--disabled] [--file <schedule.json>]',
+          "[--run <command> --workspace <id> [--cwd <folder>]] (cron only: switch the agent's computer on at each fire and start the command there)",
           '[--on-events] (with --run: also start it when a message, a payment, a decision or anything else wakes the agent)',
-          '[--stack-access] (with --run: sign each run in as the agent, until the command ends)',
-        ],
+          '[--stack-access] (with --run: sign each run in as the agent, until the command ends)'],
       },
-      {
-        usage: 'wake schedule-update <agent> <schedule-id> --name <name> --cron <expression> --task <text>',
-        summary: 'Replace a schedule; what it runs stays unless --run or --no-run is given',
-      },
+      { usage: 'wake schedule-update <agent> <schedule-id> --name <name> (--cron <expression> | --at <iso-time>) --task <text>', summary: 'Replace a schedule; what it runs stays unless --run, --no-run or --at is given' },
       { usage: 'wake schedule-delete <agent> <schedule-id>', summary: 'Remove a schedule' },
       {
         usage: 'wake rotate-secret <agent>',
@@ -1152,6 +1174,18 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         notes: ['(store the secret when it is printed: it is not shown again)'],
       },
       { usage: 'wake test-webhook <agent>', summary: "Send a signed test to the agent's webhook; nothing is waking the agent" },
+      {
+        teamOnly: true,
+        usage: 'runner --agent <agent-id> --exec "<command>"',
+        summary: "On an always-on machine, run a command for each of the agent's wakes, one at a time, signed in with the agent's own key only",
+        notes: [
+          '[--unit-set <id>] (take the next unit of this set for each run) [--ship-source] (STACK\'s own runner, without --unit-set: STACK chooses the unit, and each run works on STACK\'s own main from a mirror refreshed right before it, and a done run\'s commits are handed in as a change; STACK\'s own runner only) [--sweep-seconds 60] (at least 15) [--max-minutes 60] [--work-dir <dir>] (default ./stack-runs) [--instance-id <name>] (who holds the work folder\'s lock; default the machine\'s name; fixed and unique per runner) [--role <role>] (the role of a run that names none: [role:<name>] at the start of the unit brief or wake task names one) [--once] (work through the queue, then exit)',
+          'Roles: RUNNER_ROLES in the environment maps a role to an agent and model (role=claude|claude-only|gemini[:model], comma-separated); code, code-review and security-review are Claude\'s only. Each run gets RUNNER_AGENT and RUNNER_MODEL; a Claude run also its effort and dollar cap by role (RUNNER_ROLE_EFFORT, RUNNER_ROLE_BUDGET_USD, role=value) and compacts at RUNNER_AUTO_COMPACT_WINDOW tokens (100000). A run stopped at its dollar cap goes back failed and is not run again unchanged. A Claude run that ended on a refused model call (503 PROVIDER_CAPACITY_UNAVAILABLE, a budget 402, 429) is run once more on Gemini (RUNNER_FALLBACK_MODEL, default gemini-helium), except for a Claude-only role, whose unit is given back to wait.',
+          'Linux or macOS only (a container); refuses Windows. Needs the agent\'s key file on the machine (agent enroll) and refuses to start beside STACK_API_KEY. Each run gets a folder with brief.json and the variables STACK_RUN_DIR, STACK_WAKE_ID, STACK_UNIT_ID, STACK_AGENT_ID, STACK_PASSPORT and STACK_PASSPORT_FILE.',
+          'The command may write result.json: {"status":"done"|"failed","summary":"...","next_wake":{"at":"<iso-time>","task":"..."}}. A done unit is handed in; a run that did not end done releases its unit as failed, one stopped with the runner as returned; a unit with a check is never taken; next_wake (from a done run only, at least 10 minutes ahead) sets a one-time wake-up, sent again once STACK says a person approved it.',
+          'A wake STACK refuses 3 times before it is run (a 4xx; outages are only tried again) gets a to-do item for a person and is then acknowledged. A revoked Passport stops the runner until a person deletes .runner-<agent>.stopped.json in --work-dir.',
+        ],
+      },
     ],
   },
   {
@@ -1725,11 +1759,11 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     entries: [
       { usage: 'message-access get [<agent>]', summary: "What the account's agents may do with the customer's messages: the account's values, or one agent's over them" },
       {
-        usage: 'message-access set [--read-teammates true|false] [--read-only true|false] [<agent>]',
-        summary: 'Whether agents read the messages of every message account of the customer (read-teammates, default true) or only their own, and whether they may only read (read-only, default false: true means no sending, replying, forwarding, texting or posting from any account); for the account or one agent',
+        usage: 'message-access set [--read-teammates true|false] [--read-only true|false] [--use-shared true|false] [<agent>]',
+        summary: 'Whether agents read the messages of every message account of the customer (read-teammates, default true) or only their own, and whether they may only read (read-only, default false: true means no sending, replying, forwarding, texting or posting from any account), and whether they use the files, computers, memory and work records the agents share (use-shared, default true); for the account or one agent',
         notes: ['(owner or admin, an agent is refused; applies at once with no approval)'],
       },
-      { usage: 'message-access clear <agent> <read-teammates|read-only>...', summary: 'Remove the values an agent set for itself so it follows the account again' },
+      { usage: 'message-access clear <agent> <read-teammates|read-only|use-shared>...', summary: 'Remove the values an agent set for itself so it follows the account again' },
     ],
   },
   {
@@ -1958,6 +1992,34 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     ],
   },
   {
+    teamOnly: true,
+    title: 'STACK\'s own releases (STACK\'s team)',
+    entries: [
+      {
+        usage: 'ship queue [<branch>]',
+        summary: 'Put the last commit of a pushed branch in the queue of STACK\'s releases: the branch checked out here, or the one named',
+        notes: ['(only for the people STACK\'s settings name, signed in as themselves; it is reviewed, tested and released like an agent\'s change)'],
+      },
+      { usage: 'ship changes', summary: 'The changes people put in the queue and how far each one is, with a reviewer\'s reasons when it was rejected' },
+      {
+        usage: 'ship status',
+        summary: 'Say whether STACK\'s own releases to production are frozen, why, by whom and since when',
+        notes: ['(exits 0 when production may be shipped to, 3 while frozen, 1 when it cannot tell, which counts as frozen; needs a sign-in with the admin scope)'],
+      },
+      { usage: 'ship freeze --reason "..."', summary: 'Freeze shipping to production until thawed (at most 500 characters of reason)' },
+      {
+        usage: 'ship thaw',
+        summary: 'Print where to thaw: a thaw is made only by STACK staff signed in to the console in their own browser',
+        notes: ['(no key or token thaws, so an agent holding one cannot let shipping go on; nothing is thawed and it exits 1)'],
+      },
+      {
+        usage: 'ship record-override --step <step> --commit <sha> --said "..." --frozen true|false',
+        summary: 'Record on STACK that a release went on although the freeze did not say it might (pnpm release --ignore-freeze calls it, with the code)',
+        notes: ['(reads the one-time code staff minted in the console from STACK_SHIP_OVERRIDE_CODE and the run from STACK_SHIP_RELEASE_RUN, never the command line; exits 1 when it is refused or not recorded, and the release then ships nothing)'],
+      },
+    ],
+  },
+  {
     title: 'Monitor',
     entries: [
       { usage: 'monitor', summary: 'Replay a scripted run (same as --demo)' },
@@ -1968,6 +2030,11 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     ],
   },
 ];
+
+/** The groups a customer reads of: `--help`, the README and the docs site show these, without the team's own commands. */
+export const PUBLIC_COMMAND_GROUPS: readonly CommandGroup[] = COMMAND_GROUPS.filter((group) => !group.teamOnly)
+  .map((group) => ({ ...group, entries: group.entries.filter((entry) => !entry.teamOnly) }))
+  .filter((group) => group.entries.length > 0);
 
 /**
  * Router aliases per top-level verb. index.ts dispatches on the verb and on

@@ -390,13 +390,21 @@ class WorkService:
         """The order the account's sets that are not completed are handed out in. A person's alone."""
         return cast("dict[str, Any]", self._client.put("/v1/work/unit-sets/order", json={"ids": ids}))
 
-    def next_unit(self, set_id: str, session_id: str, *, passport_token: str | None = None) -> dict[str, Any]:
-        """Take the next unit of a signed set under an exclusive lease, or learn why there is none (``status``)."""
+    def next_unit(
+        self, set_id: str, session_id: str, *, without_check: bool = False, passport_token: str | None = None
+    ) -> dict[str, Any]:
+        """Take the next unit of a signed set under an exclusive lease, or learn why there is none (``status``).
+
+        ``without_check``: only a unit with no check.
+        """
+        body: dict[str, Any] = {"session_id": session_id}
+        if without_check:
+            body["without_check"] = True
         return cast(
             "dict[str, Any]",
             self._client.post(
                 f"/v1/work/unit-sets/{seg(set_id)}/next",
-                json={"session_id": session_id},
+                json=body,
                 extra_headers=_passport(passport_token),
             ),
         )
@@ -410,14 +418,28 @@ class WorkService:
         )
 
     def release_unit(
-        self, unit_id: str, session_id: str, reason: str, *, passport_token: str | None = None
+        self,
+        unit_id: str,
+        session_id: str,
+        reason: str,
+        *,
+        kind: str | None = None,
+        passport_token: str | None = None,
     ) -> dict[str, Any]:
-        """End the holding of a unit with a reason and open it again. Only the holding session."""
+        """End the holding of a unit with a reason and open it again. Only the holding session.
+
+        ``kind="failed"``: tried and failed; the unit rests before it is handed out again and its fifth failure goes to
+        a person.
+        ``"returned"`` (the default): open again at once.
+        """
+        body: dict[str, Any] = {"session_id": session_id, "reason": reason}
+        if kind is not None:
+            body["kind"] = kind
         return cast(
             "dict[str, Any]",
             self._client.post(
                 f"/v1/work/units/{seg(unit_id)}/release",
-                json={"session_id": session_id, "reason": reason},
+                json=body,
                 extra_headers=_passport(passport_token),
             ),
         )

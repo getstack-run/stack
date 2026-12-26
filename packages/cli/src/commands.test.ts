@@ -6,12 +6,14 @@ import {
   COMMAND_ALIASES,
   COMMAND_GROUPS,
   OPTION_SECTIONS,
+  PUBLIC_COMMAND_GROUPS,
   commandPath,
   commandVerb,
   registeredVerbs,
   routedVerbs,
 } from './commands.js';
 import { README_BEGIN, README_END, renderHelp, renderReadmeCommands } from './help.js';
+import { renderCommandHelp } from './meta.js';
 
 const SRC_DIR = fileURLToPath(new URL('.', import.meta.url));
 const README_PATH = fileURLToPath(new URL('../README.md', import.meta.url));
@@ -108,6 +110,22 @@ describe('the old name of todo', () => {
   });
 });
 
+describe("the commands of STACK's own team", () => {
+  const team = COMMAND_GROUPS.flatMap((group) => group.entries.filter((entry) => group.teamOnly || entry.teamOnly));
+
+  it('are registered, and shown neither in help nor in the README command list', () => {
+    expect(team.map((entry) => commandVerb(entry.usage))).toEqual(expect.arrayContaining(['ship', 'runner', 'proxy']));
+    for (const entry of team) {
+      expect(renderHelp(), entry.usage).not.toContain(entry.usage);
+      expect(renderReadmeCommands(), entry.usage).not.toContain(entry.usage.replaceAll('|', '\\|'));
+    }
+  });
+
+  it('still answer their own help', () => {
+    for (const entry of team) expect(renderCommandHelp(commandVerb(entry.usage)), entry.usage).toContain(entry.usage);
+  });
+});
+
 describe('invocation name', () => {
   it('prints the documented npx form from one place', () => {
     expect(CLI_COMMAND).toBe('npx @getstackrun/cli');
@@ -162,8 +180,8 @@ describe('invocation name', () => {
 describe('help', () => {
   const plain = renderHelp();
 
-  it('lists every registered usage and every option', () => {
-    for (const group of COMMAND_GROUPS) {
+  it('lists every usage a customer reads of and every option', () => {
+    for (const group of PUBLIC_COMMAND_GROUPS) {
       expect(plain).toContain(group.title);
       for (const entry of group.entries) expect(plain, entry.usage).toContain(entry.usage);
     }

@@ -5,7 +5,7 @@
 
 import type { FastifyRequest } from 'fastify';
 import { ForbiddenError, safeErrorSummary, type IntentClaim } from '@stack/shared';
-import { LLM_PROVIDERS, type FleetAdmission } from '@stack/vault';
+import type { FleetAdmission } from '@stack/vault';
 import { compareApprovedShape } from '../../lib/approval-shape.js';
 import { approvalWaitSeverity } from '../../lib/approval-wait-severity.js';
 import type { Services } from '../../config/services.js';
@@ -101,7 +101,8 @@ export async function enforceApprovalGate(
       {
         service: config.provider,
         method: call.method,
-        url: config.upstreamUrl ?? LLM_PROVIDERS[config.provider].url,
+        // The address admitCall resolved: the provider's constant one, or Google's for the model in the call.
+        url: config.upstreamUrl ?? call.upstream.toString(),
         body,
       },
     );

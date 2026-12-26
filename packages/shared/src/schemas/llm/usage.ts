@@ -11,7 +11,7 @@
 // Schema is the source of truth. Wire shape never diverges from these.
 
 import { z } from 'zod';
-import { LLM_PROVIDER_IDS } from '../../constants/llm-pricing.js';
+import { LLM_PROVIDER_IDS, PUBLIC_LLM_PROVIDER_IDS } from '../../constants/llm-pricing.js';
 
 /** A lowercase name: the engine's (above) or one a deployment adds. */
 const LlmUsageSurface = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
@@ -71,7 +71,7 @@ export const ListLlmUsageQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional().default(20),
   /** Cursor from prior page's `next_cursor`. Shape: `${created_at_iso}__${id}`. */
   cursor: z.string().optional(),
-  provider: z.enum(LLM_PROVIDER_IDS).optional(),
+  provider: z.enum(PUBLIC_LLM_PROVIDER_IDS).optional(),
   passport_jti: z.string().optional(),
   mission_id: z.string().optional(),
   agent_id: z.string().optional(),
@@ -97,7 +97,7 @@ export type ListLlmUsageResult = z.infer<typeof ListLlmUsageResult>;
 
 /** Filter params for `GET /v1/llm/usage/summary`. */
 export const SummaryLlmUsageQuery = z.object({
-  provider: z.enum(LLM_PROVIDER_IDS).optional(),
+  provider: z.enum(PUBLIC_LLM_PROVIDER_IDS).optional(),
   passport_jti: z.string().optional(),
   mission_id: z.string().optional(),
   agent_id: z.string().optional(),

@@ -72,7 +72,7 @@ cannot drift. Prefix each command with `npx @getstackrun/cli`.
 | --- | --- |
 | `setup [--clients claude,codex,cursor,zed,claude-desktop] [--groups agents,messaging]` | Connect your AI clients to your STACK account. Start here.<br>`Finds Claude Code, Codex, Cursor, Zed and Claude Desktop. In a terminal it asks which to connect. Run by an agent, it connects all of them and prints the sign-in step for the person.`<br>`Client names may be separated by commas or spaces.`<br>`--groups chooses the tool groups the client lists from its first list (a client that never refreshes its tool list needs it); omit it for the plain URL, or use all for every tool.` |
 | `quickstart [--provider anthropic\|openai\|openrouter] [--agent <name>]` | Try it from the terminal: register an agent, make one model call through your account and print the record |
-| `proxy serve --agent <name\|id>` | Run a localhost LLM gateway. Point any tool's baseURL at it (dummy key ok); STACK injects the real key. No key on the box.<br>`[--port 8788] [--provider anthropic\|openai\|openrouter] [--mission-ttl 3600]` |
+| `proxy serve --agent <name\|id>` | Run a localhost LLM gateway. Point any tool's baseURL at it (dummy key ok); STACK injects the real key. No key on the box.<br>`[--port 8788] [--provider anthropic\|openai\|openrouter\|google] [--mission-ttl 3600]` |
 | `register` | Print how to start the trial and connect your AI clients |
 
 #### Account
@@ -242,6 +242,8 @@ cannot drift. Prefix each command with `npx @getstackrun/cli`.
 | `account making-disconnect-supplier <supplier>` | Remove your account at a print-on-demand supplier<br>`(owner or admin)` |
 | `account toll-free <id>` | Read the toll-free text verification status of the account's number<br>`[--from <+E.164>] (the toll-free number; required when the account has several)` |
 | `account toll-free <id> submit --file <path>` | Submit the business details for toll-free text verification; waits for human approval when the API asks for it<br>`(the file holds the details as one JSON object: business, address, contact, use case and opt-in)`<br>`[--from <+E.164>] (the toll-free number; required when the account has several)`<br>`(needs an admin role)` |
+| `account text-registration <id>` | Read where the texting registration of your AgentPhone numbers stands |
+| `account text-registration <id> submit --file <path>` | Register with the US carriers so your AgentPhone numbers can text the US and Canada; a one-time fee, after human approval<br>`(US residents and US businesses only; $25, or $70 for high_volume)`<br>`(the file holds the details as one JSON object: registration_type, contact, address, description, samples and opt-in)`<br>`(needs an admin role)` |
 | `account mail-domains` | List your own mail domains for agent inboxes, each with the DNS records to publish and its status |
 | `account mail-domain-connect --domain <name>` | Connect your own mail domain and print the DNS records to publish; needs the platform subscription<br>`(owner or admin; there is no remove command, an unverified claim on a name lapses on its own)` |
 | `account mail-domain-verify <mail-domain-id>` | Ask the mail provider to check a domain's DNS records now |
@@ -370,8 +372,8 @@ cannot drift. Prefix each command with `npx @getstackrun/cli`.
 | `wake rule-update <rule-id> --name <name> --source <source>` | Replace a rule<br>`(same options as rule-add)` |
 | `wake rule-delete <rule-id>` | Remove a rule |
 | `wake schedules <agent>` | List an agent's schedules, with their next fire |
-| `wake schedule-add <agent> --name <name> --cron <expression> --task <text>` | Wake the agent on a cron schedule, five fields, in its time zone; no more often than every 5 minutes<br>`[--time-zone <zone\|none>] [--disabled] [--file <schedule.json>]`<br>`[--run <command> --workspace <id> [--cwd <folder>]] (switch the agent's computer on at each fire and start the command there)`<br>`[--on-events] (with --run: also start it when a message, a payment, a decision or anything else wakes the agent)`<br>`[--stack-access] (with --run: sign each run in as the agent, until the command ends)` |
-| `wake schedule-update <agent> <schedule-id> --name <name> --cron <expression> --task <text>` | Replace a schedule; what it runs stays unless --run or --no-run is given |
+| `wake schedule-add <agent> --name <name> (--cron <expression> \| --at <iso-time>) --task <text>` | Wake the agent on a cron schedule, five fields, in its time zone, no more often than every 5 minutes; or once with --at<br>`--at takes a time with its offset, such as 2026-12-21T09:30:00+01:00, a minute to 366 days ahead; it fires once and is removed`<br>`[--time-zone <zone\|none>] (cron only) [--disabled] [--file <schedule.json>]`<br>`[--run <command> --workspace <id> [--cwd <folder>]] (cron only: switch the agent's computer on at each fire and start the command there)`<br>`[--on-events] (with --run: also start it when a message, a payment, a decision or anything else wakes the agent)`<br>`[--stack-access] (with --run: sign each run in as the agent, until the command ends)` |
+| `wake schedule-update <agent> <schedule-id> --name <name> (--cron <expression> \| --at <iso-time>) --task <text>` | Replace a schedule; what it runs stays unless --run, --no-run or --at is given |
 | `wake schedule-delete <agent> <schedule-id>` | Remove a schedule |
 | `wake rotate-secret <agent>` | Replace the agent's webhook signing secret and print the new one once; the old one works for 24 hours more<br>`(store the secret when it is printed: it is not shown again)` |
 | `wake test-webhook <agent>` | Send a signed test to the agent's webhook; nothing is waking the agent |
@@ -651,8 +653,8 @@ cannot drift. Prefix each command with `npx @getstackrun/cli`.
 | Command | What it does |
 | --- | --- |
 | `message-access get [<agent>]` | What the account's agents may do with the customer's messages: the account's values, or one agent's over them |
-| `message-access set [--read-teammates true\|false] [--read-only true\|false] [<agent>]` | Whether agents read the messages of every message account of the customer (read-teammates, default true) or only their own, and whether they may only read (read-only, default false: true means no sending, replying, forwarding, texting or posting from any account); for the account or one agent<br>`(owner or admin, an agent is refused; applies at once with no approval)` |
-| `message-access clear <agent> <read-teammates\|read-only>...` | Remove the values an agent set for itself so it follows the account again |
+| `message-access set [--read-teammates true\|false] [--read-only true\|false] [--use-shared true\|false] [<agent>]` | Whether agents read the messages of every message account of the customer (read-teammates, default true) or only their own, and whether they may only read (read-only, default false: true means no sending, replying, forwarding, texting or posting from any account), and whether they use the files, computers, memory and work records the agents share (use-shared, default true); for the account or one agent<br>`(owner or admin, an agent is refused; applies at once with no approval)` |
+| `message-access clear <agent> <read-teammates\|read-only\|use-shared>...` | Remove the values an agent set for itself so it follows the account again |
 
 #### Messages
 

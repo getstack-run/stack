@@ -21,6 +21,22 @@ export type AccountPieceState = 'pending' | 'ready' | 'paused' | 'failed' | 'clo
 export type AgentAccountStatus = 'opening' | 'open' | 'suspended' | 'frozen' | 'closing' | 'closed';
 export type AccountMessageChannel = 'email' | 'sms' | 'voicemail' | 'call' | 'telegram' | 'post' | 'meeting';
 
+/** The public key of a bot a host runs itself, and the proof that the bot holds the private key. */
+export interface AgentAccountKey {
+  public_key: { kty: 'OKP'; crv: 'Ed25519'; x: string };
+  challenge_id: string;
+  /** The base64url Ed25519 signature over the challenge, made where the bot runs. */
+  signed_challenge: string;
+}
+
+/** A challenge for the bot to sign. It works once, for the account that asked. */
+export interface AgentKeyChallenge {
+  challenge_id: string;
+  challenge: string;
+  /** Seconds. */
+  expires_in: number;
+}
+
 export interface OpenAgentAccountInput {
   name: string;
   description?: string;
@@ -43,6 +59,11 @@ export interface OpenAgentAccountInput {
   inbox?: { domain: string };
   /** Pieces to open with the account besides the standing ones (passport, models, tools, browser, making, workspace); none is made unless named, or implied by `inbox`, `phone` or `wallet`. */
   pieces?: Array<'inbox' | 'phone' | 'card' | 'wallet'>;
+  /**
+   * For a host only: the key of the bot this account is for, with the bot's signature over `accounts.agentKeyChallenge()`
+   * (`createAgentKey()` makes both). When the user takes the account over, they can choose to keep this bot connected.
+   */
+  agent_key?: AgentAccountKey;
   /** @deprecated The older way to shape an account: it leaves out browser, making and workspace, which `pieces` never touches. Use `pieces`. */
   skip?: Array<'inbox' | 'phone' | 'browser' | 'card' | 'wallet' | 'making' | 'workspace'>;
 }
@@ -1129,6 +1150,54 @@ export interface TollFreeVerification {
   sending_allowed: boolean;
 }
 
+/** What the US carriers want to know of whoever texts from an AgentPhone number. It goes to AgentPhone; STACK keeps none of it. */
+export interface TextRegistrationInput {
+  /** One-time fee: $25 for `sole_proprietor` and `standard_brand`, $70 for `high_volume`. */
+  registration_type: 'sole_proprietor' | 'standard_brand' | 'high_volume';
+  /** `business_name`, `organization_type`, `ein`, `contact.title` and the privacy and terms URLs are required unless `registration_type` is `sole_proprietor`. */
+  business_name?: string;
+  brand_name?: string;
+  organization_type?: string;
+  /** The US tax number, as 12-3456789. */
+  ein?: string;
+  /** `phone` in E.164, a US number. `title_other` goes with `title` `other`. */
+  contact: { first_name: string; last_name: string; email: string; phone: string; title?: string; title_other?: string };
+  /** An address in the US. `country` is ISO 3166 alpha-2. */
+  address: { street: string; street2?: string; city: string; region: string; postal_code: string; country: string };
+  /** https URLs. */
+  website_url?: string;
+  privacy_policy_url?: string;
+  terms_of_service_url?: string;
+  /** What you do, who you text and what the texts are (40 characters or more). */
+  description: string;
+  /** One to five use cases. */
+  use_cases: string[];
+  /** Two to five example texts. */
+  message_samples: string[];
+  /** How people agree to receive the texts (40 characters or more). */
+  consent_flow: string;
+  /** A public https picture of where people agree. */
+  opt_in_image_url: string;
+  includes?: string[];
+  link_sample?: string;
+  planned_numbers?: number;
+}
+
+export interface TextRegistration {
+  account_id: string;
+  registration_id: string | null;
+  registration_type: 'sole_proprietor' | 'standard_brand' | 'high_volume' | null;
+  /** Null when nothing was submitted. `needs_changes`: read `issue` and submit again, which costs nothing. */
+  state: 'submitting' | 'in_review' | 'needs_changes' | 'approved' | 'rejected' | null;
+  stage: string | null;
+  issue: { code: string; message: string | null } | null;
+  fee_cents: number | null;
+  fee_charged: boolean;
+  submitted_at: string | null;
+  decided_at: string | null;
+  sending_allowed: boolean;
+}
+
 /** One of the customer's own mail domains for agent inboxes. */
 export interface MailDomain {
   id: string;
@@ -1312,6 +1381,29 @@ export class AccountBlockedCallersService {
   /** Take a number off the list, by the id `list` returned, so its calls ring again. The owner or an admin. */
   async remove(blockedCallerId: string): Promise<{ removed: boolean }> {
     return this.client.delete<{ removed: boolean }>(`/v1/blocked-callers/${seg(blockedCallerId)}`);
+  }
+}
+
+/**
+ * The registration US carriers want before the customer's AgentPhone numbers text the US and Canada. For US residents and US businesses
+ * only: anyone else is refused with `TEXT_REGISTRATION_NOT_POSSIBLE` before anything is charged.
+ */
+export class AccountTextRegistrationService {
+  constructor(private readonly client: HttpClient) {}
+
+  /**
+   * Submit the registration, or the free correction a review asked for. The one-time fee is charged to the wallet once AgentPhone has
+   * taken it; the carriers can still reject it, and AgentPhone does not say that it returns the fee if they do. Account admin only, and a
+   * governance action: without a dashboard session this throws `GovernanceApprovalRequiredError`; retry with the same details and its
+   * `approvalId`.
+   */
+  async submit(accountId: string, details: TextRegistrationInput, options?: AccountGovernedOptions): Promise<TextRegistration> {
+    return this.client.post<TextRegistration>(`/v1/accounts/${seg(accountId)}/phone/text-registration`, details, governed(options));
+  }
+
+  /** Where the registration stands. The owner, an admin or the account's own agent. */
+  async get(accountId: string): Promise<TextRegistration> {
+    return this.client.get<TextRegistration>(`/v1/accounts/${seg(accountId)}/phone/text-registration`);
   }
 }
 
@@ -1883,6 +1975,7 @@ export class AccountsService {
   readonly optOuts: AccountOptOutsService;
   readonly blockedCallers: AccountBlockedCallersService;
   readonly tollFreeVerification: AccountTollFreeVerificationService;
+  readonly textRegistration: AccountTextRegistrationService;
   readonly calls: AccountCallsService;
   readonly tools: AccountToolsService;
   readonly workspace: AccountWorkspaceService;
@@ -1903,6 +1996,7 @@ export class AccountsService {
     this.optOuts = new AccountOptOutsService(client);
     this.blockedCallers = new AccountBlockedCallersService(client);
     this.tollFreeVerification = new AccountTollFreeVerificationService(client);
+    this.textRegistration = new AccountTextRegistrationService(client);
     this.calls = new AccountCallsService(client);
     this.tools = new AccountToolsService(client);
     this.workspace = new AccountWorkspaceService(client);
@@ -1932,6 +2026,15 @@ export class AccountsService {
         ...(options.governanceApprovalId ? { 'X-Governance-Approval': options.governanceApprovalId } : {}),
       },
     });
+  }
+
+  /**
+   * A challenge for the key of a bot a host runs itself. Send it to the bot to sign, and pass the signature in `agent_key`
+   * when you open the bot's account. Only the API key of an account opened under the host deal, before its user takes it over
+   * (403 `AGENT_KEY_NOT_ALLOWED` otherwise).
+   */
+  async agentKeyChallenge(): Promise<AgentKeyChallenge> {
+    return this.client.post<AgentKeyChallenge>('/v1/accounts/agent-key-challenge', {});
   }
 
   /**

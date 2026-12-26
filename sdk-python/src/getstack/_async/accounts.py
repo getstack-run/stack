@@ -184,6 +184,36 @@ class AsyncAccountBlockedCallersService(_AsyncBase):
         return cast("dict[str, Any]", await self._call("DELETE", f"/v1/blocked-callers/{_seg(blocked_caller_id)}"))
 
 
+class AsyncAccountTextRegistrationService(_AsyncBase):
+    """The registration US carriers want before AgentPhone numbers text the US and Canada.
+
+    For US residents and US businesses only: anyone else is refused before anything is charged.
+    """
+
+    async def submit(
+        self, account_id: str, details: dict[str, Any], *, governance_approval_id: str | None = None
+    ) -> dict[str, Any]:
+        """Account admin. ``details``: registration_type, contact, address, description and the rest of the form.
+
+        The one-time fee ($25, or $70 for ``high_volume``) is charged once AgentPhone has taken it; the carriers can
+        still reject it, and AgentPhone does not say that it returns the fee if they do. A correction costs nothing.
+        A governance action: retry with ``governance_approval_id`` once the approval is granted.
+        """
+        return cast(
+            "dict[str, Any]",
+            await self._call(
+                "POST",
+                f"{_account(account_id)}/phone/text-registration",
+                json=details,
+                headers=_approval(governance_approval_id),
+            ),
+        )
+
+    async def get(self, account_id: str) -> dict[str, Any]:
+        """The registration's state, what to correct, and whether sending is allowed."""
+        return cast("dict[str, Any]", await self._call("GET", f"{_account(account_id)}/phone/text-registration"))
+
+
 class AsyncAccountTollFreeVerificationService(_AsyncBase):
     """The business details that let the account's toll-free number send texts. Operator only."""
 
@@ -1091,6 +1121,7 @@ class AsyncAccountsService(_AsyncBase):
         self.opt_outs = AsyncAccountOptOutsService(client)
         self.blocked_callers = AsyncAccountBlockedCallersService(client)
         self.toll_free_verification = AsyncAccountTollFreeVerificationService(client)
+        self.text_registration = AsyncAccountTextRegistrationService(client)
         self.calls = AsyncAccountCallsService(client)
         self.tools = AsyncAccountToolsService(client)
         self.workspace = AsyncAccountWorkspaceService(client)
@@ -1124,6 +1155,17 @@ class AsyncAccountsService(_AsyncBase):
         """
         headers = _open_headers(idempotency_key, governance_approval_id)
         return cast("dict[str, Any]", await self._call("POST", "/v1/accounts", json=request, headers=headers))
+
+    async def agent_key_challenge(self) -> dict[str, Any]:
+        """For a host only: a challenge for the key of a bot it runs itself.
+
+        Returns ``{challenge_id, challenge, expires_in}``. The bot signs the challenge with its Ed25519 private key, and
+        ``open`` takes ``agent_key={"public_key": <JWK>, "challenge_id": ..., "signed_challenge": <base64url>}``.
+        When the
+        user takes the account over, they can choose to keep this bot connected. Only the API key of an account opened
+        under the host deal, before its user takes it over (``AGENT_KEY_NOT_ALLOWED`` otherwise).
+        """
+        return cast("dict[str, Any]", await self._call("POST", "/v1/accounts/agent-key-challenge", json={}))
 
     async def add_piece(self, account_id: str, request: dict[str, Any], *, idempotency_key: str) -> dict[str, Any]:
         """Owner or admin only: add one piece to an open account (an inbox, phone, card or wallet, say). See the sync

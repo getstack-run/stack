@@ -461,6 +461,14 @@ export async function cmdAccounts(argv: string[]): Promise<void> {
     return printJson(await governedApi('POST', `${path}/phone/toll-free-verification`, { body }));
   }
 
+  if (sub === 'text-registration') {
+    const action = args[0] && !args[0].startsWith('--') ? args.shift() : undefined;
+    const route = `${path}/phone/text-registration`;
+    if (action === undefined) return printJson(await api('GET', route));
+    if (action !== 'submit') throw new Error('Invalid input: text-registration takes no action or submit');
+    return printJson(await governedApi('POST', route, { body: readJsonObjectFile(required(args, '--file')) }));
+  }
+
   if (sub === 'budget') {
     const monthly_budget_cents = budgetCents(positional(args, 'budget in dollars, or none'));
     return printJson(await governedApi('PUT', `${path}/budget`, { body: { monthly_budget_cents } }));

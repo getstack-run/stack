@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { isLinkedWorktree, repoContext, repoIdentity, type GitRunner } from './git.js';
+import { checkedOutBranch, commitTitle, hasUncommittedChanges, isLinkedWorktree, repoContext, repoIdentity, tipOfBranch, type GitRunner } from './git.js';
 
 let root: string;
 let main: string;
@@ -101,5 +101,25 @@ describe('how a linked worktree is told from a main checkout', () => {
 
   it('treats paths that differ only in case as different on Linux', () => {
     expect(isLinkedWorktree(answering({ absolute: '/Main/.git\n/main/.git' }), '/x', 'linux')).toBe(true);
+  });
+});
+
+describe('what `ship queue` reads', () => {
+  const run = (...args: string[]): string => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd: main, encoding: 'utf8' }).trim();
+
+  it('names the branch, its last commit and its title, and tells followed files that changed from new ones', () => {
+    run('checkout', '-q', '-B', 'fix/one');
+    writeFileSync(join(main, 'queued.txt'), 'one');
+    run('add', 'queued.txt');
+    run('commit', '-q', '--no-verify', '-m', 'Fix the total', '-m', 'More about it');
+    const tip = run('rev-parse', 'HEAD');
+    expect([checkedOutBranch(main), tipOfBranch(main, 'fix/one'), commitTitle(main, tip)]).toEqual(['fix/one', tip, 'Fix the total']);
+    writeFileSync(join(main, 'new.txt'), 'not followed');
+    expect(hasUncommittedChanges(main)).toBe(false);
+    writeFileSync(join(main, 'queued.txt'), 'two');
+    expect(hasUncommittedChanges(main)).toBe(true);
+    expect([tipOfBranch(main, 'fix/none'), commitTitle(main, '0'.repeat(40)), checkedOutBranch(join(main, 'nowhere'))]).toEqual([null, null, null]);
+    run('checkout', '-q', '--detach');
+    expect(checkedOutBranch(main)).toBeNull();
   });
 });

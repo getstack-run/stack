@@ -169,12 +169,8 @@ export interface WakeScheduleLastRun {
   error_code: string | null;
 }
 
-export interface WakeScheduleInput {
+interface WakeScheduleFields {
   name: string;
-  /** Five fields (minute hour day-of-month month day-of-week) or @hourly, @daily, @weekly, @monthly. No more often than every 5 minutes. */
-  cron: string;
-  /** An IANA zone; left out, the agent's own time zone. */
-  time_zone?: string | null;
   task: string;
   enabled?: boolean;
   /**
@@ -184,13 +180,37 @@ export interface WakeScheduleInput {
   run?: WakeScheduleRun | null;
 }
 
+/** A schedule takes exactly one of `cron` (repeating) or `at` (once). */
+export type WakeScheduleInput =
+  | (WakeScheduleFields & {
+      /** Five fields (minute hour day-of-month month day-of-week) or @hourly, @daily, @weekly, @monthly. No more often than every 5 minutes. */
+      cron: string;
+      at?: never;
+      /** An IANA zone; left out, the agent's own time zone. */
+      time_zone?: string | null;
+    })
+  | (WakeScheduleFields & {
+      /**
+       * Wake the agent once at this instant (ISO 8601 with an offset or Z), a minute to 366 days ahead; the schedule is
+       * then removed. At most 20 waiting per agent.
+       */
+      at: string;
+      cron?: never;
+      time_zone?: null;
+      /** A one-time wake-up runs no command. */
+      run?: null;
+    });
+
 export interface WakeSchedule {
   id: string;
   /** The agent's account; null for an agent with no account. */
   account_id: string | null;
   agent_id: string;
   name: string;
+  /** The cron expression, or `@once` for a one-time wake-up. */
   cron: string;
+  /** A one-time wake-up: it fires at next_fire_at, then is removed. */
+  once: boolean;
   time_zone: string | null;
   effective_time_zone: string;
   task: string;

@@ -25,6 +25,13 @@ describe('message-access CLI', () => {
     expect(api).toHaveBeenNthCalledWith(3, 'PUT', '/v1/agents/agt_one/message-access', { body: { read_teammates: null, messages_read_only: null } });
   });
 
+  it('sets and clears use-shared', async () => {
+    await cmdMessageAccess(['set', '--use-shared', 'false', 'agt_one']);
+    await cmdMessageAccess(['clear', 'agt_one', 'use-shared']);
+    expect(api).toHaveBeenNthCalledWith(1, 'PUT', '/v1/agents/agt_one/message-access', { body: { use_shared: false } });
+    expect(api).toHaveBeenNthCalledWith(2, 'PUT', '/v1/agents/agt_one/message-access', { body: { use_shared: null } });
+  });
+
   it('refuses a bad value or command before any request', async () => {
     await expect(cmdMessageAccess(['set'])).rejects.toThrow(/set takes/);
     await expect(cmdMessageAccess(['set', '--read-only', 'yes'])).rejects.toThrow(/true or false/);

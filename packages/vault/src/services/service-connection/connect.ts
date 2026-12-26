@@ -22,6 +22,22 @@ import type { ServiceConnectionContext } from './context.js';
 import { resolveConnectionHosts, resolveConnectionMcpUrl } from './hosts.js';
 
 /**
+ * Providers a deployment keeps to the operators it names (ServiceConnectionHooks.operatorOnlyProviderAllowed): Claude on
+ * Amazon Bedrock is STACK's own, not a provider offered to customers.
+ */
+export const OPERATOR_ONLY_PROVIDERS: ReadonlySet<string> = new Set(['bedrock']);
+
+/** Whether an operator may see and connect a service of this provider: every provider but an operator-only one it is not named for. */
+export function serviceOffered(ctx: ServiceConnectionContext, operatorId: string, provider: string): boolean {
+  return !OPERATOR_ONLY_PROVIDERS.has(provider) || ctx.hooks.operatorOnlyProviderAllowed?.(operatorId, provider) === true;
+}
+
+/** The service of an operator-only provider is an unknown service to an operator the deployment does not name. */
+function assertServiceOffered(ctx: ServiceConnectionContext, operatorId: string, provider: string, serviceId: string): void {
+  if (!serviceOffered(ctx, operatorId, provider)) throw new NotFoundError('Service', serviceId);
+}
+
+/**
  * Why a principal may not hold a new connection to a provider. A 409
  * CONFLICT like any other ConflictError; the reason lets the hosted OAuth
  * flow refuse before the consent screen and tell the user what to change.
@@ -123,6 +139,7 @@ export async function connectService(
 ) {
   const service = await ctx.serviceRepo.findAccessibleServiceById(input.service_id, operatorId);
   if (!service) throw new NotFoundError('Service', input.service_id);
+  assertServiceOffered(ctx, operatorId, service.provider, input.service_id);
   const connectionName = await assertConnectionPrincipal(ctx, operatorId, service.provider, memberId, input.connection_name);
 
   // Validate requested scopes against available scopes.
@@ -225,6 +242,7 @@ export async function connectApplication(
 ) {
   const service = await ctx.serviceRepo.findAccessibleServiceById(input.service_id, operatorId);
   if (!service) throw new NotFoundError('Service', input.service_id);
+  assertServiceOffered(ctx, operatorId, service.provider, input.service_id);
   const connectionName = await assertConnectionPrincipal(ctx, operatorId, service.provider, memberId, input.connection_name);
 
   // Tier-limit gate (mirrors connect / connectCustom)
@@ -309,7 +327,9 @@ export async function connectCustom(
   // its credential isolated from the canonical service, and renaming the
   // provider afterwards breaks the credential's encryption context (the
   // context is bound to the ciphertext, so the provider cannot change).
-  const collision = options.allowCatalogueProvider ? null : await ctx.serviceRepo.findCatalogServiceByProvider(provider);
+  const catalogRow = options.allowCatalogueProvider ? null : await ctx.serviceRepo.findCatalogServiceByProvider(provider);
+  // A catalogue row of a provider this operator is not offered (Bedrock) does not exist for it: no collision, as without it.
+  const collision = catalogRow && serviceOffered(ctx, operatorId, catalogRow.provider) ? catalogRow : null;
   if (collision) {
     throw new ForbiddenError(
       `Provider "${provider}" already exists in the catalog. Use POST /v1/services/connect-application with service_id=${collision.id} instead of /v1/services/custom.`,

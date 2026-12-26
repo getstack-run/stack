@@ -23,6 +23,8 @@ export const OPENAPI_VERSION = '3.1.0';
 export const SCHEMA_DIALECT = 'http://json-schema.org/draft-07/schema#';
 
 const PARSERS = new Set(['parse', 'safeParse', 'parseAsync', 'safeParseAsync']);
+/** Gates that take only a person in their own, recently signed-in console session: their routes list the 403. */
+const PERSON_ONLY_GATES = new Set(['requireRecentConsoleSignIn']);
 const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete']);
 
 // ─── Reading the built API ──────────────────────────────────────────
@@ -522,6 +524,7 @@ export async function buildOpenApi({ routes, scopes, registrationOf: registratio
     }
     if (roles.body || roles.query || roles.params) responses['400'] = { $ref: '#/components/responses/ValidationError' };
     if (route.authenticated) responses['401'] = { $ref: '#/components/responses/Unauthorized' };
+    if (route.gates.some((gate) => PERSON_ONLY_GATES.has(gate))) responses['403'] = { $ref: '#/components/responses/PersonOnly' };
     responses.default = { $ref: '#/components/responses/Error' };
     operation.responses = responses;
 
@@ -575,6 +578,9 @@ export async function buildOpenApi({ routes, scopes, registrationOf: registratio
         Error: errorResponse('Any other error. The body is the error envelope.'),
         ValidationError: errorResponse('The request failed validation: `error.code` is `VALIDATION_ERROR` (or `INVALID_JSON`, `EMPTY_BODY`, `INVALID_REQUEST`, `UNSUPPORTED_MEDIA_TYPE`).'),
         Unauthorized: errorResponse('No credential, or one the server does not accept: `error.code` is `INVALID_API_KEY`.'),
+        ...(Object.values(paths).some((item) => Object.values(item).some((operation) => operation.responses['403']))
+          ? { PersonOnly: errorResponse('Refused unless the caller is a person in their own console session who signed in within the last ten minutes: no API key, OAuth token or agent credential is accepted (`error.code` is `FORBIDDEN`).') }
+          : {}),
       },
       schemas: { ErrorEnvelope: ERROR_ENVELOPE_SCHEMA, ...Object.fromEntries(Object.keys(components).sort().map((name) => [name, unref(components[name])])) },
     },

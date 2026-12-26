@@ -11,17 +11,21 @@
 // operator row, skipping requireOperatorAdmin's role gate, and losing
 // allowed_connections scoping (which fails OPEN when undefined).
 
-import { describe, it, expect } from 'vitest';
-import { SESSION_JWT_AUDIENCE } from '@stack/shared';
+import { afterAll, beforeAll, describe, it, expect } from 'vitest';
+import { NotFoundError, PassportRevokedError, SESSION_JWT_AUDIENCE } from '@stack/shared';
+import { PassportSigner } from '@stack/vault';
 import {
   createAuthMiddleware,
   createEnrollmentAuthMiddleware,
   MAX_BEARER_TOKEN_LENGTH,
+  laneWorkPrincipal,
+  shipReviewerAgentIds,
 } from './auth.js';
 import { requireOperatorAdmin } from './require-platform.js';
 import { fakeEntitlements } from '../test/entitlements.js';
 import { fakeBrowserSessions } from '../test/browser-sessions.js';
 import { EngineRegistries } from '../config/registries.js';
+import { env } from '../config/env.js';
 
 const OPERATOR = {
   id: 'op_acme',
@@ -619,5 +623,561 @@ describe('the option that lets an owner session act as an agent', () => {
     (req as unknown as { method: string }).method = 'POST';
     await expect(createAuthMiddleware(services, { actAsPassportAgent: true })(req, fakeReply)).rejects.toThrow();
     expect((req as unknown as Record<string, unknown>)['agentId']).toBeUndefined();
+  });
+});
+
+describe('a ship Passport (the release promoter\'s)', () => {
+  const token = peekableJwt({ aud: 'stack:passport' });
+  const shipClaims = (stk: Record<string, unknown> = {}) => ({
+    jti: 'pp_ship',
+    stk: {
+      operator_id: 'op_acme',
+      agent_id: 'agt_promoter',
+      services: [],
+      platform_intent: 'ship',
+      ship: { host_app: 'ship-promoter', host_machine_id: '3d8d9e1fa12345' },
+      ...stk,
+    },
+  });
+  const verified: unknown[] = [];
+  const shipServices = (claims: Record<string, unknown> = shipClaims()) => {
+    const services = fakeServices({ aud: 'stack:passport', passportClaims: claims }) as unknown as { passport: { verify: (t: string, o: unknown) => Promise<unknown> } };
+    services.passport.verify = async (_token, options) => { verified.push(options); return claims; };
+    return services as never;
+  };
+  let systemOperator: string;
+  let laneAgentId: string;
+  const setLaneAgent = (id: string) => { (env as { STACK_LANE_AGENT_ID: string }).STACK_LANE_AGENT_ID = id; };
+  beforeAll(() => {
+    systemOperator = env.STACK_SYSTEM_OPERATOR_ID;
+    laneAgentId = env.STACK_LANE_AGENT_ID;
+    (env as { STACK_SYSTEM_OPERATOR_ID: string }).STACK_SYSTEM_OPERATOR_ID = 'op_acme';
+    setLaneAgent('agt_lane');
+  });
+  afterAll(() => { (env as { STACK_SYSTEM_OPERATOR_ID: string }).STACK_SYSTEM_OPERATOR_ID = systemOperator; setLaneAgent(laneAgentId); });
+
+  it('is a bearer on the ship routes, as neither staff, admin nor partner, and is verified only there with ship_bearer', async () => {
+    for (const route of [
+      { method: 'POST', url: '/v1/ship/releases/:id/credentials' },
+      { method: 'POST', url: '/v1/ship/releases/:id/token-uses' },
+      { method: 'GET', url: '/v1/ship/freeze' },
+    ]) {
+      verified.length = 0;
+      const req = await authenticateWith(shipServices(), token, route);
+      expect(req['shipPassport'], route.url).toEqual({ jti: 'pp_ship', host_app: 'ship-promoter', host_machine_id: '3d8d9e1fa12345' });
+      expect(req['platformPassport']).toMatchObject({ platform_intent: 'ship' });
+      expect(req['isPlatformStaff']).toBe(false);
+      expect(req['isAdmin']).toBe(false);
+      expect(req['isPartner']).toBe(false);
+      expect(verified).toEqual([expect.objectContaining({ ship_bearer: true })]);
+    }
+  });
+
+  it('is refused on every other route: staff, monitoring, the freeze, governance, Passports, operator routes and the exchange itself', async () => {
+    for (const route of [
+      { method: 'GET', url: '/v1/admin/monitoring/ship-freeze' },
+      { method: 'POST', url: '/v1/admin/ship-freeze/thaw' },
+      { method: 'POST', url: '/v1/admin/ship-freeze/override-codes' },
+      { method: 'POST', url: '/v1/governance/approvals/:id/decide' },
+      { method: 'POST', url: '/v1/passports/issue' },
+      { method: 'POST', url: '/v1/passports/refresh' },
+      { method: 'POST', url: '/v1/passports/delegate' },
+      { method: 'POST', url: '/v1/services/connect' },
+      { method: 'GET', url: '/v1/agents' },
+      { method: 'POST', url: '/v1/proxy' },
+      { method: 'POST', url: '/v1/ship/passport' },
+      { method: 'POST', url: '/v1/ship/work/next' },
+      { method: 'POST', url: '/v1/ship/work/units/:id/hand-in' },
+      { method: 'GET', url: '/v1/shipments' },
+    ]) {
+      await expect(authenticateWith(shipServices(), token, route), `${route.method} ${route.url}`).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+    const req = fakeRequest(token);
+    (req as unknown as { routeOptions: unknown }).routeOptions = undefined;
+    await expect(createAuthMiddleware(shipServices())(req, fakeReply)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('is refused when it is not the system operator\'s, or carries no Machine binding', async () => {
+    const route = { method: 'GET', url: '/v1/ship/freeze' };
+    (env as { STACK_SYSTEM_OPERATOR_ID: string }).STACK_SYSTEM_OPERATOR_ID = 'op_other_system';
+    await expect(authenticateWith(shipServices(), token, route)).rejects.toMatchObject({ code: 'INVALID_API_KEY' });
+    (env as { STACK_SYSTEM_OPERATOR_ID: string }).STACK_SYSTEM_OPERATOR_ID = '';
+    await expect(authenticateWith(shipServices(), token, route)).rejects.toMatchObject({ code: 'INVALID_API_KEY' });
+    (env as { STACK_SYSTEM_OPERATOR_ID: string }).STACK_SYSTEM_OPERATOR_ID = 'op_acme';
+    const unbound = shipClaims();
+    delete (unbound.stk as Record<string, unknown>)['ship'];
+    await expect(authenticateWith(shipServices(unbound), token, route)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    // A binding without the intent is refused everywhere, the ship routes included.
+    await expect(authenticateWith(shipServices(shipClaims({ platform_intent: undefined })), token, route)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(authenticateWith(shipServices(shipClaims({ platform_intent: undefined })), token, { method: 'GET', url: '/v1/agents' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('a ship Passport revoked mid-release is refused on the next ship call, by its own error (401), with nothing of the operator read', async () => {
+    const services = fakeServices({ aud: 'stack:passport' }) as unknown as { passport: { verify: unknown }; operator: { getById: unknown } };
+    let operatorRead = false;
+    services.passport.verify = async () => { throw new PassportRevokedError(); };
+    services.operator.getById = async () => { operatorRead = true; return OPERATOR; };
+    const attempt = authenticateWith(services as never, token, { method: 'POST', url: '/v1/ship/releases/:id/credentials' });
+    await expect(attempt).rejects.toBeInstanceOf(PassportRevokedError);
+    await expect(attempt).rejects.toMatchObject({ statusCode: 401 });
+    expect(operatorRead).toBe(false);
+  });
+
+  it('a ship Passport is refused at the proxy as a bearer, whatever the proxy path', async () => {
+    for (const url of ['/v1/proxy/:service/*', '/v1/proxy/operations/get', '/v1/llm/openrouter/*', '/v1/passports/refresh', '/v1/passports/delegate']) {
+      await expect(authenticateWith(shipServices(), token, { method: 'POST', url }), url).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+  });
+
+  it('the ship routes refuse every other credential that authenticates: keys, a Console session, OAuth, an agent JWT, a fleet session', async () => {
+    const routes = [
+      { method: 'POST', url: '/v1/ship/releases/:id/credentials' },
+      { method: 'POST', url: '/v1/ship/releases/:id/staging-wake' },
+      { method: 'POST', url: '/v1/ship/releases/:id/staging-sleep' },
+      { method: 'POST', url: '/v1/ship/releases/:id/staging-smoke-key' },
+      { method: 'POST', url: '/v1/ship/releases/:id/staging-journey-keys' },
+      { method: 'POST', url: '/v1/ship/releases/:id/staging-proof' },
+      { method: 'POST', url: '/v1/ship/releases/:id/production-health' },
+      { method: 'POST', url: '/v1/ship/releases/:id/publish' },
+      { method: 'POST', url: '/v1/ship/releases/:id/deployed-statuses' },
+      { method: 'POST', url: '/v1/ship/requests/next' },
+      { method: 'GET', url: '/v1/ship/freeze' },
+      // The review route takes a reviewer agent's Passport and nothing else either.
+      { method: 'POST', url: '/v1/ship/reviews' },
+      { method: 'GET', url: '/v1/ship/reviews/queue' },
+    ];
+    const withKey = (operator: Partial<typeof OPERATOR>) => {
+      const services = fakeServices({ aud: SESSION_JWT_AUDIENCE, operator }) as unknown as { operator: Record<string, unknown> };
+      services.operator['authenticateByApiKey'] = async () => ({ ...OPERATOR, ...operator });
+      return services as never;
+    };
+    const fleet = () => {
+      const services = fakeServices({ aud: 'stack:fleet-session' }) as unknown as Record<string, Record<string, unknown>>;
+      services['signer']!['verifyFleetSession'] = async () => ({ operator_id: 'op_acme', agent_id: 'agt_fleet', principal_kind: 'agent' });
+      services['fleet'] = { sessionState: async () => ({ claims: {} }) };
+      return services as never;
+    };
+    const agent = () => {
+      const services = fakeServices({ aud: 'stack:api' }) as unknown as Record<string, Record<string, unknown>>;
+      services['agent'] = { getById: async () => ({ id: 'agt_verified', operator_id: 'op_acme', pubkey: { kty: 'OKP', crv: 'Ed25519', x: 'public' }, enrolled_at: new Date(), status: 'active', passport_blocked: false }) };
+      services['signer']!['verifyAgentJwt'] = async () => ({ sub: 'agt_verified', jti: 'aj_0123456789abcdefghijkl', iat: 0, exp: Math.floor(Date.now() / 1_000) + 60 });
+      services['redis'] = { set: async () => 'OK' };
+      return services as never;
+    };
+    const callers: Array<[string, () => never, string]> = [
+      ['the owner\'s API key', () => withKey({ is_platform_staff: false, is_admin: true }), `sk_live_${'f'.repeat(40)}`],
+      ['a staff API key (the system operator\'s own)', () => withKey({ is_platform_staff: true, is_admin: true }), `sk_live_${'s'.repeat(40)}`],
+      ['a Console session', () => fakeServices({ aud: SESSION_JWT_AUDIENCE }), peekableJwt({ aud: SESSION_JWT_AUDIENCE })],
+      ['an OAuth token', () => fakeServices({ aud: 'stack:api', payload: { scope: 'admin' } }), peekableJwt({ aud: 'stack:api' })],
+      ['an agent JWT', agent, peekableJwt({ iss: 'stack-sdk', sub: 'agt_verified', jti: 'aj_0123456789abcdefghijkl', exp: Math.floor(Date.now() / 1_000) + 60 })],
+      ['a fleet session', fleet, peekableJwt({ aud: 'stack:fleet-session' })],
+    ];
+    for (const [who, services, bearer] of callers) {
+      // Each authenticates where it belongs.
+      await expect(authenticateWith(services(), bearer, { method: 'GET', url: '/v1/auth/context' }), who).resolves.toBeDefined();
+      for (const route of routes) {
+        await expect(authenticateWith(services(), bearer, route), `${who} ${route.url}`).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      }
+    }
+  });
+
+  it('is the only Passport the ship routes take: a monitor, staff or ordinary Passport is refused there', async () => {
+    const route = { method: 'POST', url: '/v1/ship/releases/:id/credentials' };
+    for (const stk of [
+      { platform_intent: 'monitor', ship: undefined },
+      { platform_intent: 'staff', ship: undefined },
+      { platform_intent: undefined, ship: undefined, mission_ids: ['ms_1'] },
+    ]) {
+      await expect(authenticateWith(shipServices(shipClaims(stk)), token, route), JSON.stringify(stk)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+  });
+});
+
+describe('a lane Passport (the build lane agent\'s)', () => {
+  const token = peekableJwt({ aud: 'stack:passport' });
+  const LANE_ROUTES = [
+    { method: 'POST', url: '/v1/ship/lane/runs' },
+    { method: 'POST', url: '/v1/ship/lane/runs/:id/result' },
+  ];
+  const laneClaims = (stk: Record<string, unknown> = {}) => ({
+    jti: 'pp_lane',
+    stk: { operator_id: 'op_acme', agent_id: 'agt_lane', services: [], mission_ids: ['ms_lane'], ...stk },
+  });
+  const LANE_AGENT = { id: 'agt_lane', operator_id: 'op_acme', name: 'stack-lane', status: 'active', passport_blocked: false };
+  const laneServices = (claims: Record<string, unknown> = laneClaims(), agent: Record<string, unknown> | Error = LANE_AGENT) => {
+    const services = fakeServices({ aud: 'stack:passport', passportClaims: claims }) as unknown as Record<string, unknown>;
+    services['agent'] = {
+      getById: async (id: string, operatorId?: string) => {
+        if (agent instanceof Error) throw agent;
+        if (id !== agent['id'] || (operatorId && operatorId !== agent['operator_id'])) throw new NotFoundError('Agent', id);
+        return agent;
+      },
+    };
+    return services as never;
+  };
+  let systemOperator: string;
+  let laneAgentId: string;
+  const setLaneAgent = (id: string) => { (env as { STACK_LANE_AGENT_ID: string }).STACK_LANE_AGENT_ID = id; };
+  beforeAll(() => {
+    systemOperator = env.STACK_SYSTEM_OPERATOR_ID;
+    laneAgentId = env.STACK_LANE_AGENT_ID;
+    (env as { STACK_SYSTEM_OPERATOR_ID: string }).STACK_SYSTEM_OPERATOR_ID = 'op_acme';
+    setLaneAgent('agt_lane');
+  });
+  afterAll(() => { (env as { STACK_SYSTEM_OPERATOR_ID: string }).STACK_SYSTEM_OPERATOR_ID = systemOperator; setLaneAgent(laneAgentId); });
+
+  it('is a bearer on the lane routes only, with its Passport and one Mission, as neither staff, admin, partner nor the promoter', async () => {
+    for (const route of LANE_ROUTES) {
+      const req = await authenticateWith(laneServices(), token, route);
+      expect(req['lanePassport'], route.url).toEqual({ jti: 'pp_lane', agent_id: 'agt_lane', operator_id: 'op_acme', mission_id: 'ms_lane' });
+      expect(req['shipPassport']).toBeUndefined();
+      expect(req['platformPassport']).toBeUndefined();
+      expect(req['isPlatformStaff']).toBe(false);
+      expect(req['isAdmin']).toBe(false);
+      expect(req['isPartner']).toBe(false);
+    }
+  });
+
+  it('is refused on every other route: the ship routes, staff, governance, Passports, the proxy and the agent surfaces', async () => {
+    for (const route of [
+      { method: 'POST', url: '/v1/ship/releases/:id/credentials' },
+      { method: 'POST', url: '/v1/ship/requests/next' },
+      { method: 'GET', url: '/v1/ship/freeze' },
+      { method: 'POST', url: '/v1/ship/passport' },
+      { method: 'POST', url: '/v1/admin/ship-now' },
+      { method: 'POST', url: '/v1/admin/ship-now/answer' },
+      { method: 'GET', url: '/v1/admin/monitoring/ship-freeze' },
+      { method: 'POST', url: '/v1/governance/approvals/:id/decide' },
+      { method: 'POST', url: '/v1/passports/issue' },
+      { method: 'POST', url: '/v1/passports/refresh' },
+      { method: 'POST', url: '/v1/passports/delegate' },
+      { method: 'POST', url: '/v1/proxy/:service/*' },
+      { method: 'POST', url: '/v1/llm/openrouter/*' },
+      { method: 'GET', url: '/v1/agents' },
+      { method: 'GET', url: '/v1/work' },
+      { method: 'POST', url: '/v1/drive/files' },
+      { method: 'GET', url: '/v1/ship/laneX' },
+      { method: 'POST', url: '/v1/ship/work/next' },
+      { method: 'POST', url: '/v1/ship/work/source-token' },
+    ]) {
+      await expect(authenticateWith(laneServices(), token, route), `${route.method} ${route.url}`).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+  });
+
+  it('is refused when an owner\'s credential presents it to act as the lane agent', async () => {
+    const services = laneServices() as unknown as Record<string, unknown>;
+    (services as { signer: { verifyAccessOrSession: unknown } }).signer.verifyAccessOrSession = async () => ({ sub: 'op_acme', aud: SESSION_JWT_AUDIENCE, payload: { email: OPERATOR.email } });
+    const req = fakeRequest(peekableJwt({ aud: SESSION_JWT_AUDIENCE }), { method: 'GET', url: '/v1/drive/files' });
+    (req.headers as Record<string, string>)['x-passport-token'] = 'pp.jwt';
+    await expect(createAuthMiddleware(services as never, { actAsPassportAgent: true })(req, fakeReply)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect((req as unknown as Record<string, unknown>)['agentId']).toBeUndefined();
+  });
+
+  it('the lane routes take no other Passport: the promoter\'s, a platform one, a command\'s, another agent\'s, another customer\'s agent of that id', async () => {
+    const route = LANE_ROUTES[0]!;
+    const refusals: Array<[string, never]> = [
+      ['the promoter\'s ship Passport', laneServices(laneClaims({ platform_intent: 'ship', ship: { host_app: 'ship-promoter', host_machine_id: '3d8d9e1fa12345' } }))],
+      ['a ship binding without the intent', laneServices(laneClaims({ ship: { host_app: 'ship-promoter', host_machine_id: '3d8d9e1fa12345' } }))],
+      ['a monitor Passport', laneServices(laneClaims({ platform_intent: 'monitor' }))],
+      ['a staff Passport', laneServices(laneClaims({ platform_intent: 'staff' }))],
+      ['a workspace command\'s Passport', laneServices(laneClaims({ workspace_command: { workspace_id: 'ws_1' } }))],
+      // The lane agent is pinned by id: another agent of the system operator is not it, whatever its name.
+      ['another agent of the system operator named stack-lane', laneServices(laneClaims({ agent_id: 'agt_other' }), { ...LANE_AGENT, id: 'agt_other' })],
+    ];
+    for (const [who, services] of refusals) {
+      await expect(authenticateWith(services, token, route), who).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+    // The configured id under another customer: not the system operator's, so it is no lane agent and the route refuses it.
+    (env as { STACK_SYSTEM_OPERATOR_ID: string }).STACK_SYSTEM_OPERATOR_ID = 'op_system';
+    try {
+      await expect(authenticateWith(laneServices(), token, route)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    } finally {
+      (env as { STACK_SYSTEM_OPERATOR_ID: string }).STACK_SYSTEM_OPERATOR_ID = 'op_acme';
+    }
+    // With no lane agent configured, nothing is a lane Passport.
+    setLaneAgent('');
+    try {
+      await expect(authenticateWith(laneServices(), token, route)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    } finally {
+      setLaneAgent('agt_lane');
+    }
+    // With no system operator configured, nothing is a lane Passport.
+    (env as { STACK_SYSTEM_OPERATOR_ID: string }).STACK_SYSTEM_OPERATOR_ID = '';
+    try {
+      await expect(authenticateWith(laneServices(), token, route)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    } finally {
+      (env as { STACK_SYSTEM_OPERATOR_ID: string }).STACK_SYSTEM_OPERATOR_ID = 'op_acme';
+    }
+  });
+
+  it('is refused for a lane agent that is not active or blocked, and for a Passport with no Mission or two', async () => {
+    const route = LANE_ROUTES[1]!;
+    for (const [who, services] of [
+      ['a suspended agent', laneServices(laneClaims(), { ...LANE_AGENT, status: 'suspended' })],
+      ['a revoked agent', laneServices(laneClaims(), { ...LANE_AGENT, status: 'revoked' })],
+      ['a blocked agent', laneServices(laneClaims(), { ...LANE_AGENT, passport_blocked: true })],
+      ['no Mission', laneServices(laneClaims({ mission_ids: [] }))],
+      ['two Missions', laneServices(laneClaims({ mission_ids: ['ms_1', 'ms_2'] }))],
+    ] as Array<[string, never]>) {
+      await expect(authenticateWith(services, token, route), who).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+  });
+
+  it('a lane Passport that is revoked is refused by its own error, and an agent lookup that fails is a 503, never a pass', async () => {
+    const revoked = laneServices() as unknown as { passport: { verify: unknown } };
+    revoked.passport.verify = async () => { throw new PassportRevokedError(); };
+    await expect(authenticateWith(revoked as never, token, LANE_ROUTES[0]!)).rejects.toBeInstanceOf(PassportRevokedError);
+    await expect(authenticateWith(laneServices(laneClaims(), new Error('db down')), token, LANE_ROUTES[0]!)).rejects.toMatchObject({ statusCode: 503 });
+  });
+
+  it('the lane routes refuse every other credential that authenticates: keys, a Console session, OAuth, an agent JWT (the lane agent\'s own too), a fleet session', async () => {
+    const withKey = (operator: Partial<typeof OPERATOR>) => {
+      const services = fakeServices({ aud: SESSION_JWT_AUDIENCE, operator }) as unknown as { operator: Record<string, unknown> };
+      services.operator['authenticateByApiKey'] = async () => ({ ...OPERATOR, ...operator });
+      return services as never;
+    };
+    const fleet = () => {
+      const services = fakeServices({ aud: 'stack:fleet-session' }) as unknown as Record<string, Record<string, unknown>>;
+      services['signer']!['verifyFleetSession'] = async () => ({ operator_id: 'op_acme', agent_id: 'agt_lane', principal_kind: 'agent' });
+      services['fleet'] = { sessionState: async () => ({ claims: {} }) };
+      return services as never;
+    };
+    const laneAgentJwt = () => {
+      const services = fakeServices({ aud: 'stack:api' }) as unknown as Record<string, Record<string, unknown>>;
+      services['agent'] = { getById: async () => ({ ...LANE_AGENT, pubkey: { kty: 'OKP', crv: 'Ed25519', x: 'public' }, enrolled_at: new Date() }) };
+      services['signer']!['verifyAgentJwt'] = async () => ({ sub: 'agt_lane', jti: 'aj_0123456789abcdefghijkl', iat: 0, exp: Math.floor(Date.now() / 1_000) + 60 });
+      services['redis'] = { set: async () => 'OK' };
+      return services as never;
+    };
+    const callers: Array<[string, () => never, string]> = [
+      ['the owner\'s API key', () => withKey({ is_platform_staff: false, is_admin: true }), `sk_live_${'f'.repeat(40)}`],
+      ['a staff API key (the system operator\'s own)', () => withKey({ is_platform_staff: true, is_admin: true }), `sk_live_${'s'.repeat(40)}`],
+      ['a Console session', () => fakeServices({ aud: SESSION_JWT_AUDIENCE }), peekableJwt({ aud: SESSION_JWT_AUDIENCE })],
+      ['an OAuth token', () => fakeServices({ aud: 'stack:api', payload: { scope: 'admin' } }), peekableJwt({ aud: 'stack:api' })],
+      ['the lane agent\'s own JWT', laneAgentJwt, peekableJwt({ iss: 'stack-sdk', sub: 'agt_lane', jti: 'aj_0123456789abcdefghijkl', exp: Math.floor(Date.now() / 1_000) + 60 })],
+      ['a fleet session', fleet, peekableJwt({ aud: 'stack:fleet-session' })],
+    ];
+    for (const [who, services, bearer] of callers) {
+      // The lane agent's own key reaches only its runner's routes (below), so not even its own context; and no other credential
+      // of the lane agent (a fleet session) reaches anything.
+      const context = authenticateWith(services(), bearer, { method: 'GET', url: '/v1/auth/context' });
+      if (who === 'the lane agent\'s own JWT' || who === 'a fleet session') await expect(context, who).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      else await expect(context, who).resolves.toBeDefined();
+      for (const route of LANE_ROUTES) {
+        await expect(authenticateWith(services(), bearer, route), `${who} ${route.url}`).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      }
+    }
+  });
+
+  describe('the lane agent\'s own key', () => {
+    const jwt = () => peekableJwt({ iss: 'stack-sdk', sub: 'agt_lane', jti: `aj_${Math.random().toString(36).slice(2).padEnd(22, '0')}`, exp: Math.floor(Date.now() / 1_000) + 60 });
+    const keyServices = () => {
+      const services = fakeServices({ aud: 'stack:api' }) as unknown as Record<string, Record<string, unknown>>;
+      services['agent'] = { getById: async () => ({ ...LANE_AGENT, pubkey: { kty: 'OKP', crv: 'Ed25519', x: 'public' }, enrolled_at: new Date() }) };
+      services['signer']!['verifyAgentJwt'] = async () => ({ sub: 'agt_lane', jti: 'aj_0123456789abcdefghijkl', iat: 0, exp: Math.floor(Date.now() / 1_000) + 60 });
+      services['redis'] = { set: async () => 'OK' };
+      return services as never;
+    };
+    const withParams = async (route: { method: string; url: string }, params: Record<string, string>) => {
+      const req = fakeRequest(jwt(), route) as unknown as Record<string, unknown>;
+      req['params'] = params;
+      await createAuthMiddleware(keyServices())(req as never, fakeReply);
+      return req;
+    };
+
+    it('reaches passport issue and refresh and its runner\'s routes on itself', async () => {
+      for (const route of [
+        { method: 'POST', url: '/v1/passports/issue' },
+        { method: 'POST', url: '/v1/passports/refresh' },
+        { method: 'POST', url: '/v1/missions/start' },
+        { method: 'POST', url: '/v1/work/units/:id/hand-in' },
+      ]) {
+        await expect(authenticateWith(keyServices(), jwt(), route), route.url).resolves.toMatchObject({ agentId: 'agt_lane', freshAgentProof: true });
+      }
+      await expect(withParams({ method: 'GET', url: '/v1/agents/:agentId/wakes' }, { agentId: 'agt_lane' })).resolves.toMatchObject({ agentId: 'agt_lane' });
+    });
+
+    it('reaches no other route: not a governance, staff, monitoring or account route, not delegation, not another agent\'s', async () => {
+      for (const route of [
+        { method: 'GET', url: '/v1/auth/context' },
+        { method: 'POST', url: '/v1/passports/delegate' },
+        { method: 'POST', url: '/v1/passports/revoke-all' },
+        { method: 'GET', url: '/v1/messages' },
+        { method: 'GET', url: '/v1/drive/files' },
+        { method: 'POST', url: '/v1/agents' },
+        { method: 'GET', url: '/v1/admin/operators' },
+        { method: 'GET', url: '/v1/admin/monitoring/ship-freeze' },
+        { method: 'POST', url: '/v1/admin/ship-freeze/thaw' },
+        { method: 'POST', url: '/v1/ship/releases/:id/github-token' },
+      ]) {
+        await expect(authenticateWith(keyServices(), jwt(), route), `${route.method} ${route.url}`).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      }
+      await expect(withParams({ method: 'GET', url: '/v1/agents/:agentId/wakes' }, { agentId: 'agt_other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('takes units only from the unit set pinned in config, and from none when none is', async () => {
+      const route = { method: 'POST', url: '/v1/work/unit-sets/:id/next' };
+      const saved = env.STACK_LANE_UNIT_SET_ID;
+      try {
+        (env as { STACK_LANE_UNIT_SET_ID: string }).STACK_LANE_UNIT_SET_ID = 'wst_lanepinned01';
+        await expect(withParams(route, { id: 'wst_lanepinned01' })).resolves.toMatchObject({ agentId: 'agt_lane' });
+        await expect(withParams(route, { id: 'wst_someoneelse1' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        (env as { STACK_LANE_UNIT_SET_ID: string }).STACK_LANE_UNIT_SET_ID = '';
+        await expect(withParams(route, { id: 'wst_lanepinned01' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      } finally {
+        (env as { STACK_LANE_UNIT_SET_ID: string }).STACK_LANE_UNIT_SET_ID = saved;
+      }
+    });
+
+    it('works as itself, never as the owner; every other caller keeps its principal', () => {
+      expect(laneWorkPrincipal('agt_lane')).toBe('agent:agt_lane');
+      expect(laneWorkPrincipal('agt_other')).toBeNull();
+      expect(laneWorkPrincipal(undefined)).toBeNull();
+    });
+
+    it('another agent\'s key of the system operator is not held so', async () => {
+      const services = keyServices() as unknown as Record<string, Record<string, unknown>>;
+      services['agent'] = { getById: async () => ({ ...LANE_AGENT, id: 'agt_other', pubkey: { kty: 'OKP', crv: 'Ed25519', x: 'public' }, enrolled_at: new Date() }) };
+      services['signer']!['verifyAgentJwt'] = async () => ({ sub: 'agt_other', jti: 'aj_0123456789abcdefghijkl', iat: 0, exp: Math.floor(Date.now() / 1_000) + 60 });
+      const token = peekableJwt({ iss: 'stack-sdk', sub: 'agt_other', jti: 'aj_0123456789abcdefghijkl', exp: Math.floor(Date.now() / 1_000) + 60 });
+      await expect(authenticateWith(services as never, token, { method: 'GET', url: '/v1/auth/context' })).resolves.toMatchObject({ agentId: 'agt_other' });
+    });
+
+    it('a staff or monitor Passport of the lane agent (issuance refuses it one) is refused everywhere', async () => {
+      for (const [intent, route] of [
+        ['staff', { method: 'GET', url: '/v1/admin/operators' }],
+        ['staff', { method: 'GET', url: '/v1/auth/context' }],
+        ['monitor', { method: 'GET', url: '/v1/admin/monitoring/ship-freeze' }],
+        ['staff', LANE_ROUTES[0]!],
+      ] as const) {
+        await expect(authenticateWith(laneServices(laneClaims({ platform_intent: intent })), token, route), `${intent} ${route.url}`).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      }
+    });
+  });
+
+  it('a ship Passport and a lane Passport each reach only their own routes', async () => {
+    const ship = laneServices(laneClaims({ agent_id: 'agt_promoter', platform_intent: 'ship', ship: { host_app: 'ship-promoter', host_machine_id: '3d8d9e1fa12345' } }));
+    await expect(authenticateWith(ship, token, { method: 'GET', url: '/v1/ship/freeze' })).resolves.toMatchObject({ shipPassport: expect.any(Object) });
+    for (const route of LANE_ROUTES) await expect(authenticateWith(ship, token, route)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(authenticateWith(laneServices(), token, LANE_ROUTES[0]!)).resolves.toMatchObject({ lanePassport: expect.any(Object) });
+    await expect(authenticateWith(laneServices(), token, { method: 'GET', url: '/v1/ship/freeze' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('a reviewer Passport (a pinned reviewer agent\'s)', () => {
+  const token = peekableJwt({ aud: 'stack:passport' });
+  const ROUTE = { method: 'POST', url: '/v1/ship/reviews' };
+  const claims = (stk: Record<string, unknown> = {}) => ({
+    jti: 'pp_rev',
+    stk: { operator_id: 'op_acme', agent_id: 'agt_rev', services: [], mission_ids: ['ms_rev'], ...stk },
+  });
+  const AGENT = { id: 'agt_rev', operator_id: 'op_acme', name: 'stack-reviewer', status: 'active', passport_blocked: false };
+  const services = (passportClaims: Record<string, unknown> = claims(), agent: Record<string, unknown> = AGENT) => {
+    const built = fakeServices({ aud: 'stack:passport', passportClaims }) as unknown as Record<string, unknown>;
+    built['agent'] = {
+      getById: async (id: string, operatorId?: string) => {
+        if (id !== agent['id'] || (operatorId && operatorId !== agent['operator_id'])) throw new NotFoundError('Agent', id);
+        return agent;
+      },
+    };
+    return built as never;
+  };
+  const mutable = env as { STACK_SYSTEM_OPERATOR_ID: string; STACK_SHIP_REVIEWER_AGENT_IDS: string; STACK_LANE_AGENT_ID: string };
+  let saved: [string, string, string];
+  beforeAll(() => {
+    saved = [mutable.STACK_SYSTEM_OPERATOR_ID, mutable.STACK_SHIP_REVIEWER_AGENT_IDS, mutable.STACK_LANE_AGENT_ID];
+    mutable.STACK_SYSTEM_OPERATOR_ID = 'op_acme';
+    mutable.STACK_SHIP_REVIEWER_AGENT_IDS = 'agt_rev, agt_rev2';
+    mutable.STACK_LANE_AGENT_ID = 'agt_lane';
+  });
+  afterAll(() => { [mutable.STACK_SYSTEM_OPERATOR_ID, mutable.STACK_SHIP_REVIEWER_AGENT_IDS, mutable.STACK_LANE_AGENT_ID] = saved; });
+
+  it('the pinned list fails closed: unset, a malformed entry, the lane agent or no system operator is no reviewer at all', () => {
+    expect([...shipReviewerAgentIds('agt_a,agt_b,agt_c', 'agt_lane', 'op_s', 'agt_a', 'agt_b')]).toEqual([['agt_a', 'code_reviewer'], ['agt_b', 'security_reviewer'], ['agt_c', null]]);
+    // No roles set: the list still takes reviews, and no approval of them counts.
+    expect([...shipReviewerAgentIds('agt_a,agt_b', 'agt_lane', 'op_s', '', '')]).toEqual([['agt_a', null], ['agt_b', null]]);
+    expect(shipReviewerAgentIds('', 'agt_lane', 'op_s').size).toBe(0);
+    expect(shipReviewerAgentIds('agt_a,not an id', 'agt_lane', 'op_s').size).toBe(0);
+    expect(shipReviewerAgentIds('agt_a,agt_lane', 'agt_lane', 'op_s').size).toBe(0);
+    expect(shipReviewerAgentIds('agt_a', 'agt_lane', '').size).toBe(0);
+  });
+
+  it('is a bearer on the review route, as neither staff, admin, partner, the lane nor the promoter', async () => {
+    const req = await authenticateWith(services(), token, ROUTE);
+    expect(req['reviewerPassport']).toEqual({ jti: 'pp_rev', agent_id: 'agt_rev' });
+    expect(req['lanePassport']).toBeUndefined();
+    expect(req['shipPassport']).toBeUndefined();
+    expect(req['isPlatformStaff']).toBe(false);
+    expect(req['isAdmin']).toBe(false);
+  });
+
+  it('the review route takes no other Passport: an unpinned agent, another customer\'s, a platform, ship or command one, an inactive or blocked reviewer', async () => {
+    const refusals: Array<[string, never]> = [
+      ['an agent not on the list', services(claims({ agent_id: 'agt_other' }), { ...AGENT, id: 'agt_other' })],
+      ['a staff Passport of a reviewer', services(claims({ platform_intent: 'staff' }))],
+      ['a ship binding', services(claims({ ship: { host_app: 'ship-promoter', host_machine_id: '3d8d9e1fa12345' } }))],
+      ['a workspace command\'s Passport', services(claims({ workspace_command: { workspace_id: 'ws_1' } }))],
+      ['a paused reviewer', services(claims(), { ...AGENT, status: 'paused' })],
+      ['a blocked reviewer', services(claims(), { ...AGENT, passport_blocked: true })],
+    ];
+    for (const [who, built] of refusals) {
+      await expect(authenticateWith(built, token, ROUTE), who).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+    // A pinned id under another customer: not the system operator's, so no reviewer.
+    mutable.STACK_SYSTEM_OPERATOR_ID = 'op_system';
+    try {
+      await expect(authenticateWith(services(), token, ROUTE), 'another customer\'s agent of a pinned id').rejects.toMatchObject({ code: 'FORBIDDEN' });
+    } finally {
+      mutable.STACK_SYSTEM_OPERATOR_ID = 'op_acme';
+    }
+    mutable.STACK_SHIP_REVIEWER_AGENT_IDS = '';
+    try {
+      await expect(authenticateWith(services(), token, ROUTE), 'no reviewers configured').rejects.toMatchObject({ code: 'FORBIDDEN' });
+    } finally {
+      mutable.STACK_SHIP_REVIEWER_AGENT_IDS = 'agt_rev, agt_rev2';
+    }
+  });
+
+  it('refuses the agent team\'s own reviewers and Captain here: their review comes only through a run STACK opened', async () => {
+    const team = env as Record<'STACK_TEAM_CAPTAIN_AGENT_ID' | 'STACK_TEAM_CODE_REVIEWER_AGENT_ID' | 'STACK_TEAM_SECURITY_REVIEWER_AGENT_ID', string>;
+    for (const name of ['STACK_TEAM_CAPTAIN_AGENT_ID', 'STACK_TEAM_CODE_REVIEWER_AGENT_ID', 'STACK_TEAM_SECURITY_REVIEWER_AGENT_ID'] as const) {
+      const before = team[name];
+      team[name] = ' agt_rev ';
+      try {
+        await expect(authenticateWith(services(), token, ROUTE), name).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      } finally {
+        team[name] = before;
+      }
+    }
+    await expect(authenticateWith(services(), token, ROUTE)).resolves.toMatchObject({ reviewerPassport: { agent_id: 'agt_rev' } });
+  });
+
+  it('elsewhere a reviewer\'s Passport is a plain one, never a reviewer Passport', async () => {
+    const req = await authenticateWith(services(), token, { method: 'GET', url: '/v1/agents' }).catch(() => null);
+    if (req) expect(req['reviewerPassport']).toBeUndefined();
+  });
+});
+
+describe('a run key of STACK\'s own agent team', () => {
+  it('is no credential here, by the real token verifier: ordinary, governance and ship routes all answer it 401', async () => {
+    const signer = new PassportSigner({ kid: 'stack-passport-v1' });
+    await signer.init();
+    const built = fakeServices({ aud: SESSION_JWT_AUDIENCE }) as unknown as Record<string, unknown>;
+    built['signer'] = signer;
+    // A real session passes in this harness, so the 401s below are the key's and not the harness's.
+    const session = await signer.signDashboardOwnerSession({
+      operatorId: 'op_acme', email: OPERATOR.email, tier: OPERATOR.tier, isAdmin: true, ownerSessionRevision: '0', sessionId: 's1', tokenId: 't1',
+      authenticatedAt: Math.floor(Date.now() / 1_000),
+    });
+    await expect(authenticateWith(built as never, session, { method: 'GET', url: '/v1/agents' })).resolves.toMatchObject({ operatorId: 'op_acme' });
+    const key = `srk_${'a'.repeat(43)}`;
+    for (const route of [
+      { method: 'GET', url: '/v1/agents' }, { method: 'POST', url: '/v1/missions' }, { method: 'POST', url: '/v1/proxy' },
+      { method: 'POST', url: '/v1/passports/issue' }, { method: 'POST', url: '/v1/passports/refresh' }, { method: 'POST', url: '/v1/agents/:id/enroll' },
+      { method: 'PUT', url: '/v1/control-policies/default' }, { method: 'POST', url: '/v1/agents/:id/unblock' }, { method: 'PUT', url: '/v1/trust' },
+      { method: 'GET', url: '/v1/admin/team-runs' }, { method: 'POST', url: '/v1/admin/team-runs/keys' }, { method: 'POST', url: '/v1/admin/ship-freeze/thaw' },
+      { method: 'POST', url: '/v1/ship/reviews' }, { method: 'POST', url: '/v1/ship/passport' }, { method: 'POST', url: '/v1/ship/lane/runs' },
+      { method: 'POST', url: '/v1/ship/releases/:id/credentials' }, { method: 'GET', url: '/v1/ship/freeze' }, { method: 'POST', url: '/v1/agent-runs/check-in' },
+    ]) await expect(authenticateWith(built as never, key, route), `${route.method} ${route.url}`).rejects.toMatchObject({ statusCode: 401 });
   });
 });

@@ -1,6 +1,8 @@
 // Passport
 export const PASSPORT_DEFAULT_TTL_SECONDS = 15 * 60; // 15 minutes
 export const PASSPORT_MAX_TTL_SECONDS = 60 * 60; // 1 hour hard max
+/** The longest a `ship` Passport (the release promoter's, made from its host platform's OIDC token) lives: 15 minutes. */
+export const SHIP_PASSPORT_MAX_TTL_SECONDS = 15 * 60;
 export const PASSPORT_REFRESH_GRACE_SECONDS = 24 * 60 * 60; // 24 hour grace window after expiry
 // A refresh replaces the Passport it came from. The replaced one keeps verifying this long, and a retry of the same
 // refresh inside it answers the same new Passport.
@@ -437,11 +439,18 @@ export {
 // every successful LLM gateway call.
 export {
   LLM_PROVIDER_IDS,
+  PUBLIC_LLM_PROVIDER_IDS,
   type LlmProviderId,
   LLM_GATEWAY_MARKUP_BPS,
   MICROCENTS_PER_CENT,
   ANTHROPIC_PRICING,
   OPENAI_PRICING,
+  GOOGLE_PRICING,
+  BEDROCK_PRICING,
+  BEDROCK_LONG_CONTEXT_PROMPT_TOKENS,
+  BEDROCK_SPEND_CAP_DEFAULT_CENTS,
+  ANTHROPIC_MONTHLY_SPEND_CAP_DEFAULT_CENTS,
+  maximumRates,
   PRICING_FALLBACK,
   lookupModelPricing,
   readAnthropicUsage,

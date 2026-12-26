@@ -1,4 +1,5 @@
 import {
+  PassportInvalidError,
   PassportRevokedError,
   allowDataFromIsSubset,
   constraintsAreSubset,
@@ -23,6 +24,11 @@ export interface VerifyOptions {
    * a client sent: it names an operator the server authenticated.
    */
   operator_checked_active?: string;
+  /**
+   * Set only by the API's bearer authentication, which then lets the Passport reach `/v1/ship/*` and nothing else. Without
+   * it a `ship` Passport verifies nowhere: not at the proxy, not at the credential routes, not at `/v1/passports/verify`.
+   */
+  ship_bearer?: true;
 }
 
 export function passportServiceGrantIsFresh(
@@ -66,6 +72,10 @@ export async function verifyPassportCore(
   // control-flow narrowing does not follow.)
   let record = null as NonNullable<Awaited<ReturnType<PassportRepository['findByJti']>>> | null;
   const claims = await ctx.signer.verify(token);
+  // A ship Passport (the promoter's) is a bearer on the ship routes only; anywhere else it is not a Passport at all.
+  if ((claims.stk.platform_intent === 'ship' || claims.stk.ship) && options?.ship_bearer !== true) {
+    throw new PassportInvalidError();
+  }
   await validateFleet(ctx, claims, allowInternalRoot);
 
   // The signed token is not sufficient for online verification. The owner

@@ -126,6 +126,26 @@ export interface ServiceConnectionHooks {
    * sentinel values thousands of times a day). Absent: none, every decryption goes to the KMS.
    */
   cachedDecryptOperatorIds?: readonly string[];
+  /**
+   * Providers whose credential no ordinary read may decrypt: every retrieve, the proxy, a check, a replacement and a hook's
+   * `credential()` are refused with ReservedCredentialError. Only `ServiceConnectionService.retrieveReservedCredential` reads
+   * one, and only its one caller in the deployment does (a structural test names it). Absent: none is reserved.
+   */
+  reservedProvider?: (provider: string) => boolean;
+  /**
+   * Whether an operator's connection of a provider is held to a spend cap the model gateway counts (Bedrock always, whoever
+   * holds it; Anthropic for an operator the deployment names). Asked with the connection row's own provider, never the service name a caller
+   * wrote. Such a credential is released only to the gateway, after the call's worst case is reserved
+   * (`ServiceConnectionService.retrieveSpendCappedCredential`); every other retrieve refuses it with
+   * SpendCappedCredentialError before the KMS is asked. Absent: no connection is capped.
+   */
+  spendCapped?: (operatorId: string, provider: string) => boolean;
+  /**
+   * Whether an operator may connect a provider the deployment keeps to the operators it names
+   * (`OPERATOR_ONLY_PROVIDERS`: Bedrock). For any other operator such a service does not exist: connecting it is refused
+   * with the NotFoundError of an unknown service before the credential is read or stored. Absent: nobody may.
+   */
+  operatorOnlyProviderAllowed?: (operatorId: string, provider: string) => boolean;
 }
 
 /**

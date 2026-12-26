@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { ForbiddenError, ServiceUnavailableError, StackError, safeErrorSummary } from '@stack/shared';
 import type { Services } from '../config/services.js';
+import { isLanePassportAgent } from './auth.js';
 
 /**
  * An owner acting for one of their agents. The owner's own credential (an API key, a Console session, an OAuth token
@@ -17,7 +18,7 @@ import type { Services } from '../config/services.js';
  *
  * A request that already is an agent's (an agent JWT, a Passport as the bearer) is left as it is.
  */
-export async function adoptPassportAgent(services: Pick<Services, 'passport'>, request: FastifyRequest): Promise<void> {
+export async function adoptPassportAgent(services: Pick<Services, 'passport' | 'agent'>, request: FastifyRequest): Promise<void> {
   if (request.agentId !== undefined) return;
   const token = request.headers['x-passport-token'];
   if (token === undefined) return;
@@ -41,6 +42,8 @@ export async function adoptPassportAgent(services: Pick<Services, 'passport'>, r
   ) {
     throw new ForbiddenError('Passport cannot authorize this action');
   }
+  // The build lane agent's Passport reaches the lane routes only, never by way of an owner's credential.
+  if ((await isLanePassportAgent(services, request, claims)).lane) throw new ForbiddenError('Passport cannot authorize this action');
 
   request.agentId = claims.stk.agent_id;
   request.isAdmin = false;

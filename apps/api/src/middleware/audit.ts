@@ -19,10 +19,10 @@ export function requestActor(request: FastifyRequest): AuditActor {
  */
 export function auditCtx(
   request: FastifyRequest,
-  overrides?: { agent_id?: string; passport_jti?: string },
+  overrides?: { agent_id?: string; passport_jti?: string; trace_id?: string },
 ): AuditContext {
   return {
-    trace_id: request.id ?? ids.session(),
+    trace_id: overrides?.trace_id ?? request.id ?? ids.session(),
     span_id: ids.session(),
     operator_id: request.operatorId ?? 'anonymous',
     agent_id: overrides?.agent_id ?? 'system',

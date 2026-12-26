@@ -701,3 +701,45 @@ describe('ServiceConnectionService connection resolver', () => {
     expect(kms.decrypt).not.toHaveBeenCalled();
   });
 });
+
+describe('a reserved credential (ServiceConnectionHooks.reservedProvider)', () => {
+  const reserved = {
+    id: 'scon_deploy',
+    operator_id: 'op_stack_system',
+    service_id: 'svc_custom',
+    provider: 'custom_fly_deploy_api',
+    status: 'active',
+    credential_version: 1,
+    credential_encrypted: 'sealed',
+    member_id: null,
+  };
+  const isReserved = (provider: string) => provider.startsWith('custom_fly_deploy_');
+
+  it('is refused on every ordinary read, before the KMS is asked', async () => {
+    const { subject, kms } = makeSubject({
+      findConnectionById: vi.fn(async () => reserved),
+      findActiveConnectionByOperatorAndProvider: vi.fn(async () => reserved),
+      findEligibleProxyConnections: vi.fn(async () => [reserved]),
+      findActiveConnectionsByOperatorAndProvider: vi.fn(async () => [reserved]),
+    }, {}, { reservedProvider: isReserved });
+    await expect(subject.retrieveCredential('op_stack_system', 'custom_fly_deploy_api')).rejects.toMatchObject({ name: 'ReservedCredentialError', statusCode: 403 });
+    await expect(subject.retrieveCredentialByConnectionId('op_stack_system', 'scon_deploy')).rejects.toMatchObject({ name: 'ReservedCredentialError' });
+    await expect(subject.retrieveCredentialPinnedByConnectionId('op_stack_system', 'scon_deploy', 1)).rejects.toMatchObject({ name: 'ReservedCredentialError' });
+    await expect(subject.currentCredential(reserved)).rejects.toMatchObject({ name: 'ReservedCredentialError' });
+    expect(kms.decrypt).not.toHaveBeenCalled();
+  });
+
+  it('is read by retrieveReservedCredential only, which refuses anything not reserved', async () => {
+    const { subject, kms } = makeSubject({
+      findActiveConnectionByOperatorAndProvider: vi.fn(async (_op: string, provider: string) => (provider === reserved.provider ? reserved : { ...reserved, provider })),
+    }, {}, { reservedProvider: isReserved });
+    await expect(subject.retrieveReservedCredential('op_stack_system', 'custom_fly_deploy_api')).resolves.toEqual({ credential: 'decrypted-secret' });
+    expect(kms.decrypt).toHaveBeenCalledWith('sealed', { operator_id: 'op_stack_system', provider: 'custom_fly_deploy_api' });
+    await expect(subject.retrieveReservedCredential('op_stack_system', 'custom_orgo')).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('with no reserved providers, the reserved read refuses everything', async () => {
+    const { subject } = makeSubject({ findActiveConnectionByOperatorAndProvider: vi.fn(async () => reserved) });
+    await expect(subject.retrieveReservedCredential('op_stack_system', 'custom_fly_deploy_api')).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
