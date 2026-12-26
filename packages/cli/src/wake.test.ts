@@ -107,6 +107,10 @@ describe('wake CLI', () => {
       ['PUT', '/v1/agents/agt_1/wake/schedules/wsc_1', { body: { ...body, run: null } }],
       ['PUT', '/v1/agents/agt_1/wake/schedules/wsc_1', { body }],
     ]);
+    await cmdWake(['schedule-add', 'agt_1', ...base, '--workspace', 'wsp_1', '--run', 'node visit.mjs', '--on-events', '--stack-access']);
+    expect(calls().at(-1)).toEqual(['POST', '/v1/agents/agt_1/wake/schedules', { body: { ...body, run: { workspace_id: 'wsp_1', command: 'node visit.mjs', on_events: true, stack_access: true } } }]);
+    await expect(cmdWake(['schedule-add', 'agt_1', ...base, '--on-events'])).rejects.toThrow(/--run <command> and --workspace <id>/);
+    await expect(cmdWake(['schedule-update', 'agt_1', 'wsc_1', ...base, '--no-run', '--stack-access'])).rejects.toThrow(/--no-run/);
     await expect(cmdWake(['schedule-add', 'agt_1', ...base, '--run', 'node visit.mjs'])).rejects.toThrow(/--run <command> and --workspace <id>/);
     await expect(cmdWake(['schedule-update', 'agt_1', 'wsc_1', ...base, '--no-run', '--run', 'x', '--workspace', 'wsp_1'])).rejects.toThrow(/--no-run/);
   });

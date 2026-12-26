@@ -1137,6 +1137,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         notes: [
           '[--time-zone <zone|none>] [--disabled] [--file <schedule.json>]',
           "[--run <command> --workspace <id> [--cwd <folder>]] (switch the agent's computer on at each fire and start the command there)",
+          '[--on-events] (with --run: also start it when a message, a payment, a decision or anything else wakes the agent)',
+          '[--stack-access] (with --run: sign each run in as the agent, until the command ends)',
         ],
       },
       {

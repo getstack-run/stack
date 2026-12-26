@@ -370,7 +370,7 @@ cannot drift. Prefix each command with `npx @getstackrun/cli`.
 | `wake rule-update <rule-id> --name <name> --source <source>` | Replace a rule<br>`(same options as rule-add)` |
 | `wake rule-delete <rule-id>` | Remove a rule |
 | `wake schedules <agent>` | List an agent's schedules, with their next fire |
-| `wake schedule-add <agent> --name <name> --cron <expression> --task <text>` | Wake the agent on a cron schedule, five fields, in its time zone; no more often than every 5 minutes<br>`[--time-zone <zone\|none>] [--disabled] [--file <schedule.json>]`<br>`[--run <command> --workspace <id> [--cwd <folder>]] (switch the agent's computer on at each fire and start the command there)` |
+| `wake schedule-add <agent> --name <name> --cron <expression> --task <text>` | Wake the agent on a cron schedule, five fields, in its time zone; no more often than every 5 minutes<br>`[--time-zone <zone\|none>] [--disabled] [--file <schedule.json>]`<br>`[--run <command> --workspace <id> [--cwd <folder>]] (switch the agent's computer on at each fire and start the command there)`<br>`[--on-events] (with --run: also start it when a message, a payment, a decision or anything else wakes the agent)`<br>`[--stack-access] (with --run: sign each run in as the agent, until the command ends)` |
 | `wake schedule-update <agent> <schedule-id> --name <name> --cron <expression> --task <text>` | Replace a schedule; what it runs stays unless --run or --no-run is given |
 | `wake schedule-delete <agent> <schedule-id>` | Remove a schedule |
 | `wake rotate-secret <agent>` | Replace the agent's webhook signing secret and print the new one once; the old one works for 24 hours more<br>`(store the secret when it is printed: it is not shown again)` |

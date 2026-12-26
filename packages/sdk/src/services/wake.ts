@@ -139,10 +139,20 @@ export interface WakeRule {
 export interface WakeScheduleRun {
   /** One of the agent's own account's workspaces. */
   workspace_id: string;
-  /** Runs without STACK access of its own and gets the schedule's task as STACK_WAKE_TASK. Put no key in it. */
+  /** Gets the task as STACK_WAKE_TASK, what woke the agent as STACK_WAKE_SOURCE and the wake's id as STACK_WAKE_ID. Put no key in it. */
   command: string;
   /** The folder it runs in. */
   cwd?: string;
+  /**
+   * Also start it when anything else wakes the agent: a message, a payment, a decision (a call that rings and another
+   * schedule do not). One that comes while the command runs starts it again when it has ended.
+   */
+  on_events?: boolean;
+  /**
+   * Give each run a Passport of the agent's own as STACK_PASSPORT, revoked when the command ends. An agent that asks for this
+   * for itself always waits for the owner's yes.
+   */
+  stack_access?: boolean;
 }
 
 /**
@@ -186,7 +196,7 @@ export interface WakeSchedule {
   task: string;
   enabled: boolean;
   /** What it runs on the agent's computer; null when it only wakes the agent. */
-  run: { workspace_id: string; command: string; cwd: string | null } | null;
+  run: { workspace_id: string; command: string; cwd: string | null; on_events: boolean; stack_access: boolean } | null;
   /** How the last command went; null when none has run. */
   last_run: WakeScheduleLastRun | null;
   next_fire_at: string | null;

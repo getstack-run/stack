@@ -36,6 +36,21 @@ const RevokePassportBody = z.object({
   reason: z.string().nullish(),
 });
 const RevokeReasonBody = z.object({ reason: z.string().nullish() });
+
+/**
+ * Tells whoever acts for an agent without a Passport that the agent's, or every agent's, are being revoked. Before the
+ * revocation, so nothing it starts in between gets a new one. A failure never holds the revocation up: the function returned,
+ * called after it, tells them again.
+ */
+async function tellRevoked(services: Services, event: { operatorId: string; agentId: string | null }): Promise<() => Promise<void>> {
+  const tell = async () => {
+    for (const hook of services.registries.passportsRevoked.list()) await hook(event);
+  };
+  const told = await tell().then(() => true, () => false);
+  return async () => {
+    if (!told) await tell();
+  };
+}
 // `limit`, `after` and `view` ask for a page of summaries (or full records) with a cursor, for a reader that cannot afford every
 // Passport (the MCP tool); with none of them the route answers the whole list as ever.
 const ActivePassportsQuery = z.object({
@@ -444,6 +459,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
       // Verify the caller owns the agent before revoking its passports
       await services.agent.getById(request.params.agentId, request.operatorId);
 
+      const told = await tellRevoked(services, { operatorId: request.operatorId, agentId: request.params.agentId });
       const result = await services.passport.revokeAllForAgent(
         request.params.agentId,
         reason ?? 'Bulk revoke by operator',
@@ -456,7 +472,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
         outcome: 'success',
         duration_ms: Date.now() - start,
       });
-      for (const hook of services.registries.passportsRevoked.list()) await hook({ operatorId: request.operatorId, agentId: request.params.agentId });
+      await told();
 
       return { success: true, revoked_count: result.revoked_count };
     },
@@ -494,6 +510,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
     const input = RevokeAllInput.parse(request.body);
     const start = Date.now();
 
+    const told = await tellRevoked(services, { operatorId: request.operatorId, agentId: null });
     const result = await services.passport.revokeAllForOperator(
       request.operatorId,
       input.reason ?? 'Emergency revoke all',
@@ -506,7 +523,7 @@ export function registerPassportRoutes(app: FastifyInstance, services: Services)
       outcome: 'success',
       duration_ms: Date.now() - start,
     });
-    for (const hook of services.registries.passportsRevoked.list()) await hook({ operatorId: request.operatorId, agentId: null });
+    await told();
 
     return { success: true, revoked_count: result.revoked_count };
   });

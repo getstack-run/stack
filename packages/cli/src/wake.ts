@@ -152,12 +152,20 @@ function scheduleBody(args: string[]): Record<string, unknown> {
   const command = flag(args, '--run');
   const workspace = flag(args, '--workspace');
   const cwd = flag(args, '--cwd');
+  const onEvents = takeSwitch(args, '--on-events');
+  const stackAccess = takeSwitch(args, '--stack-access');
+  const runs = command !== undefined || workspace !== undefined || cwd !== undefined || onEvents || stackAccess;
   if (takeSwitch(args, '--no-run')) {
-    if (command !== undefined || workspace !== undefined || cwd !== undefined) throw new Error('Invalid input: --no-run removes the command, so it takes no --run, --workspace or --cwd');
+    if (runs) throw new Error('Invalid input: --no-run removes the command, so it takes no --run, --workspace, --cwd, --on-events or --stack-access');
     body['run'] = null;
-  } else if (command !== undefined || workspace !== undefined || cwd !== undefined) {
+  } else if (runs) {
     if (command === undefined || workspace === undefined) throw new Error('Invalid input: a schedule that runs a command needs both --run <command> and --workspace <id>');
-    body['run'] = { workspace_id: workspace, command, ...(cwd === undefined ? {} : { cwd }) };
+    body['run'] = {
+      workspace_id: workspace, command,
+      ...(cwd === undefined ? {} : { cwd }),
+      ...(onEvents ? { on_events: true } : {}),
+      ...(stackAccess ? { stack_access: true } : {}),
+    };
   }
   for (const key of ['name', 'cron', 'task']) {
     if (typeof body[key] !== 'string') throw new Error(`Invalid input: a schedule needs --${key} (or "${key}" in --file)`);
