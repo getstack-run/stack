@@ -116,12 +116,12 @@ describe('the operator sign-in file', () => {
       await writeCredentialsFile(CREDENTIALS);
       await writeFile(lockPath(), '999');
       let ran = false;
-      const attempt = withCredentialsLock(async () => { ran = true; }, { timeoutMs: 300, retakeMs: 2_000, refreshTokenSeen: CREDENTIALS.refresh_token });
-      // The holder renews, then lets go, after the first wait is over.
-      setTimeout(() => {
-        void writeCredentialsFile({ ...CREDENTIALS, refresh_token: 'refresh-two' }).then(() => setTimeout(() => void rm(lockPath()), 200));
-      }, 150);
-      await attempt;
+      const attempt = withCredentialsLock(async () => { ran = true; }, { timeoutMs: 1_000, retakeMs: 10_000, refreshTokenSeen: CREDENTIALS.refresh_token });
+      // The holder renews during the first wait and lets go after it. The margins are wide because a busy machine can take
+      // hundreds of milliseconds over one small write.
+      const renewed = writeCredentialsFile({ ...CREDENTIALS, refresh_token: 'refresh-two' });
+      setTimeout(() => void rm(lockPath()), 1_300);
+      await Promise.all([attempt, renewed]);
       expect(ran).toBe(true);
 
       // With the file unchanged, there is no second chance.

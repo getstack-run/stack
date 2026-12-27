@@ -122,6 +122,11 @@ export interface MissionSpendSource {
    * it spends, so the Mission's cost cap does not apply to it.
    */
   governedByAccountBudget(missionId: string): Promise<boolean>;
+  /**
+   * For an agent account's standing Mission, what this month's budget has counted (settled and reserved) and the budget
+   * itself: the numbers the ledger enforces, for the usage read. Null for any other Mission.
+   */
+  accountBudget?(missionId: string): Promise<{ usedCents: number; limitCents: number | null } | null>;
 }
 
 /** No wallet, no wallet spend, and no accounts: the engine adds the LLM usage it records itself, as it always did. */

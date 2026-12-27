@@ -326,18 +326,25 @@ export async function getCapUsage(deps: MissionServiceDeps, missionId: string): 
   actions_per_service: { used: Record<string, number>; limits: Record<string, number> };
   concurrent_intents: { used: number; limit: number | null };
   duration_seconds: { used: number; limit: number | null };
-  /** For a money cap of one day, what today has spent in the Mission's time zone. */
-  coverage_cents: { used: number; limit: number | null; period: 'mission' | 'day' };
+  /**
+   * For a money cap of one day, what today has spent in the Mission's time zone. For an agent account's standing
+   * Mission, what this month has spent of the account's monthly budget: the limit that governs it.
+   */
+  coverage_cents: { used: number; limit: number | null; period: 'mission' | 'day' | 'month' };
   dropoff_bytes: { used: number; limit: number | null };
 } | null> {
   const mission = await findById(deps, missionId);
   if (!mission) return null;
-  const [claimActions, claimActionsByService, inflightUsed, coverageSpend, dropoffUsed] =
+  const accountBudget = await deps.missionSpend?.accountBudget?.(missionId);
+  const [claimActions, claimActionsByService, inflightUsed, coverage, dropoffUsed] =
     await Promise.all([
       deps.repo.countIntentsByMissionId(missionId),
       deps.repo.countIntentsByMissionIdGroupedByService(missionId),
       deps.repo.countInflightIntentsByMissionId(missionId),
-      sumCoverageSpend(deps, mission.operator_id, missionId, undefined, coverageWindowStart(mission)),
+      accountBudget
+        ? { used: accountBudget.usedCents, limit: accountBudget.limitCents, period: 'month' as const }
+        : sumCoverageSpend(deps, mission.operator_id, missionId, undefined, coverageWindowStart(mission))
+            .then(({ usedCents }) => ({ used: usedCents, limit: mission.coverage_cap_cents, period: mission.coverage_cap_period })),
       deps.repo.sumDropoffBytesByMission(missionId),
     ]);
   // An agent account's actions are counted when the gate admits them (see checkGate): the bar reads the
@@ -373,7 +380,7 @@ export async function getCapUsage(deps: MissionServiceDeps, missionId: string): 
     },
     concurrent_intents: { used: inflightUsed, limit: mission.max_concurrent_intents },
     duration_seconds: { used: durationSecondsUsed, limit: mission.max_duration_seconds },
-    coverage_cents: { used: coverageSpend.usedCents, limit: mission.coverage_cap_cents, period: mission.coverage_cap_period },
+    coverage_cents: coverage,
     dropoff_bytes: { used: dropoffUsed, limit: mission.max_dropoff_bytes },
   };
 }
