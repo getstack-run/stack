@@ -2,6 +2,10 @@
 
 This specification follows semantic versioning. Support for another network, asset or x402 scheme is a minor version: a client picks the entry of `accepts` it can pay and ignores the rest.
 
+## 1.0.1 - 2026-12-27
+
+The body of a `402` is the same JSON as the `PAYMENT-REQUIRED` header, as agent sites have always sent it. The text and the table of answers said it was the empty object. Nothing on the wire changed.
+
 ## 1.0.0 - 2026-10-24
 
 Initial public release. What a paying client sees and sends on an agent site's priced path, and what the site answers.

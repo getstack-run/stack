@@ -10,7 +10,7 @@ describe('shutdown', () => {
     const shutdown = source.slice(source.indexOf('const shutdown = async'));
     const lease = shutdown.indexOf('leader.stop()');
     expect(lease).toBeGreaterThan(-1);
-    expect(lease).toBeLessThan(shutdown.indexOf('await app.close()'));
+    expect(lease).toBeLessThan(shutdown.indexOf('app.close()'));
     expect(lease).toBeLessThan(shutdown.indexOf('await stopHostedRunners()'));
   });
 });

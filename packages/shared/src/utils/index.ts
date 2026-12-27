@@ -38,6 +38,7 @@ export {
   type ProviderName,
 } from './provider-wait.js';
 export { STARTUP_CONFIG_SETTINGS, STARTUP_REASON_CODES, StartupReasonError, startupReason, type StartupConfigSetting, type StartupReason, type StartupReasonCode } from './startup-reason.js';
+export { HTTP_DRAIN_MS, closeAfterRequests } from './http-drain.js';
 export { WATCHDOG_FEED_EVERY_MS, WATCHDOG_STALE_MS, startProcessWatchdog, watchdogLine, type ProcessWatchdog, type ProcessWatchdogOptions } from './process-watchdog.js';
 export {
   JOB_FAILED_CODE,

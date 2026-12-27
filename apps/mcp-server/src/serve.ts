@@ -1,7 +1,7 @@
 // Sentry init - must precede other imports.
 import * as Sentry from '@sentry/node';
 import './secret-files.js';
-import { assertEngineEntryAllowed, installSafeConsoleTelemetry, safeSentryRelease, sanitizeSentryEvent, sentryEnvironment } from '@stack/shared';
+import { HTTP_DRAIN_MS, assertEngineEntryAllowed, installSafeConsoleTelemetry, safeSentryRelease, sanitizeSentryEvent, sentryEnvironment } from '@stack/shared';
 
 installSafeConsoleTelemetry();
 const sentryDsn = process.env['SENTRY_DSN'];
@@ -60,7 +60,7 @@ export async function startMcpServe(extension: McpServeExtension | null): Promis
   const shutdown = async () => {
     console.log('MCP server shutting down...');
     try {
-      await server.close();
+      await server.close({ drainMs: HTTP_DRAIN_MS });
       process.exit(0);
     } catch {
       console.error('[mcp-server] shutdown failed: diagnostic details suppressed.');

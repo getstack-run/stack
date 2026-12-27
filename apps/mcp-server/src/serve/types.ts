@@ -191,7 +191,8 @@ export interface StackMcpHttpServerOptions {
 export interface StackMcpHttpServer {
   httpServer: Server;
   listen(port: number, host: string): Promise<void>;
-  close(): Promise<void>;
+  /** Stops the server. With `drainMs` it first lets the requests in progress finish, for at most that long; without it they are cut. */
+  close(options?: { drainMs?: number }): Promise<void>;
   pruneIdleSessions(): Promise<void>;
   sessionCount(): number;
 }

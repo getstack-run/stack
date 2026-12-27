@@ -1,7 +1,7 @@
 # STACK Agent Site Payments (x402)
 
 **Specification:** STACK Agent Site Payments (x402)
-**Version:** 1.0.0
+**Version:** 1.0.1
 **Status:** Stable
 **Licence:** Apache-2.0
 
@@ -34,10 +34,10 @@ content-type: application/json; charset=utf-8
 cache-control: no-store
 payment-required: <base64 of the JSON below>
 
-{}
+<the same JSON>
 ```
 
-The body is the empty JSON object. The `PAYMENT-REQUIRED` header decodes to:
+The body is the JSON that the `PAYMENT-REQUIRED` header decodes to, so a client that reads only the body can pay:
 
 ```json
 {
@@ -112,8 +112,8 @@ The site MUST NOT serve the page for a payment that failed any step, and MUST NO
 
 | Situation | Status | Header | Body |
 |---|---|---|---|
-| No payment header | `402` | `PAYMENT-REQUIRED` with the error of section 3 | `{}` |
-| A payment that failed a check of section 5 | `402` | `PAYMENT-REQUIRED` with `error` set | `{}` |
+| No payment header | `402` | `PAYMENT-REQUIRED` with the error of section 3 | the same JSON as the header |
+| A payment that failed a check of section 5 | `402` | `PAYMENT-REQUIRED` with `error` set | the same JSON as the header |
 | Payment verified and the page served, then settled | the page's own status (`2xx`) | `PAYMENT-RESPONSE` | the page |
 | Payment verified, the page answered with another status | that status | none | that page; nothing is settled |
 | Settlement failed or not finished | `402` or `503` | `PAYMENT-RESPONSE` with `success: false` | `{"error": "<reason>"}` |

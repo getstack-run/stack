@@ -19,7 +19,7 @@ The specifications are licensed under the Apache License 2.0 (see [LICENSING.md]
 | [STACK Webhooks](webhooks/SPEC.md) | 2.0.0 | [changelog](webhooks/CHANGELOG.md) |
 | [STACK Authority Receiver Protocol](authority-receiver/SPEC.md) | 1.0.0 | [changelog](authority-receiver/CHANGELOG.md) |
 | [STACK Wallet Payment Relay](wallet-relay/SPEC.md) | 1.1.0 | [changelog](wallet-relay/CHANGELOG.md) |
-| [STACK Agent Site Payments (x402)](agent-site-payments/SPEC.md) | 1.0.0 | [changelog](agent-site-payments/CHANGELOG.md) |
+| [STACK Agent Site Payments (x402)](agent-site-payments/SPEC.md) | 1.0.1 | [changelog](agent-site-payments/CHANGELOG.md) |
 | [STACK REST API](rest-api/SPEC.md) | 2.4.1 | [changelog](rest-api/CHANGELOG.md) |
 | [STACK Credentials Files](credentials-files/SPEC.md) | 1.1.0 | [changelog](credentials-files/CHANGELOG.md) |
 | [STACK Web Bot Auth Profile](web-bot-auth/SPEC.md) | 1.1.0 | [changelog](web-bot-auth/CHANGELOG.md) |

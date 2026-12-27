@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/node';
 import { createServer } from 'node:http';
-import { HTTP_MAX_HEADER_BYTES, STAGING_ROBOTS_TAG } from '@stack/shared';
+import { HTTP_MAX_HEADER_BYTES, STAGING_ROBOTS_TAG, closeAfterRequests } from '@stack/shared';
 import { sendInternalError } from './responses.js';
 import { createAuthContextCache } from './auth-cache.js';
 import { createHttpRequestHandler } from './request-handler.js';
@@ -15,6 +15,8 @@ import type { StackMcpHttpServer, StackMcpHttpServerOptions } from './types.js';
 const PROXY_IDLE_MS = 60_000;
 /** The server keeps an idle connection open for longer than the proxy does. */
 const KEEP_ALIVE_TIMEOUT_MS = PROXY_IDLE_MS + 5_000;
+/** Once the requests in progress were waited for and the sessions are closed, what still holds a connection is cut this soon. */
+const CUT_AFTER_DRAIN_MS = 3_000;
 
 /**
  * Wire the settings, the session registry and the request handler into one
@@ -38,7 +40,17 @@ export function createStackMcpHttpServer(
   const handleHttpRequest = createHttpRequestHandler(settings, registry, extension, { authCache, toolPieces, groupsMemory });
 
   // Request headers up to the size STACK's API reads, so nothing a client sends the API is refused here first.
+  let requestsInProgress = 0;
+  let onRequestsDone: (() => void) | null = null;
   const httpServer = createServer({ maxHeaderSize: HTTP_MAX_HEADER_BYTES }, (req, res) => {
+    // A GET is a client listening for events: it never ends by itself, so a stop does not wait for it.
+    if (req.method !== 'GET') {
+      requestsInProgress += 1;
+      res.once('close', () => {
+        requestsInProgress -= 1;
+        if (requestsInProgress === 0) onRequestsDone?.();
+      });
+    }
     res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -94,16 +106,28 @@ export function createStackMcpHttpServer(
         });
       });
     },
-    async close() {
+    async close({ drainMs = 0 } = {}) {
       clearInterval(sweepTimer);
+      const stopped = httpServer.listening
+        ? new Promise<void>((resolve, reject) => {
+          httpServer.close((error) => error ? reject(error) : resolve());
+        })
+        : null;
+      // Handled below; a failure while the requests are waited for must not count as an unhandled one.
+      stopped?.catch(() => undefined);
+      if (drainMs > 0 && requestsInProgress > 0) {
+        await new Promise<void>((resolve) => {
+          const deadline = setTimeout(resolve, drainMs);
+          onRequestsDone = () => { clearTimeout(deadline); resolve(); };
+        });
+      }
       await (await extensionWork)?.();
       const entries = [...transports.values()];
       transports.clear();
       await closeEntries(entries);
-      if (!httpServer.listening) return;
-      await new Promise<void>((resolve, reject) => {
-        httpServer.close((error) => error ? reject(error) : resolve());
-      });
+      if (!stopped) return;
+      if (drainMs > 0) await closeAfterRequests(httpServer, () => stopped, CUT_AFTER_DRAIN_MS);
+      else await stopped;
     },
     pruneIdleSessions,
     sessionCount: () => transports.size,

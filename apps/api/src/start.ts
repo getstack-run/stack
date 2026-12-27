@@ -8,6 +8,7 @@ import { isExpectedApiError } from './lib/expected-error.js';
 import { API_HTTP_OPTIONS } from './lib/http-options.js';
 import { clientAddressServerFactory } from './lib/client-address.js';
 import {
+  closeAfterRequests,
   installSafeConsoleTelemetry,
   registerSafeRouteTemplate,
   safeErrorSummary,
@@ -580,7 +581,7 @@ async function listenAndRun<H extends object = object>(
     stopLicenceCheck();
     stopNetworkRules();
     stopSiem();
-    await app.close();
+    if (!(await closeAfterRequests(app.server, () => app.close()))) console.error('[shutdown] requests still running at the deadline were cut');
     await stopHostedRunners();
     // Deferred L3 verdicts (non enforced modes) are recorded after
     // their request was answered. Give them a bounded window so a deploy does
