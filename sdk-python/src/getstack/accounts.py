@@ -1472,8 +1472,10 @@ class AccountsService(_Base):
         to shape an account and still works: it also leaves out browser, making and workspace.
         Opens at once, with no approval. ``monthly_budget_cents`` is an optional per-agent limit and needs
         controls (``BUDGET_NEEDS_CONTROLS`` otherwise); without it prepaid credit is the limit.
-        ``inbox={"domain": ...}`` puts the inbox on one of your own verified mail domains. Opening needs
-        the platform subscription trialing or active (``PLATFORM_SUBSCRIPTION_REQUIRED`` otherwise).
+        ``inbox={"name": "anna"}`` chooses the name in front of the @ (``INBOX_NAME_TAKEN`` carries free ones in
+        ``details["suggestions"]``; it cannot be changed later), and ``inbox={"domain": ...}`` puts the inbox on one of
+        your own verified mail domains. Opening needs the platform subscription trialing or active
+        (``PLATFORM_SUBSCRIPTION_REQUIRED`` otherwise).
         ``idempotency_key`` (8 to 128 characters) is required; a retry with the same key and request returns
         the same account. ``governance_approval_id`` is still sent when given, for older callers.
         """

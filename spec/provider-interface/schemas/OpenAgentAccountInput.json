@@ -79,16 +79,21 @@
     "inbox": {
       "type": "object",
       "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 30,
+          "pattern": "^[a-z0-9]+(?:[.-][a-z0-9]+)*$",
+          "description": "The name in front of the @, such as anna for anna@mail.example.com: 3 to 30 letters and digits, with single dots or hyphens between them. The first to ask gets it (INBOX_NAME_TAKEN otherwise, with free ones in suggestions), and it cannot be changed later. Left out, STACK makes one from the agent name and eight random characters."
+        },
         "domain": {
           "type": "string",
           "minLength": 4,
           "maxLength": 253,
-          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$",
+          "description": "The customer's own verified mail domain (stack_connect_mail_domain). Left out, the inbox is on STACK's shared domain."
         }
       },
-      "required": [
-        "domain"
-      ],
       "additionalProperties": false
     },
     "pieces": {

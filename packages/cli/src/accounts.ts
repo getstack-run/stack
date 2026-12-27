@@ -483,7 +483,10 @@ export async function cmdAccounts(argv: string[]): Promise<void> {
     if (!ADDABLE_PIECES.includes(piece)) throw new Error(`--piece must be one of ${ADDABLE_PIECES.join(', ')}`);
     const domain = flag(args, '--domain');
     const file = flag(args, '--file');
+    const inboxName = flag(args, '--inbox-name');
     if (domain !== undefined && piece !== 'inbox') throw new Error('--domain belongs to the inbox piece');
+    if (inboxName !== undefined && piece !== 'inbox') throw new Error('--inbox-name belongs to the inbox piece');
+    const inbox = { ...(inboxName !== undefined ? { name: inboxName } : {}), ...(domain !== undefined ? { domain } : {}) };
     if (file !== undefined && piece !== 'phone' && piece !== 'wallet') throw new Error('--file (the options) belongs to the phone and wallet pieces');
     const fileOptions = file !== undefined ? readJsonObjectFile(file) : undefined;
     const phoneFlags = piece === 'phone' ? phoneOptionsFromFlags(args, fileOptions) : undefined;
@@ -491,7 +494,7 @@ export async function cmdAccounts(argv: string[]): Promise<void> {
       throw new Error('--phone-kind, --country and --area-code belong to the phone piece');
     }
     const options = phoneFlags ?? fileOptions;
-    const body = { piece, ...(domain !== undefined ? { inbox: { domain } } : {}), ...(options !== undefined ? { [piece]: options } : {}) };
+    const body = { piece, ...(Object.keys(inbox).length > 0 ? { inbox } : {}), ...(options !== undefined ? { [piece]: options } : {}) };
     return printJson(await api('POST', `${path}/pieces`, { body, headers: { 'Idempotency-Key': key } }));
   }
 

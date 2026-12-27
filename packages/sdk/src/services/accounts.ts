@@ -37,6 +37,19 @@ export interface AgentKeyChallenge {
   expires_in: number;
 }
 
+/** What an inbox is opened with: a `name`, a `domain` or both. */
+export interface AgentAccountInboxOptions {
+  /**
+   * The name in front of the @, such as `anna` for anna@mail.example.com: 3 to 30 letters and digits, with single dots or
+   * hyphens between them. The first to ask gets it: 409 `INBOX_NAME_TAKEN` otherwise, with free names in
+   * `details.suggestions`. On the shared domain a name that reads as STACK's or a well-known company's is refused (422
+   * `INBOX_NAME_NOT_ALLOWED`). It cannot be changed later. Left out, one is made from the agent's name and eight characters.
+   */
+  name?: string;
+  /** One of your own verified mail domains instead of the shared agent domain. */
+  domain?: string;
+}
+
 export interface OpenAgentAccountInput {
   name: string;
   description?: string;
@@ -55,8 +68,8 @@ export interface OpenAgentAccountInput {
    * STACK sets no maximum. Set or change them later with `accounts.wallet.setCaps`.
    */
   wallet?: { agent_public_key: string; per_payment_cap_usdc?: number; daily_cap_usdc?: number };
-  /** The inbox on one of your own verified mail domains instead of the shared agent domain. */
-  inbox?: { domain: string };
+  /** The inbox's own name, your own verified mail domain for it, or both. */
+  inbox?: AgentAccountInboxOptions;
   /** Pieces to open with the account besides the standing ones (passport, models, tools, browser, making, workspace); none is made unless named, or implied by `inbox`, `phone` or `wallet`. */
   pieces?: Array<'inbox' | 'phone' | 'card' | 'wallet'>;
   /**
@@ -70,7 +83,7 @@ export interface OpenAgentAccountInput {
 
 /** A piece added to an account that is open (the normal way to get an inbox, a phone number, a card or a wallet after opening): the options are those of `OpenAgentAccountInput` for that piece. */
 export type AddAccountPieceInput =
-  | { piece: 'inbox'; inbox?: { domain: string } }
+  | { piece: 'inbox'; inbox?: AgentAccountInboxOptions }
   | { piece: 'phone'; phone?: NonNullable<OpenAgentAccountInput['phone']> }
   | { piece: 'wallet'; wallet: NonNullable<OpenAgentAccountInput['wallet']> }
   | { piece: 'browser' | 'card' | 'making' | 'workspace' };

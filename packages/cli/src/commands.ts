@@ -864,7 +864,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         usage: 'account add-piece <id> --piece inbox|phone|browser|card|wallet|making|workspace --idempotency-key <key>',
         summary: 'Add a piece to the account (an inbox, phone, card or wallet is made only when asked for); the same checks and charges as opening it, and a retry with the same key is the same add',
         notes: [
-          '[--domain <own verified mail domain>] (inbox) [--file options.json] (phone or wallet options, as in the open request) (owner or admin)',
+          '[--inbox-name <name>] (inbox: the name in front of the @; left out, one is made from the agent name) [--domain <own verified mail domain>] (inbox) [--file options.json] (phone or wallet options, as in the open request) (owner or admin)',
           '[--phone-kind twilio_local|twilio_toll_free|agentphone] [--country US|CA] [--area-code <3 digits>] (phone: the kind a refusal named; an AgentPhone number reaches what its kind reaches, see account get: phone_numbers[].reaches)',
           "(a phone number that is not the plan's one free Twilio local number in the US is charged to the wallet every month and its first month is paid before it is bought, or the add is refused INSUFFICIENT_BALANCE with the price)",
         ],

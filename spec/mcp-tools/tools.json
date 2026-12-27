@@ -1,7 +1,7 @@
 {
   "spec": "stack-mcp-tools",
-  "tool_count": 435,
-  "directory_tool_count": 434,
+  "tool_count": 438,
+  "directory_tool_count": 437,
   "tools": [
     {
       "name": "stack_acknowledge_wake",
@@ -517,8 +517,8 @@
     {
       "name": "stack_add_account_piece",
       "title": "Add piece to agent account",
-      "description": "Add one piece (inbox, phone, card, wallet, browser, making or workspace) to an agent account: the normal way it gets an inbox, phone number, card or wallet. Options and charges as in stack_open_account: an inbox needs a verified own domain when inbox.domain is given, and an inbox beyond the one included needs the wallet to hold its first month (INSUFFICIENT_BALANCE otherwise); a phone number waits for a qualifying top-up, and any number that is not the plan's one free Twilio local number in the US needs the wallet to hold its first month, at the price of its kind (INSUFFICIENT_BALANCE with that price otherwise; phone.kind is twilio_local, twilio_toll_free or agentphone, as the refusal that sent you here named it; agentphone is refused NOT_CONFIGURED while STACK has no AgentPhone key); a wallet needs wallet.agent_public_key, the public half of a P-256 key (not secp256k1) the agent generated: its 65-byte uncompressed point in base64. The owner or an admin. Its own agent may ask too: done at once under trust_agents, approved by the owner in chat under ask_first. Give reason; the owner sees it. Not metered as an action. A repeated call with the same idempotency key and request returns the account; a piece the account already has (in any state) is a 409, except a phone (an account holds any number of numbers) and a wallet that failed before it was made, and so is a closed account. Returns the account with its pieces' states.",
-      "directory_description": "Add one piece (inbox, phone, card, wallet, browser, making or workspace) to an agent account: the normal way it gets an inbox, phone number, card or wallet. Options and charges as in stack_open_account: an inbox needs a verified own domain when inbox.domain is given, and an inbox beyond the one included needs the wallet to hold its first month (INSUFFICIENT_BALANCE otherwise); a phone number waits for a qualifying top-up, and any number that is not the plan's one free Twilio local number in the US needs the wallet to hold its first month, at the price of its kind (INSUFFICIENT_BALANCE with that price otherwise; phone.kind is twilio_local, twilio_toll_free or agentphone, as the refusal that sent you here named it; agentphone is refused NOT_CONFIGURED while STACK has no AgentPhone key); a wallet needs wallet.agent_public_key, the public half of a P-256 key (not secp256k1) the agent generated: its 65-byte uncompressed point in base64. The owner or an admin. Its own agent may ask too: done at once under trust_agents, approved by the owner in chat under ask_first. Give reason; the owner sees it. Not metered as an action. A repeated call with the same idempotency key and request returns the account; a piece the account already has (in any state) is a 409, except a phone (an account holds any number of numbers) and a wallet that failed before it was made, and so is a closed account. Returns the account with its pieces' states. STACK asks no person before a piece is added; the piece can start a monthly charge on the customer's STACK balance, and the account admin who makes the call chooses which piece.",
+      "description": "Add one piece (inbox, phone, card, wallet, browser, making or workspace) to an agent account: the normal way it gets an inbox, phone number, card or wallet. Options and charges as in stack_open_account: inbox.name chooses the name in front of the @ (INBOX_NAME_TAKEN carries free ones in suggestions), an inbox needs a verified own domain when inbox.domain is given, and an inbox beyond the one included needs the wallet to hold its first month (INSUFFICIENT_BALANCE otherwise); a phone number waits for a qualifying top-up, and any number that is not the plan's one free Twilio local number in the US needs the wallet to hold its first month, at the price of its kind (INSUFFICIENT_BALANCE with that price otherwise; phone.kind is twilio_local, twilio_toll_free or agentphone, as the refusal that sent you here named it; agentphone is refused NOT_CONFIGURED while STACK has no AgentPhone key); a wallet needs wallet.agent_public_key, the public half of a P-256 key (not secp256k1) the agent generated: its 65-byte uncompressed point in base64. The owner or an admin. Its own agent may ask too: done at once under trust_agents, approved by the owner in chat under ask_first. Give reason; the owner sees it. Not metered as an action. A repeated call with the same idempotency key and request returns the account; a piece the account already has (in any state) is a 409, except a phone (an account holds any number of numbers) and a wallet or an inbox that failed before it was made, and so is a closed account. Returns the account with its pieces' states.",
+      "directory_description": "Add one piece (inbox, phone, card, wallet, browser, making or workspace) to an agent account: the normal way it gets an inbox, phone number, card or wallet. Options and charges as in stack_open_account: inbox.name chooses the name in front of the @ (INBOX_NAME_TAKEN carries free ones in suggestions), an inbox needs a verified own domain when inbox.domain is given, and an inbox beyond the one included needs the wallet to hold its first month (INSUFFICIENT_BALANCE otherwise); a phone number waits for a qualifying top-up, and any number that is not the plan's one free Twilio local number in the US needs the wallet to hold its first month, at the price of its kind (INSUFFICIENT_BALANCE with that price otherwise; phone.kind is twilio_local, twilio_toll_free or agentphone, as the refusal that sent you here named it; agentphone is refused NOT_CONFIGURED while STACK has no AgentPhone key); a wallet needs wallet.agent_public_key, the public half of a P-256 key (not secp256k1) the agent generated: its 65-byte uncompressed point in base64. The owner or an admin. Its own agent may ask too: done at once under trust_agents, approved by the owner in chat under ask_first. Give reason; the owner sees it. Not metered as an action. A repeated call with the same idempotency key and request returns the account; a piece the account already has (in any state) is a 409, except a phone (an account holds any number of numbers) and a wallet or an inbox that failed before it was made, and so is a closed account. Returns the account with its pieces' states. STACK asks no person before a piece is added; the piece can start a monthly charge on the customer's STACK balance, and the account admin who makes the call chooses which piece.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -536,15 +536,20 @@
             "additionalProperties": false,
             "properties": {
               "domain": {
+                "description": "The customer's own verified mail domain (stack_connect_mail_domain). Left out, the inbox is on STACK's shared domain.",
                 "maxLength": 253,
                 "minLength": 4,
                 "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$",
                 "type": "string"
+              },
+              "name": {
+                "description": "The name in front of the @, such as anna for anna@mail.example.com: 3 to 30 letters and digits, with single dots or hyphens between them. The first to ask gets it (INBOX_NAME_TAKEN otherwise, with free ones in suggestions), and it cannot be changed later. Left out, STACK makes one from the agent name and eight random characters.",
+                "maxLength": 30,
+                "minLength": 3,
+                "pattern": "^[a-z0-9]+(?:[.-][a-z0-9]+)*$",
+                "type": "string"
               }
             },
-            "required": [
-              "domain"
-            ],
             "type": "object"
           },
           "phone": {
@@ -3823,6 +3828,46 @@
       "pieces": [
         "workspace"
       ],
+      "on_demand": true
+    },
+    {
+      "name": "stack_connect_mail_domain",
+      "title": "Connect your own email domain",
+      "description": "Connect a mail domain the customer owns, such as mail.example.com, so that agent inboxes can be on it instead of STACK's shared domain, with no daily limit from STACK. Returns the domain's id and the DNS records to publish, each with its type, name, value and priority. The domain can be used once these records are in its DNS and stack_verify_mail_domain reports verified. A subdomain such as mail.example.com leaves the mail of example.com as it is. A verified domain is what inbox.domain of stack_open_account and stack_add_account_piece takes. Connecting the same domain again returns the same records. A domain another STACK customer holds is a 409; one left unverified for 7 days can be connected by another customer. The owner or an admin, at once. An account's own agent may ask too; the owner always approves it in their chat app first. Not metered.",
+      "directory_description": "Connect a mail domain the customer owns, such as mail.example.com, so that agent inboxes can be on it instead of STACK's shared domain, with no daily limit from STACK. Returns the domain's id and the DNS records to publish, each with its type, name, value and priority. The domain can be used once these records are in its DNS and stack_verify_mail_domain reports verified. A subdomain such as mail.example.com leaves the mail of example.com as it is. A verified domain is what inbox.domain of stack_open_account and stack_add_account_piece takes. Connecting the same domain again returns the same records. A domain another STACK customer holds is a 409; one left unverified for 7 days can be connected by another customer. The owner or an admin, at once. An account's own agent may ask too; the owner always approves it in their chat app first. Not metered. STACK asks no person when an owner or admin makes the call; it adds a domain the customer owns, and no inbox moves onto it: one is opened there only when asked for, once the domain's DNS records are published.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "description": "A domain or subdomain the customer owns, such as mail.example.com",
+            "maxLength": 253,
+            "minLength": 4,
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      },
+      "profiles": [
+        "standard",
+        "directory"
+      ],
+      "directory_clients": [
+        "claude",
+        "chatgpt"
+      ],
+      "served_by": "network",
+      "group": "accounts",
+      "audience": "both",
+      "pieces": [],
       "on_demand": true
     },
     {
@@ -11224,6 +11269,33 @@
       "on_demand": true
     },
     {
+      "name": "stack_list_mail_domains",
+      "title": "List your email domains",
+      "description": "List the customer's own mail domains for agent inboxes. Each has its id, domain, status (verified once its DNS records check out), the DNS records to publish (type, name, value, priority), warnings, and claim_expires_at while it is not verified. The records are public by nature. The owner or a member, or an agent with an account of its own. Not metered.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "profiles": [
+        "standard",
+        "directory"
+      ],
+      "directory_clients": [
+        "claude",
+        "chatgpt"
+      ],
+      "served_by": "network",
+      "group": "accounts",
+      "audience": "both",
+      "pieces": [],
+      "on_demand": true
+    },
+    {
       "name": "stack_list_making_orders",
       "title": "List making orders",
       "description": "List the orders of an agent account, newest first. The account's agent (with its Passport) or its operator may read them.",
@@ -12528,7 +12600,7 @@
     {
       "name": "stack_load_tools",
       "title": "Load tools",
-      "description": "Switch on more of STACK's tools for the rest of this session. A session lists only a small set of tools at first; each group below is a set of related tools, and loading a group lists them. A new session starts small again.\nLoading changes nothing in the account and gives no access: every tool still checks its own permissions when it runs, and a session lists only the tools that apply to who is connected and which account pieces are on.\nReturns the tools each group added, by name. A client that does not refresh its tool list when this changes will not show them until it does.\nGroups (tools in each):\nagents (9): register, set up, update, unblock and retire agents\nconnections (16): connect services, give agents access to them, connect links\nmissions (28): passports, missions and their reviews, authority requests, checkpoints\nproxy (9): calls through connected services, intents and their approval\nteam (23): team members, single sign-on, identity checks, workload identities, MCP sessions\ncontrols (27): control policies, the control socket, the trust switch, message access, approvals\nsecurity (20): content scans, security events, detector and PII settings, the audit log, signed records\nnetwork (12): self-hosted installs, their keys and revocations\nnotifications (17): delivery methods, notification rules, inbound webhooks, chat identities\nfleets (12): fleet policies and their members\npartners (11): partner-managed accounts and their release\nwake (13): what starts an agent: its queue, rules, schedules and webhook\naccount-setup (17): open and close agent accounts, pieces, budget, identity, signing keys, the catalogue\nmessaging (21): read, search, send and delete email, SMS and Telegram; do-not-contact lists\ncalls (14): phone calls: place, answer, speak, hang up, voice; blocked callers\ncalendar (19): calendar events, invites and feeds; meetings\nworkspace (18): a machine with a shell and git: run commands, read and write files, use its whole screen, share a link to watch it\nbrowser (13): browse and act on web pages; card checkout\nwallet (13): wallet payments and caps, top-up, usage, LLM spend, models, paid tools, RentAHuman\nfiles (21): drive files, the searchable brain, drop-offs\nwork (18): hand over work between sessions: pick up, notes, to-do items, claimed areas, sets of units and taking them\nmemory (18): the account's memory: add, search, history, undo, entity types\nphysical (30): the postal address and letters; print-on-demand orders\nskills (16): find, invoke, publish and settle skills\nwebsite (19): publish and price a website; payment links and Stripe",
+      "description": "Switch on more of STACK's tools for the rest of this session. A session lists only a small set of tools at first; each group below is a set of related tools, and loading a group lists them. A new session starts small again.\nLoading changes nothing in the account and gives no access: every tool still checks its own permissions when it runs, and a session lists only the tools that apply to who is connected and which account pieces are on.\nReturns the tools each group added, by name. A client that does not refresh its tool list when this changes will not show them until it does.\nGroups (tools in each):\nagents (9): register, set up, update, unblock and retire agents\nconnections (16): connect services, give agents access to them, connect links\nmissions (28): passports, missions and their reviews, authority requests, checkpoints\nproxy (9): calls through connected services, intents and their approval\nteam (23): team members, single sign-on, identity checks, workload identities, MCP sessions\ncontrols (27): control policies, the control socket, the trust switch, message access, approvals\nsecurity (20): content scans, security events, detector and PII settings, the audit log, signed records\nnetwork (12): self-hosted installs, their keys and revocations\nnotifications (17): delivery methods, notification rules, inbound webhooks, chat identities\nfleets (12): fleet policies and their members\npartners (11): partner-managed accounts and their release\nwake (13): what starts an agent: its queue, rules, schedules and webhook\naccount-setup (20): open and close agent accounts, pieces, budget, identity, signing keys, the catalogue\nmessaging (21): read, search, send and delete email, SMS and Telegram; do-not-contact lists\ncalls (14): phone calls: place, answer, speak, hang up, voice; blocked callers\ncalendar (19): calendar events, invites and feeds; meetings\nworkspace (18): a machine with a shell and git: run commands, read and write files, use its whole screen, share a link to watch it\nbrowser (13): browse and act on web pages; card checkout\nwallet (13): wallet payments and caps, top-up, usage, LLM spend, models, paid tools, RentAHuman\nfiles (21): drive files, the searchable brain, drop-offs\nwork (18): hand over work between sessions: pick up, notes, to-do items, claimed areas, sets of units and taking them\nmemory (18): the account's memory: add, search, history, undo, entity types\nphysical (30): the postal address and letters; print-on-demand orders\nskills (16): find, invoke, publish and settle skills\nwebsite (19): publish and price a website; payment links and Stripe",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -13972,15 +14044,20 @@
             "additionalProperties": false,
             "properties": {
               "domain": {
+                "description": "The customer's own verified mail domain (stack_connect_mail_domain). Left out, the inbox is on STACK's shared domain.",
                 "maxLength": 253,
                 "minLength": 4,
                 "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$",
                 "type": "string"
+              },
+              "name": {
+                "description": "The name in front of the @, such as anna for anna@mail.example.com: 3 to 30 letters and digits, with single dots or hyphens between them. The first to ask gets it (INBOX_NAME_TAKEN otherwise, with free ones in suggestions), and it cannot be changed later. Left out, STACK makes one from the agent name and eight random characters.",
+                "maxLength": 30,
+                "minLength": 3,
+                "pattern": "^[a-z0-9]+(?:[.-][a-z0-9]+)*$",
+                "type": "string"
               }
             },
-            "required": [
-              "domain"
-            ],
             "type": "object"
           },
           "monthly_budget_cents": {
@@ -27417,6 +27494,44 @@
       "served_by": "engine",
       "group": "notifications",
       "audience": "owner",
+      "pieces": [],
+      "on_demand": true
+    },
+    {
+      "name": "stack_verify_mail_domain",
+      "title": "Check your email domain",
+      "description": "Have the mail provider check the DNS records of a connected mail domain now. Returns the domain with its status: verified means an inbox can be opened on it; any other status means a record is missing or has not spread yet, and each record's own status says which. A DNS change can take a while to be seen, and a check before that does not find it. The owner or an admin; an account's own agent may ask too, at once under trust_agents, approved by the owner in chat under ask_first. Not metered.",
+      "directory_description": "Have the mail provider check the DNS records of a connected mail domain now. Returns the domain with its status: verified means an inbox can be opened on it; any other status means a record is missing or has not spread yet, and each record's own status says which. A DNS change can take a while to be seen, and a check before that does not find it. The owner or an admin; an account's own agent may ask too, at once under trust_agents, approved by the owner in chat under ask_first. Not metered. STACK asks no person before it runs; the call changes only this account's own records or settings.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "domain_id": {
+            "description": "The id (omd_...) from stack_list_mail_domains or stack_connect_mail_domain",
+            "pattern": "^omd_[A-Za-z0-9_-]{8,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain_id"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      },
+      "profiles": [
+        "standard",
+        "directory"
+      ],
+      "directory_clients": [
+        "claude",
+        "chatgpt"
+      ],
+      "served_by": "network",
+      "group": "accounts",
+      "audience": "both",
       "pieces": [],
       "on_demand": true
     },

@@ -2,7 +2,7 @@
 
 # MCP tool reference
 
-435 tools in the standard profile; 434 of them are also served in the directory profile.
+438 tools in the standard profile; 437 of them are also served in the directory profile.
 Hints: `R` read-only, `D` destructive, `W` open-world (reaches a party outside the caller's account).
 Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the tool to an agent (none is the core); on demand marks a rarely used tool that carries the load-on-demand hint.
 
@@ -64,6 +64,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_computer_screenshot`](#stack_computer_screenshot) | Screenshot computer screen | W | standard, directory | accounts | both | `workspace` | yes |
 | [`stack_computer_scroll`](#stack_computer_scroll) | Scroll computer screen | W | standard, directory | accounts | both | `workspace` | yes |
 | [`stack_computer_type`](#stack_computer_type) | Type on computer screen | DW | standard, directory | accounts | both | `workspace` | yes |
+| [`stack_connect_mail_domain`](#stack_connect_mail_domain) | Connect your own email domain | W | standard, directory | accounts | both | core | yes |
 | [`stack_connect_service`](#stack_connect_service) | Connect service | - | standard, directory | services | owner | core | - |
 | [`stack_create_calendar_event`](#stack_create_calendar_event) | Create calendar event | W | standard, directory | calendar | both | `inbox` | - |
 | [`stack_create_chat_identity`](#stack_create_chat_identity) | Start binding chat identity | - | standard, directory | chat-channels | owner | core | yes |
@@ -210,6 +211,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_list_inbound_webhooks`](#stack_list_inbound_webhooks) | List inbound webhooks | R | standard, directory | webhooks | owner | core | yes |
 | [`stack_list_intents`](#stack_list_intents) | List named intents | R | standard, directory | services | both | core | yes |
 | [`stack_list_letters`](#stack_list_letters) | List sent letters | R | standard, directory | post | both | `letters` | yes |
+| [`stack_list_mail_domains`](#stack_list_mail_domains) | List your email domains | R | standard, directory | accounts | both | core | yes |
 | [`stack_list_making_orders`](#stack_list_making_orders) | List making orders | R | standard, directory | making | both | `making` | yes |
 | [`stack_list_mcp_sessions`](#stack_list_mcp_sessions) | List signed-in chat sessions | R | standard, directory | identity | owner | core | yes |
 | [`stack_list_meetings`](#stack_list_meetings) | List meetings | R | standard, directory | meetings | both | `meetings` | yes |
@@ -421,6 +423,7 @@ Audience: `agent`, `owner` or `both`; pieces: the account pieces that list the t
 | [`stack_verify_control_address`](#stack_verify_control_address) | Verify control address | W | standard, directory | control-socket | owner | core | yes |
 | [`stack_verify_countersignature`](#stack_verify_countersignature) | Verify countersignature | R | standard, directory | network | both | core | yes |
 | [`stack_verify_delivery_method`](#stack_verify_delivery_method) | Verify notification delivery method | - | standard, directory | notifications | owner | core | yes |
+| [`stack_verify_mail_domain`](#stack_verify_mail_domain) | Check your email domain | W | standard, directory | accounts | both | core | yes |
 | [`stack_verify_passport`](#stack_verify_passport) | Verify Passport | R | standard, directory | passports | both | core | - |
 | [`stack_verify_sso_domain`](#stack_verify_sso_domain) | Check single sign-on domain record | W | standard, directory | identity | owner | core | yes |
 | [`stack_view_mission_activity`](#stack_view_mission_activity) | View Mission activity | R | standard, directory | missions | both | core | yes |
@@ -488,9 +491,9 @@ Re-activate a suspended skill the account published so it can be invoked again. 
 
 **Add piece to agent account**
 
-Add one piece (inbox, phone, card, wallet, browser, making or workspace) to an agent account: the normal way it gets an inbox, phone number, card or wallet. Options and charges as in stack_open_account: an inbox needs a verified own domain when inbox.domain is given, and an inbox beyond the one included needs the wallet to hold its first month (INSUFFICIENT_BALANCE otherwise); a phone number waits for a qualifying top-up, and any number that is not the plan's one free Twilio local number in the US needs the wallet to hold its first month, at the price of its kind (INSUFFICIENT_BALANCE with that price otherwise; phone.kind is twilio_local, twilio_toll_free or agentphone, as the refusal that sent you here named it; agentphone is refused NOT_CONFIGURED while STACK has no AgentPhone key); a wallet needs wallet.agent_public_key, the public half of a P-256 key (not secp256k1) the agent generated: its 65-byte uncompressed point in base64. The owner or an admin. Its own agent may ask too: done at once under trust_agents, approved by the owner in chat under ask_first. Give reason; the owner sees it. Not metered as an action. A repeated call with the same idempotency key and request returns the account; a piece the account already has (in any state) is a 409, except a phone (an account holds any number of numbers) and a wallet that failed before it was made, and so is a closed account. Returns the account with its pieces' states.
+Add one piece (inbox, phone, card, wallet, browser, making or workspace) to an agent account: the normal way it gets an inbox, phone number, card or wallet. Options and charges as in stack_open_account: inbox.name chooses the name in front of the @ (INBOX_NAME_TAKEN carries free ones in suggestions), an inbox needs a verified own domain when inbox.domain is given, and an inbox beyond the one included needs the wallet to hold its first month (INSUFFICIENT_BALANCE otherwise); a phone number waits for a qualifying top-up, and any number that is not the plan's one free Twilio local number in the US needs the wallet to hold its first month, at the price of its kind (INSUFFICIENT_BALANCE with that price otherwise; phone.kind is twilio_local, twilio_toll_free or agentphone, as the refusal that sent you here named it; agentphone is refused NOT_CONFIGURED while STACK has no AgentPhone key); a wallet needs wallet.agent_public_key, the public half of a P-256 key (not secp256k1) the agent generated: its 65-byte uncompressed point in base64. The owner or an admin. Its own agent may ask too: done at once under trust_agents, approved by the owner in chat under ask_first. Give reason; the owner sees it. Not metered as an action. A repeated call with the same idempotency key and request returns the account; a piece the account already has (in any state) is a 409, except a phone (an account holds any number of numbers) and a wallet or an inbox that failed before it was made, and so is a closed account. Returns the account with its pieces' states.
 
-**Directory profile description:** Add one piece (inbox, phone, card, wallet, browser, making or workspace) to an agent account: the normal way it gets an inbox, phone number, card or wallet. Options and charges as in stack_open_account: an inbox needs a verified own domain when inbox.domain is given, and an inbox beyond the one included needs the wallet to hold its first month (INSUFFICIENT_BALANCE otherwise); a phone number waits for a qualifying top-up, and any number that is not the plan's one free Twilio local number in the US needs the wallet to hold its first month, at the price of its kind (INSUFFICIENT_BALANCE with that price otherwise; phone.kind is twilio_local, twilio_toll_free or agentphone, as the refusal that sent you here named it; agentphone is refused NOT_CONFIGURED while STACK has no AgentPhone key); a wallet needs wallet.agent_public_key, the public half of a P-256 key (not secp256k1) the agent generated: its 65-byte uncompressed point in base64. The owner or an admin. Its own agent may ask too: done at once under trust_agents, approved by the owner in chat under ask_first. Give reason; the owner sees it. Not metered as an action. A repeated call with the same idempotency key and request returns the account; a piece the account already has (in any state) is a 409, except a phone (an account holds any number of numbers) and a wallet that failed before it was made, and so is a closed account. Returns the account with its pieces' states. STACK asks no person before a piece is added; the piece can start a monthly charge on the customer's STACK balance, and the account admin who makes the call chooses which piece.
+**Directory profile description:** Add one piece (inbox, phone, card, wallet, browser, making or workspace) to an agent account: the normal way it gets an inbox, phone number, card or wallet. Options and charges as in stack_open_account: inbox.name chooses the name in front of the @ (INBOX_NAME_TAKEN carries free ones in suggestions), an inbox needs a verified own domain when inbox.domain is given, and an inbox beyond the one included needs the wallet to hold its first month (INSUFFICIENT_BALANCE otherwise); a phone number waits for a qualifying top-up, and any number that is not the plan's one free Twilio local number in the US needs the wallet to hold its first month, at the price of its kind (INSUFFICIENT_BALANCE with that price otherwise; phone.kind is twilio_local, twilio_toll_free or agentphone, as the refusal that sent you here named it; agentphone is refused NOT_CONFIGURED while STACK has no AgentPhone key); a wallet needs wallet.agent_public_key, the public half of a P-256 key (not secp256k1) the agent generated: its 65-byte uncompressed point in base64. The owner or an admin. Its own agent may ask too: done at once under trust_agents, approved by the owner in chat under ask_first. Give reason; the owner sees it. Not metered as an action. A repeated call with the same idempotency key and request returns the account; a piece the account already has (in any state) is a 409, except a phone (an account holds any number of numbers) and a wallet or an inbox that failed before it was made, and so is a closed account. Returns the account with its pieces' states. STACK asks no person before a piece is added; the piece can start a monthly charge on the customer's STACK balance, and the account admin who makes the call chooses which piece.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -1254,6 +1257,18 @@ Type text into whatever has focus on the screen of a workspace's computer, 1 to 
 | `passport_token` | string | yes | Passport JWT of the account's agent, sent as X-Passport-Token. It must carry the account's Mission. |
 | `text` | string | yes |  |
 | `workspace_id` | string | yes | Workspace id (wsp_*), as returned when the workspace was made or listed |
+
+## stack_connect_mail_domain
+
+**Connect your own email domain**
+
+Connect a mail domain the customer owns, such as mail.example.com, so that agent inboxes can be on it instead of STACK's shared domain, with no daily limit from STACK. Returns the domain's id and the DNS records to publish, each with its type, name, value and priority. The domain can be used once these records are in its DNS and stack_verify_mail_domain reports verified. A subdomain such as mail.example.com leaves the mail of example.com as it is. A verified domain is what inbox.domain of stack_open_account and stack_add_account_piece takes. Connecting the same domain again returns the same records. A domain another STACK customer holds is a 409; one left unverified for 7 days can be connected by another customer. The owner or an admin, at once. An account's own agent may ask too; the owner always approves it in their chat app first. Not metered.
+
+**Directory profile description:** Connect a mail domain the customer owns, such as mail.example.com, so that agent inboxes can be on it instead of STACK's shared domain, with no daily limit from STACK. Returns the domain's id and the DNS records to publish, each with its type, name, value and priority. The domain can be used once these records are in its DNS and stack_verify_mail_domain reports verified. A subdomain such as mail.example.com leaves the mail of example.com as it is. A verified domain is what inbox.domain of stack_open_account and stack_add_account_piece takes. Connecting the same domain again returns the same records. A domain another STACK customer holds is a 409; one left unverified for 7 days can be connected by another customer. The owner or an admin, at once. An account's own agent may ask too; the owner always approves it in their chat app first. Not metered. STACK asks no person when an owner or admin makes the call; it adds a domain the customer owns, and no inbox moves onto it: one is opened there only when asked for, once the domain's DNS records are published.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `domain` | string | yes | A domain or subdomain the customer owns, such as mail.example.com |
 
 ## stack_connect_service
 
@@ -3061,6 +3076,14 @@ List the letters and postcards an agent account sent, newest first, with next_cu
 | `limit` | integer | no | Items per page (1-50) |
 | `passport_token` | string | no | Passport JWT of the account's agent, sent as X-Passport-Token. It must carry the account's Mission. An agent session must pass it. |
 
+## stack_list_mail_domains
+
+**List your email domains**
+
+List the customer's own mail domains for agent inboxes. Each has its id, domain, status (verified once its DNS records check out), the DNS records to publish (type, name, value, priority), warnings, and claim_expires_at while it is not verified. The records are public by nature. The owner or a member, or an agent with an account of its own. Not metered.
+
+No parameters.
+
 ## stack_list_making_orders
 
 **List making orders**
@@ -3430,7 +3453,7 @@ notifications (17): delivery methods, notification rules, inbound webhooks, chat
 fleets (12): fleet policies and their members
 partners (11): partner-managed accounts and their release
 wake (13): what starts an agent: its queue, rules, schedules and webhook
-account-setup (17): open and close agent accounts, pieces, budget, identity, signing keys, the catalogue
+account-setup (20): open and close agent accounts, pieces, budget, identity, signing keys, the catalogue
 messaging (21): read, search, send and delete email, SMS and Telegram; do-not-contact lists
 calls (14): phone calls: place, answer, speak, hang up, voice; blocked callers
 calendar (19): calendar events, invites and feeds; meetings
@@ -6184,6 +6207,18 @@ Mark a delivery method verified when the supplied 6-digit code matches the code 
 | `code` | string | yes | 6-digit verification code |
 | `destination_id` | string | yes | Delivery method ID |
 | `governance_approval_id` | string | no | Approval id (gvr_*) from a GOVERNANCE_APPROVAL_REQUIRED response, after a human approved it in the dashboard |
+
+## stack_verify_mail_domain
+
+**Check your email domain**
+
+Have the mail provider check the DNS records of a connected mail domain now. Returns the domain with its status: verified means an inbox can be opened on it; any other status means a record is missing or has not spread yet, and each record's own status says which. A DNS change can take a while to be seen, and a check before that does not find it. The owner or an admin; an account's own agent may ask too, at once under trust_agents, approved by the owner in chat under ask_first. Not metered.
+
+**Directory profile description:** Have the mail provider check the DNS records of a connected mail domain now. Returns the domain with its status: verified means an inbox can be opened on it; any other status means a record is missing or has not spread yet, and each record's own status says which. A DNS change can take a while to be seen, and a check before that does not find it. The owner or an admin; an account's own agent may ask too, at once under trust_agents, approved by the owner in chat under ask_first. Not metered. STACK asks no person before it runs; the call changes only this account's own records or settings.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `domain_id` | string | yes | The id (omd_...) from stack_list_mail_domains or stack_connect_mail_domain |
 
 ## stack_verify_passport
 

@@ -8,6 +8,8 @@ An addition. No tool is removed or renamed.
 
 - Added: `stack_submit_account_text_registration` and `stack_get_account_text_registration`, the registration US carriers want before a customer's AgentPhone numbers may text the US and Canada. For US residents and US businesses only; a one-time fee, after a person's approval. A ChatGPT session, or one whose client cannot be identified, is not listed `stack_submit_account_text_registration`, which asks for a business's US tax number.
 - Changed: the descriptions of `stack_send_account_sms` and `stack_place_account_call` say an AgentPhone number texts the US and Canada once registered.
+- Added: `stack_list_mail_domains`, `stack_connect_mail_domain` and `stack_verify_mail_domain`, the customer's own mail domains for agent inboxes: connect one, get the DNS records to publish, have them checked.
+- Added: `inbox.name` on `stack_open_account` and `stack_add_account_piece`, the name in front of the @. `inbox.domain` may be left out when a name is given.
 
 ## 4.1.0 - 2026-12-24
 

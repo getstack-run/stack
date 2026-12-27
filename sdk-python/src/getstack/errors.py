@@ -221,6 +221,24 @@ class PhoneNumberRequiredError(StackError):
         )
 
 
+class InboxNameTakenError(StackError):
+    """Another inbox has, or had, the chosen address (409). ``suggestions`` are names free at that moment."""
+
+    def __init__(self, message: str = "The inbox name is taken", details: dict[str, Any] | None = None):
+        super().__init__(message, "INBOX_NAME_TAKEN", 409, details)
+        names = self.details.get("suggestions")
+        self.suggestions: list[str] = (
+            [name for name in names if isinstance(name, str)] if isinstance(names, list) else []
+        )
+
+
+class InboxNameNotAllowedError(StackError):
+    """On the shared domain the chosen name could be taken for STACK's or a well-known company's (422)."""
+
+    def __init__(self, message: str = "The inbox name cannot be used", details: dict[str, Any] | None = None):
+        super().__init__(message, "INBOX_NAME_NOT_ALLOWED", 422, details)
+
+
 class PhoneNumberNotHeldError(NotFoundError):
     """The number named (``from``, or the one to release) is not one of the account's (404). Nothing was charged."""
 
@@ -655,6 +673,8 @@ _CODE_MAP: dict[str, Callable[[str, dict[str, Any]], StackError]] = {
     "ACCOUNT_CALL_FAILED": AccountCallFailedError,
     "RECIPIENT_OPTED_OUT": RecipientOptedOutError,
     "DESTINATION_NOT_AVAILABLE": DestinationNotAvailableError,
+    "INBOX_NAME_TAKEN": InboxNameTakenError,
+    "INBOX_NAME_NOT_ALLOWED": InboxNameNotAllowedError,
     "PHONE_NUMBER_REQUIRED": PhoneNumberRequiredError,
     "PHONE_NUMBER_NOT_HELD": PhoneNumberNotHeldError,
     "CALL_WAY_NOT_AVAILABLE": CallWayNotAvailableError,

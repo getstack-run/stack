@@ -213,6 +213,25 @@ export class PhoneNumberRequiredError extends StackError {
   }
 }
 
+/** 409 `INBOX_NAME_TAKEN`: another inbox has, or had, the chosen address. `suggestions` are names free at that moment. Nothing was made. */
+export class InboxNameTakenError extends StackError {
+  readonly suggestions: string[];
+  constructor(message: string, status: number, details?: unknown) {
+    super(message, 'INBOX_NAME_TAKEN', status, details);
+    this.name = 'InboxNameTakenError';
+    const names = errorDetails(details)['suggestions'];
+    this.suggestions = Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [];
+  }
+}
+
+/** 422 `INBOX_NAME_NOT_ALLOWED`: on the shared domain the chosen name could be taken for STACK's or a well-known company's. Nothing was made. */
+export class InboxNameNotAllowedError extends StackError {
+  constructor(message: string, status: number, details?: unknown) {
+    super(message, 'INBOX_NAME_NOT_ALLOWED', status, details);
+    this.name = 'InboxNameNotAllowedError';
+  }
+}
+
 /** 404 `PHONE_NUMBER_NOT_HELD`: the number named (`from`, or the one to release) is not one of the account's. Nothing was sent or charged. */
 export class PhoneNumberNotHeldError extends StackError {
   constructor(message: string, status: number, details?: unknown) {
@@ -761,6 +780,10 @@ export function apiError(message: string, code: string, status: number, details?
       return new AccountCallFailedError(message, status, details);
     case 'DESTINATION_NOT_AVAILABLE':
       return new DestinationNotAvailableError(message, status, details);
+    case 'INBOX_NAME_TAKEN':
+      return new InboxNameTakenError(message, status, details);
+    case 'INBOX_NAME_NOT_ALLOWED':
+      return new InboxNameNotAllowedError(message, status, details);
     case 'PHONE_NUMBER_REQUIRED':
       return new PhoneNumberRequiredError(message, status, details);
     case 'PHONE_NUMBER_NOT_HELD':

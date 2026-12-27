@@ -33,6 +33,8 @@ from getstack.errors import (
     DestinationNotAvailableError,
     ForbiddenError,
     GovernanceApprovalRequiredError,
+    InboxNameNotAllowedError,
+    InboxNameTakenError,
     NotFoundError,
     NumberBusyError,
     PhoneNumberNotHeldError,
@@ -684,6 +686,14 @@ ERROR_CASES = [
         PhoneNumberRequiredError,
         {"numbers": [{"number": "+14155550199", "kind": "twilio_local", "provider": "twilio"}]},
     ),
+    (
+        409,
+        "INBOX_NAME_TAKEN",
+        {"name": "anna", "suggestions": ["anna-agent", 7]},
+        InboxNameTakenError,
+        {"suggestions": ["anna-agent"]},
+    ),
+    (422, "INBOX_NAME_NOT_ALLOWED", {"name": "paypal"}, InboxNameNotAllowedError, {}),
     (404, "PHONE_NUMBER_NOT_HELD", {}, PhoneNumberNotHeldError, {}),
     (
         422,

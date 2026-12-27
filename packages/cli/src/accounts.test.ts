@@ -316,6 +316,15 @@ describe('account CLI wire contract', () => {
     expect(sources[1]).toContain("readSecretFromStdin('Passport token: ')");
   });
 
+  it('adds an inbox under a chosen name, with or without an own domain', async () => {
+    await cmdAccounts(['add-piece', ACCOUNT, '--piece', 'inbox', '--inbox-name', 'anna', '--idempotency-key', 'add-inbox-0002']);
+    await cmdAccounts(['add-piece', ACCOUNT, '--piece', 'inbox', '--inbox-name', 'anna', '--domain', 'mail.example.com', '--idempotency-key', 'add-inbox-0003']);
+    expect(vi.mocked(api).mock.calls.map((call) => (call[2] as { body: unknown }).body)).toEqual([
+      { piece: 'inbox', inbox: { name: 'anna' } },
+      { piece: 'inbox', inbox: { name: 'anna', domain: 'mail.example.com' } },
+    ]);
+  });
+
   it('adds a piece with an idempotency key and refuses options that belong to another piece', async () => {
     await cmdAccounts(['add-piece', ACCOUNT, '--piece', 'inbox', '--domain', 'mail.example.com', '--idempotency-key', 'add-inbox-0001']);
     expect(api).toHaveBeenNthCalledWith(1, 'POST', `/v1/accounts/${ACCOUNT}/pieces`, {
@@ -323,6 +332,7 @@ describe('account CLI wire contract', () => {
     });
     await expect(cmdAccounts(['add-piece', ACCOUNT, '--piece', 'inbox', '--idempotency-key', 'short'])).rejects.toThrow(/idempotency-key/);
     await expect(cmdAccounts(['add-piece', ACCOUNT, '--piece', 'phone', '--domain', 'x.example.com', '--idempotency-key', 'add-phone-0001'])).rejects.toThrow(/inbox piece/);
+    await expect(cmdAccounts(['add-piece', ACCOUNT, '--piece', 'phone', '--inbox-name', 'anna', '--idempotency-key', 'add-phone-0001'])).rejects.toThrow(/inbox piece/);
     await expect(cmdAccounts(['add-piece', ACCOUNT, '--piece', 'passport', '--idempotency-key', 'add-phone-0001'])).rejects.toThrow(/--piece must be/);
     expect(api).toHaveBeenCalledTimes(1);
   });
