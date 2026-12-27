@@ -92,6 +92,11 @@ export const OAUTH_FAMILY_REVOKED_KEY = (familyId: string): string =>
 // head idempotently instead of triggering reuse-detection. A late /
 // cross-client / family-moved-on replay still revokes the family.
 export const OAUTH_REFRESH_ROTATION_GRACE_SECONDS = 60;           // 1 min
+/**
+ * How long after a rotation the client's one-time renewal key may finish it. Long enough for a laptop that was closed over a
+ * few days off; a copy of the key and the spent token is worth nothing after it.
+ */
+export const OAUTH_RENEWAL_KEY_TTL_SECONDS = 7 * 24 * 60 * 60;
 export const OAUTH_AUTHORIZATION_CODE_TTL_SECONDS = 10 * 60;      // 10 min, single-use
 export const OAUTH_DEVICE_CODE_TTL_SECONDS = 15 * 60;             // 15 min
 export const OAUTH_DEVICE_CODE_INTERVAL_SECONDS = 5;              // poll cadence start

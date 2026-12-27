@@ -28,6 +28,7 @@ import { addInstructionBlocks, installStartup, removeInstructionBlock, removeSta
 import { launcherPath, removeLaunchers, writeLauncher } from './launcher.js';
 import { ageOf, pickupDir, pickupIndexFile, readPickupIndex, removePickups } from './pickup.js';
 import { claimPid, releasePid, runningWatcher, stopWatcher, type ProcessDeps } from './watch-process.js';
+import { notify } from './watch-notify.js';
 import { Watcher, countBacklog, UPLOADS_PER_MINUTE, DEFAULT_BACKLOG_DAYS, type BacklogCount } from './watcher.js';
 
 /** `watch on|off|status|folders|run`. */
@@ -235,12 +236,13 @@ export async function cmdWatch(argv: string[], options: WatchOptions = {}): Prom
     out(config ? `Machine label: ${config.machine_label}\nFolders:\n${config.folders.map((folder) => `  ${folder}`).join('\n') || '  none'}` : `Not turned on: ${invokeHint('watch on --folder <path>')}`);
     const lastPass = status?.last_pass_at ?? state.last_run_at;
     out(`Last pass: ${when(lastPass)}${status ? `, following ${status.sessions_followed} session${status.sessions_followed === 1 ? '' : 's'}; ${status.writes_last_pass} state write${status.writes_last_pass === 1 ? '' : 's'} in that pass, ${status.writes_total} in total` : ''}`);
+    if (pid !== null && status?.sign_in_lost_at) out(`Nothing has been saved since ${when(status.sign_in_lost_at)}: the sign-in was lost.`);
     if (status?.catching_up) out(`Catching up: ${status.catching_up.done} of ${status.catching_up.total} sessions`);
     for (const session of sessions) out(`  ${session.session}: ${session.state_writes} state writes, last ${session.last_state_at ? when(session.last_state_at) : 'none yet'}; ${session.transcript_parts_uploaded} transcript parts, last upload ${session.last_upload_at ? when(session.last_upload_at) : 'none yet'}`);
     const copies = Object.entries(readPickupIndex(paths).folders);
     out(copies.length ? `Kept locally in ${pickupDir(paths)}: a pick-up copy for ${copies.length} folder${copies.length === 1 ? '' : 's'}\n${copies.map(([folder, entry]) => `  ${folder}: written ${when(entry.written_at)} (${ageOf(entry.written_at)})${entry.work_id ? `, work ${entry.work_id}` : ''}${entry.newer_empty_work ? `; kept, because the newer work ${entry.newer_empty_work.work_id} is empty` : ''}`).join('\n')}` : 'Kept locally: no pick-up copies yet.');
     for (const note of status?.pickup_notes ?? []) out(`Last pick-up note for ${note.folder}: ${note.note} (${when(note.at)})`);
-    out(lastError ? `Last error: ${lastError.code}${lastError.detail ? ` (${lastError.detail})` : ''} at ${when(lastError.at)}${lastError.code === 'auth' || lastError.code === 'invalid_grant' || lastError.code === 'not_signed_in' ? `. Sign in again with ${invokeHint('auth login')}, then ${invokeHint('watch on')}.` : ''}` : 'Last error: none');
+    out(lastError ? `Last error: ${lastError.code}${lastError.detail ? ` (${lastError.detail})` : ''} at ${when(lastError.at)}${lastError.code === 'auth' || lastError.code === 'invalid_grant' || lastError.code === 'not_signed_in' ? `. Sign in again with ${invokeHint('auth login')}; the watcher then goes on by itself.` : ''}` : 'Last error: none');
     return;
   }
 
@@ -269,7 +271,14 @@ export async function runWatcher(paths: WorkPaths, options: WatchOptions = {}): 
   const tokens = new TokenSource({ stackDir: paths.stackDir, apiUrl: API_URL });
   const api = fetchApi(tokens, API_URL);
   const state = readWatcherState(paths);
-  const watcher = new Watcher({ paths, api, uploader: sdkUploader(tokens, API_URL, api), state });
+  const watcher = new Watcher({
+    paths,
+    api,
+    uploader: sdkUploader(tokens, API_URL, api),
+    state,
+    signIn: { current: () => tokens.storedRefreshToken(), check: () => tokens.token() },
+    warnSignInLost: () => notify('STACK stopped saving your sessions', `The sign-in was lost. In a terminal, run: ${invokeHint('auth login')}`),
+  });
   const controller = new AbortController();
   const stop = (): void => controller.abort();
   process.once('SIGINT', stop);
@@ -282,7 +291,6 @@ export async function runWatcher(paths: WorkPaths, options: WatchOptions = {}): 
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
   }
-  if (watcher.fatal) stderr.write(`The watcher stopped: ${watcher.fatal}. Sign in again with ${invokeHint('auth login')}.\n`);
 }
 
 export type { WatchConfig };

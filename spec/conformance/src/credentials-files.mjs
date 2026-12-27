@@ -35,6 +35,7 @@ export function credentialsProblem(value) {
   if (!isWholeSeconds(value.refresh_expires_at)) return '"refresh_expires_at" is not a whole number of seconds';
   if ('operator_email' in value && typeof value.operator_email !== 'string') return '"operator_email" is not a string';
   if (typeof value.scope !== 'string') return '"scope" is not a string';
+  if ('renewal_key' in value && (typeof value.renewal_key !== 'string' || !BASE64URL_32.test(value.renewal_key))) return '"renewal_key" is not the base64url of 32 bytes';
   return null;
 }
 

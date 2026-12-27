@@ -15,12 +15,14 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 interface Call {
   refresh: string;
 }
+const keys: (string | null)[] = [];
 
 function fakeServer(options: { expiresIn?: number; delayMs?: number; fail?: { status: number; error: string } } = {}): { fetchImpl: typeof fetch; calls: Call[] } {
   const calls: Call[] = [];
   const fetchImpl = (async (_url: unknown, init?: { body?: unknown }) => {
     const refresh = new URLSearchParams(String(init?.body)).get('refresh_token') ?? '';
     calls.push({ refresh });
+    keys.push(new URLSearchParams(String(init?.body)).get('renewal_key'));
     if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
     if (options.fail) return new Response(JSON.stringify({ error: options.fail.error }), { status: options.fail.status });
     const n = calls.length;
@@ -83,6 +85,25 @@ describe('the watcher token source', () => {
     const tokens = source(server.fetchImpl);
     await expect(tokens.token()).rejects.toMatchObject({ code: 'invalid_grant' });
     expect(JSON.parse(readFileSync(join(dir, 'credentials.json'), 'utf8')).refresh_token).toBe('refresh-A');
+  });
+
+  it('sends the key it left in the file when an answer never came, and a new one after it did', async () => {
+    keys.length = 0;
+    const file = (): Record<string, unknown> => JSON.parse(readFileSync(join(dir, 'credentials.json'), 'utf8')) as Record<string, unknown>;
+    const lost = (async (_url: unknown, init?: { body?: unknown }) => {
+      keys.push(new URLSearchParams(String(init?.body)).get('renewal_key'));
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    await expect(source(lost).token()).rejects.toThrow('fetch failed');
+    expect(file()).toMatchObject({ refresh_token: 'refresh-A', renewal_key: keys[0] });
+    const server = fakeServer({ expiresIn: 1 });
+    const tokens = source(server.fetchImpl);
+    await tokens.token();
+    expect(keys[1]).toBe(keys[0]);
+    expect(file()).not.toHaveProperty('renewal_key');
+    await tokens.token();
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(tokens.storedRefreshToken()).toBe('refresh-C');
   });
 
   it('says it is not signed in when there is no file, and uses STACK_API_KEY as it is', async () => {

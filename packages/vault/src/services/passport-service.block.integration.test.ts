@@ -30,7 +30,9 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)('PassportService block integration'
   beforeAll(async () => {
     db = createDb(DATABASE_URL!);
     redis = new Redis(REDIS_URL!);
-    subscriber = new Redis(REDIS_URL!);
+    // No ready check: its INFO is refused once the connection subscribes, and on a busy computer the subscribe can win. ioredis then
+    // reconnects, and an event published meanwhile is lost.
+    subscriber = new Redis(REDIS_URL!, { enableReadyCheck: false });
     await db.insert(operators).values({
       id: operatorId,
       email: `${operatorId}@test.invalid`,

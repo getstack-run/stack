@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, stat, utimes, writeFile, mkdir } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CredentialsLockError, credentialsFilePath, readCredentialsFile, withCredentialsLock, writeCredentialsFile, type StoredCredentials } from './credentials-file.js';
+import { beginRenewal, CredentialsLockError, credentialsFilePath, finishRenewal, readCredentialsFile, withCredentialsLock, writeCredentialsFile, type StoredCredentials } from './credentials-file.js';
 
 // The home folder is redirected by mocking homedir, not by setting HOME: Bun reads the home folder once at start, so a
 // HOME set here would leave the test writing the real ~/.stack/credentials.json of whoever runs it.
@@ -173,6 +173,60 @@ describe('the operator sign-in file', () => {
     };
     await Promise.all([holder(), holder(), holder(), holder()]);
     expect(most).toBe(1);
+  });
+
+  describe('a renewal', () => {
+    const stored = async () => JSON.parse(await readFile(join(home, '.stack', 'credentials.json'), 'utf8')) as Record<string, unknown>;
+
+    it('puts a one-time key on disk before anything is sent, and takes it out with the write of the next token', async () => {
+      await writeCredentialsFile({ ...CREDENTIALS, note: 'kept' } as StoredCredentials);
+      const key = await beginRenewal((await readCredentialsFile())!);
+      expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(await stored()).toEqual({ ...CREDENTIALS, note: 'kept', renewal_key: key });
+      expect(await finishRenewal('refresh-one', 'refresh-two', { now: 1_800_000_000_000 })).toBe(true);
+      expect(await stored()).toEqual({ ...CREDENTIALS, note: 'kept', refresh_token: 'refresh-two', issued_at: 1_800_000_000, refresh_expires_at: 1_800_000_000 + 90 * 86_400 });
+    });
+
+    it('sends the key of a renewal that never finished again, and makes a new one for each renewal', async () => {
+      await writeCredentialsFile(CREDENTIALS);
+      const key = await beginRenewal((await readCredentialsFile())!);
+      expect(await beginRenewal((await readCredentialsFile())!)).toBe(key);
+      await finishRenewal('refresh-one', 'refresh-two');
+      expect(await beginRenewal((await readCredentialsFile())!)).not.toBe(key);
+    });
+
+    it('replaces a key that is not one', async () => {
+      for (const renewal_key of ['', 'short', `${'k'.repeat(42)}!`, 5, null]) {
+        await writeCredentialsFile({ ...CREDENTIALS, renewal_key } as unknown as StoredCredentials);
+        const key = await beginRenewal((await readCredentialsFile())!);
+        expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+        expect((await stored())['renewal_key']).toBe(key);
+      }
+    });
+
+    it('leaves a file alone that no longer holds the token that was sent, or is gone', async () => {
+      await writeCredentialsFile({ ...CREDENTIALS, refresh_token: 'refresh-newer' });
+      expect(await finishRenewal('refresh-one', 'refresh-two')).toBe(false);
+      expect((await stored())['refresh_token']).toBe('refresh-newer');
+      await rm(join(home, '.stack', 'credentials.json'));
+      expect(await finishRenewal('refresh-one', 'refresh-two')).toBe(false);
+      await expect(stored()).rejects.toThrow();
+    });
+
+    it('stops before anything is sent when a new sign-in or a sign-out came in between, and leaves the file as that left it', async () => {
+      await writeCredentialsFile({ ...CREDENTIALS, refresh_token: 'refresh-of-a-new-sign-in' });
+      await expect(beginRenewal(CREDENTIALS)).rejects.toMatchObject({ code: 'SIGN_IN_RENEWAL_BUSY' });
+      expect((await stored())['refresh_token']).toBe('refresh-of-a-new-sign-in');
+      await rm(join(home, '.stack', 'credentials.json'));
+      await expect(beginRenewal(CREDENTIALS)).rejects.toMatchObject({ code: 'SIGN_IN_LOCK_UNAVAILABLE' });
+      await expect(stored()).rejects.toThrow();
+    });
+
+    it('stops before anything is sent when the key cannot be written', async () => {
+      // A file where the folder should be: no write under it can succeed, on any system.
+      await writeFile(join(home, 'not-a-folder'), '');
+      await expect(beginRenewal(CREDENTIALS, join(home, 'not-a-folder'))).rejects.toMatchObject({ code: 'SIGN_IN_LOCK_UNAVAILABLE' });
+    });
   });
 
   it('keeps the fields it does not know', async () => {

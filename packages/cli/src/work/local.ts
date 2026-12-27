@@ -224,6 +224,8 @@ export interface WatcherStatus {
   /** Records the watcher found already quiet, sent once each as a plain write: `done` of `total`. Null when it has caught up. */
   catching_up: { done: number; total: number } | null;
   last_error: LastError | null;
+  /** Since when the sign-in is gone and nothing is sent; null while it works. */
+  sign_in_lost_at: string | null;
   /** The last note the server gave for a pick-up it did not use, one for each folder. */
   pickup_notes: Array<{ folder: string; note: string; at: string }>;
   sessions: Array<{
@@ -246,6 +248,7 @@ export const emptyWatcherStatus = (): WatcherStatus => ({
   writes_total: 0,
   catching_up: null,
   last_error: null,
+  sign_in_lost_at: null,
   pickup_notes: [],
   sessions: [],
 });

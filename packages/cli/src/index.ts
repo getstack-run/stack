@@ -36,6 +36,7 @@ import { cmdImport } from './work/import.js';
 import { cmdResume } from './work/resume.js';
 import { cmdUnits } from './work/units.js';
 import { cmdWatch } from './work/watch.js';
+import { keepWatcherRunning } from './work/watch-keep.js';
 import { cmdBrain } from './brain.js';
 import { cmdPost } from './post.js';
 import { cmdControlSocket } from './control-socket.js';
@@ -421,7 +422,13 @@ async function main(): Promise<void> {
 
   if (command === 'auth') {
     const sub = argv[3];
-    if (sub === 'login')   { await cmdLogin();  return; }
+    if (sub === 'login') {
+      await cmdLogin();
+      const watcher = keepWatcherRunning();
+      // A watcher that is running takes the new sign-in up by itself within seconds: what it said before is out of date.
+      if (watcher.state !== 'running' && watcher.message) stderr.write(`  ${watcher.message}\n`);
+      return;
+    }
     if (sub === 'logout')  { await cmdLogout(); return; }
     if (sub === 'status')  { await cmdStatus(); return; }
     stderr.write(`error: unknown auth subcommand "${sub ?? ''}". Use login | logout | status.\n`);
@@ -473,6 +480,9 @@ async function main(): Promise<void> {
     return;
   }
   if (command === 'resume') {
+    // On stderr, so `--json` stays JSON: a session that starts here is told when the ones before it were not saved.
+    const watcher = keepWatcherRunning();
+    if (watcher.message) stderr.write(`${watcher.message}\n`);
     await cmdResume(argv.slice(3));
     return;
   }

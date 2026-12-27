@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { powershellPath } from './windows-program.js';
 import { pidFile, readJson, removeFile, writeJson, type WorkPaths } from './local.js';
 
 /** The watcher's one-instance pid file, and stopping the process it names, but only if that process really is the watcher. */
@@ -22,7 +23,7 @@ export const isAlive = (pid: number): boolean => {
 export function commandLineOf(pid: number): string | null {
   try {
     if (process.platform === 'win32') {
-      const output = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`], { encoding: 'utf8', timeout: 15_000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      const output = execFileSync(powershellPath(), ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`], { encoding: 'utf8', timeout: 15_000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
       return output.trim() || null;
     }
     if (process.platform === 'linux') return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim() || null;

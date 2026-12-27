@@ -117,7 +117,8 @@ describe('auth login after a run that was stopped', () => {
   const signedInAs = (): string => (JSON.parse(readFileSync(join(dir, '.stack', 'credentials.json'), 'utf8')) as { refresh_token: string }).refresh_token;
   async function stoppedWhileWaiting(): Promise<void> {
     const run = login();
-    await expect.poll(() => polled.length > 0 || run.output(), { timeout: 20_000 }).toBe(true);
+    // The first start of the command compiles it: on a computer busy with every other test that has taken more than 20 seconds.
+    await expect.poll(() => polled.length > 0 || run.output(), { timeout: 90_000 }).toBe(true);
     run.child.kill('SIGKILL');
     await run.ended;
     expect(existsSync(pendingPath())).toBe(true);
@@ -134,7 +135,7 @@ describe('auth login after a run that was stopped', () => {
     expect(run.output()).toContain('Signed in as person@example.test');
     expect(signedInAs()).toBe('refresh-of-device-1');
     expect(existsSync(pendingPath())).toBe(false);
-  }, 60_000);
+  }, 180_000);
 
   it.each(['expired_token', 'invalid_grant'] as const)('starts a new sign-in when the kept code answers %s', async (answer) => {
     await stoppedWhileWaiting();
@@ -145,7 +146,7 @@ describe('auth login after a run that was stopped', () => {
     expect(started).toEqual(['device-1', 'device-2']);
     expect(signedInAs()).toBe('refresh-of-device-2');
     expect(existsSync(pendingPath())).toBe(false);
-  }, 60_000);
+  }, 180_000);
 
   it('ends with an error when the person refused, and forgets the code', async () => {
     await stoppedWhileWaiting();
@@ -156,5 +157,5 @@ describe('auth login after a run that was stopped', () => {
     expect(started).toEqual(['device-1']);
     expect(existsSync(pendingPath())).toBe(false);
     expect(existsSync(join(dir, '.stack', 'credentials.json'))).toBe(false);
-  }, 60_000);
+  }, 180_000);
 });

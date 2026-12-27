@@ -17,6 +17,8 @@ export interface StoredCredentials {
   refresh_expires_at: number;
   operator_email?: string;
   scope: string;
+  /** The one-time key of a renewal that was started and whose answer is not stored yet (`beginRenewal`). */
+  renewal_key?: string;
 }
 
 // One import, shared by every caller: calls that arrive together all get the same module, as the lock's contenders do.
@@ -51,6 +53,47 @@ export async function writeCredentialsFile(creds: StoredCredentials, dir?: strin
   // Readable by the owner only (the refresh token is a bearer secret), and written whole through a rename: a reader that met a
   // half-written file would take it for no sign-in at all, and a failed write must leave the old sign-in in place.
   await writeFileAtomic(await credentialsFilePath(dir), JSON.stringify(creds, null, 2), { mode: 0o600 });
+}
+
+const RENEWAL_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * The first half of a renewal: the key to send as `renewal_key` with `credentials.refresh_token`, on disk before anything
+ * is sent (spec/credentials-files, section 4). The server spends the refresh token when it answers, so a process stopped
+ * between that answer and the write below leaves a spent token in the file; the key in the same file is what lets the next
+ * renewal finish it instead of looking like a thief with an old copy. A key already there belongs to a renewal that never
+ * finished, and is sent again. Call it holding the lock, with the credentials read under it. A file that cannot be written
+ * stops the renewal here, while the refresh token in it still works.
+ */
+export async function beginRenewal(credentials: { refresh_token: string }, dir?: string): Promise<string> {
+  // Read once more, right before the write: a sign-in or a sign-out does not take the lock, and what it wrote is newer.
+  const current = await readCredentialsFile(dir);
+  if (!current) throw new CredentialsLockError('unavailable', 'the sign-in file is gone or cannot be read');
+  if (current.refresh_token !== credentials.refresh_token) throw new CredentialsLockError('busy');
+  const pending = current.renewal_key;
+  if (pending !== undefined && RENEWAL_KEY_PATTERN.test(pending)) return pending;
+  const { randomBytes } = await import('node:crypto');
+  const key = randomBytes(32).toString('base64url');
+  try {
+    await writeFileAtomic(await credentialsFilePath(dir), JSON.stringify({ ...current, renewal_key: key }, null, 2), { mode: 0o600 });
+  } catch (err) {
+    throw new CredentialsLockError('unavailable', (err as NodeJS.ErrnoException).code ?? 'error');
+  }
+  return key;
+}
+
+/**
+ * The second half: the new refresh token in and the key out, in one write. Nothing is written when the file no longer holds
+ * the refresh token that was sent: the sign-in was ended, replaced or renewed by another process in the meantime (this one
+ * slept past the lock's 30 seconds), and that file is the newer one. Answers whether it wrote.
+ */
+export async function finishRenewal(sentRefreshToken: string, refreshToken: string, options: { dir?: string; now?: number } = {}): Promise<boolean> {
+  const current = await readCredentialsFile(options.dir);
+  if (!current || current.refresh_token !== sentRefreshToken) return false;
+  const { renewal_key: _finished, ...rest } = current;
+  const seconds = Math.floor((options.now ?? Date.now()) / 1000);
+  await writeCredentialsFile({ ...rest, refresh_token: refreshToken, issued_at: seconds, refresh_expires_at: seconds + 90 * 24 * 60 * 60 }, options.dir);
+  return true;
 }
 
 export const LOCK_ACQUIRE_TIMEOUT_MS = 5_000;

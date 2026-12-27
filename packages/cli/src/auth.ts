@@ -20,7 +20,7 @@ import { exit, isCliExit } from './exit.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { unlink } from 'node:fs/promises';
-import { readCredentialsFile, withCredentialsLock, writeCredentialsFile } from '@getstackrun/sdk/credentials-file';
+import { beginRenewal, finishRenewal, readCredentialsFile, withCredentialsLock, writeCredentialsFile } from '@getstackrun/sdk/credentials-file';
 import { fetchWithTimeout } from '@getstackrun/sdk/timeout';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -440,6 +440,9 @@ async function getOperatorAccessToken(options: AccessTokenOptions = {}): Promise
     const creds = await readCreds();
     if (!creds) return null;
 
+    // On disk before the request: a command stopped halfway (Ctrl+C, a closed terminal) leaves the key behind, and the next one
+    // finishes the renewal with it instead of losing the sign-in.
+    const renewalKey = await beginRenewal(creds, CREDS_DIR);
     const res = await fetchWithTimeout(`${API_URL}/oauth/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -447,6 +450,7 @@ async function getOperatorAccessToken(options: AccessTokenOptions = {}): Promise
         grant_type: 'refresh_token',
         refresh_token: creds.refresh_token,
         client_id: creds.client_id,
+        renewal_key: renewalKey,
       }),
     });
     if (!res.ok) {
@@ -462,19 +466,14 @@ async function getOperatorAccessToken(options: AccessTokenOptions = {}): Promise
         ? data.error
         : (typeof data.error === 'object' && data.error?.code) || '';
       if (errorCode === 'invalid_grant') {
-        // Refresh revoked or family broken — wipe and force re-login.
-        await deleteCreds();
+        // Refresh revoked or family broken: wipe and force re-login, unless a new sign-in took the file's place meanwhile.
+        if ((await readCreds())?.refresh_token === creds.refresh_token) await deleteCreds();
       }
       return null;
     }
     const data = (await res.json()) as { access_token: string; refresh_token: string };
     // Rotate stored refresh.
-    await writeCreds({
-      ...creds,
-      refresh_token: data.refresh_token,
-      issued_at: Math.floor(Date.now() / 1000),
-      refresh_expires_at: Math.floor(Date.now() / 1000) + 90 * 24 * 60 * 60,
-    });
+    await finishRenewal(creds.refresh_token, data.refresh_token, { dir: CREDS_DIR });
     return data.access_token;
   }, { dir: CREDS_DIR, refreshTokenSeen: probe.refresh_token, ...(options.lockTimeoutMs !== undefined ? { timeoutMs: options.lockTimeoutMs } : {}) });
 }

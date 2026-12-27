@@ -10,7 +10,8 @@ import { backlogLines, cmdWatch } from './watch.js';
 import { PICKUP_REFRESH_MS, PICKUP_SETTLE_MS } from './watcher.js';
 import { clearPickup, findPickup, freshPickupFor, readPickupIndex, readPickups, recordPickup } from './pickup.js';
 import { formatResume, type ResumeResult } from './resume.js';
-import { insideFolders, Watcher } from './watcher.js';
+import { insideFolders, SIGN_IN_RETRY_MS, SIGN_IN_WARN_AFTER_MS, Watcher } from './watcher.js';
+import { TokenSourceError } from './token-source.js';
 
 // Synthetic records: every name, word and key is invented; the key is built from parts at run time.
 const j = (...parts: string[]): string => parts.join('');
@@ -206,7 +207,7 @@ describe('the watcher', () => {
     expect(everything).toContain('[redacted]');
   });
 
-  it('stops with a clear error when the sign-in is refused and keeps nothing else running', async () => {
+  it('sends nothing more in a pass once the sign-in is refused, with a clear error', async () => {
     writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'hello'));
     const f = fakes();
     const failing: WorkApi = { call: async () => { throw new WorkApiError(401, 'UNAUTHORIZED', 'no'); } };
@@ -889,6 +890,108 @@ describe('how often the copy of the pick-up is read', () => {
     await watcher.tick();
     expect(puts(f).at(-1)?.body).toMatchObject({ ended: true });
     expect(gets(f)).toBe(2);
+  });
+});
+
+describe('a sign-in that is lost while the watcher runs', () => {
+  /** The clock moves on while a pass runs, so the moment the sign-in was lost is known to a few turns. */
+  const lostNear = (at: number, turns: number): void => {
+    const lost = Date.parse(readWatcherStatus(paths)?.sign_in_lost_at ?? '');
+    expect(lost).toBeGreaterThanOrEqual(at);
+    expect(lost).toBeLessThanOrEqual(at + turns);
+  };
+
+  /** Runs the loop with no pause between turns; every turn moves the clock on by `step`. */
+  async function runFor(turns: number, step: number, setup: (stage: { turn: number }) => { api: WorkApi; signIn: { current(): string | null; check(): Promise<unknown> }; warn: () => void }): Promise<Watcher> {
+    const stage = { turn: 0 };
+    const parts = setup(stage);
+    const stop = new AbortController();
+    const f = fakes();
+    const watcher = new Watcher({
+      paths, uploader: f.uploader, state: readWatcherState(paths), repo, config, api: parts.api, signIn: parts.signIn, warnSignInLost: parts.warn,
+      now: () => clock,
+    });
+    const tick = watcher.tick.bind(watcher);
+    vi.spyOn(watcher, 'tick').mockImplementation(tick);
+    const timer = setInterval(() => {
+      stage.turn += 1;
+      clock += step;
+      if (stage.turn >= turns) stop.abort();
+    }, 5);
+    await watcher.run(stop.signal, 5);
+    clearInterval(timer);
+    return watcher;
+  }
+
+  it('waits, asks nothing of STACK meanwhile, warns once, and goes on by itself when the person signs in again', async () => {
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'hello'));
+    const f = fakes();
+    let stored = 'refresh-dead';
+    let refused = 0;
+    let warned = 0;
+    let checks = 0;
+    clock += 9_000;
+    const lostAt = clock;
+    const watcher = await runFor(120, 10_000, (stage) => ({
+      api: { call: async <T,>(method: Method, path: string, options?: { body?: unknown }): Promise<T> => {
+        if (stored === 'refresh-dead') {
+          refused += 1;
+          throw new TokenSourceError('invalid_grant', 'revoked');
+        }
+        return f.api.call<T>(method, path, options);
+      } },
+      signIn: {
+        current: () => {
+          if (stage.turn >= 60) stored = 'refresh-new';
+          return stored;
+        },
+        check: async () => { checks += 1; },
+      },
+      warn: () => {
+        warned += 1;
+        expect(clock - lostAt).toBeGreaterThanOrEqual(SIGN_IN_WARN_AFTER_MS);
+        lostNear(lostAt, 60_000);
+      },
+    }));
+    expect(refused).toBe(1); // ten minutes with the refused sign-in: nothing was asked of STACK again
+    expect(warned).toBe(1);
+    expect(checks).toBe(1);
+    expect(watcher.fatal).toBeNull();
+    expect(puts(f).length).toBeGreaterThan(0);
+    expect(readWatcherStatus(paths)).toMatchObject({ sign_in_lost_at: null, last_error: null });
+  });
+
+  it('tries the refused sign-in itself again only now and then, and stays waiting when it is refused again or nothing answers', async () => {
+    writeFileSync(recordPath(INSIDE), user(INSIDE, followed, 'hello'));
+    const answers = [new TokenSourceError('invalid_grant', 'revoked'), new TypeError('fetch failed')];
+    const at: number[] = [];
+    clock += 9_000;
+    const start = clock;
+    const watcher = await runFor(80, 30_000, () => ({
+      api: { call: async () => { throw new TokenSourceError('invalid_grant', 'revoked'); } },
+      signIn: { current: () => 'refresh-dead', check: async () => { at.push(clock - start); throw answers[Math.min(at.length - 1, 1)]!; } },
+      warn: () => undefined,
+    }));
+    expect(at.length).toBeGreaterThanOrEqual(2);
+    expect(at[0]).toBeGreaterThanOrEqual(SIGN_IN_RETRY_MS);
+    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(SIGN_IN_RETRY_MS);
+    expect(watcher.fatal).not.toBeNull();
+    lostNear(start, 5 * 60_000);
+  });
+
+  it('is not ended by a pass that throws', async () => {
+    const f = fakes();
+    let passes = 0;
+    const stop = new AbortController();
+    const watcher = watcherWith(f);
+    vi.spyOn(watcher, 'tick').mockImplementation(async () => {
+      passes += 1;
+      if (passes === 3) stop.abort();
+      if (passes === 1) throw new Error('disk full');
+      return 0;
+    });
+    await watcher.run(stop.signal, 1);
+    expect(passes).toBe(3);
   });
 });
 

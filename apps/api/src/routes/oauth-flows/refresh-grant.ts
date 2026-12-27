@@ -11,6 +11,15 @@ import { sendOAuthError } from './responses.js';
 import { audit, recordSecurityEvent } from './records.js';
 import { issueAccessToken } from './token-issuance.js';
 
+/** 32 random bytes in base64url: the one-time key a client writes down before it renews. */
+const RENEWAL_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/** The record keeps only a hash of an action's details, so a renewal finished with its key has a name of its own to be found by. */
+export function refreshAuditAction(result: { retry: boolean; recovered?: boolean }): string {
+  if (result.recovered) return 'oauth.token_refresh_recovered';
+  return result.retry ? 'oauth.token_refresh_retry' : 'oauth.token_refresh';
+}
+
 export async function handleRefreshGrant(
   services: Services,
   req: import('fastify').FastifyRequest,
@@ -21,6 +30,11 @@ export async function handleRefreshGrant(
   const client_id = body['client_id'];
   const requestedScope = body['scope'] === undefined ? undefined : stripRetiredScopes(body['scope']);
   if (!refresh_token || !client_id) return sendOAuthError(reply, 400, 'invalid_request', 'refresh_token, client_id required');
+  // Checked before anything rotates: a key that could never be matched again would only look like protection.
+  const renewalKey = body['renewal_key'];
+  if (renewalKey !== undefined && (typeof renewalKey !== 'string' || !RENEWAL_KEY_PATTERN.test(renewalKey))) {
+    return sendOAuthError(reply, 400, 'invalid_request', 'renewal_key must be 32 random bytes in base64url');
+  }
   if (requestedScope !== undefined && !isValidScope(requestedScope)) {
     return sendOAuthError(reply, 400, 'invalid_scope');
   }
@@ -33,6 +47,7 @@ export async function handleRefreshGrant(
       ip: req.ip,
       userAgent: (req.headers['user-agent'] as string | undefined) ?? null,
       requestedScope,
+      renewalKey,
     },
   );
   if (result.kind === 'invalid_grant') {
@@ -79,8 +94,6 @@ export async function handleRefreshGrant(
     audience: aud,
     tokenFamilyId: row.token_family_id,
   });
-  await audit(services, row.operator_id, result.retry ? 'oauth.token_refresh_retry' : 'oauth.token_refresh', {
-    client_id, token_family_id: row.token_family_id,
-  });
+  await audit(services, row.operator_id, refreshAuditAction(result), { client_id, token_family_id: row.token_family_id });
   return reply.send({ ...access, refresh_token: result.refreshToken });
 }

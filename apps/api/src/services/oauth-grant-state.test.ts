@@ -603,6 +603,162 @@ describeWithDb('OAuth grant state', () => {
     expect(family.every((row) => row.revoked_reason === 'reuse_detected')).toBe(true);
   });
 
+  describe('a renewal key', () => {
+    const start = new Date('2026-08-10T09:00:00.000Z');
+    const at = (seconds: number) => new Date(start.getTime() + seconds * 1000);
+    const KEY = 'k'.repeat(43);
+    const OTHER_KEY = 'x'.repeat(43);
+
+    async function family(name: string, expiresInSeconds = 90 * 86_400) {
+      const raw = `rt_${Buffer.from(`${name}-${suffix}`).toString('base64url')}`;
+      const id = `${familyId}_${name}`;
+      await db.insert(oauthRefreshTokens).values({
+        token_hash: hashToken(raw), token_family_id: id, client_id: clientId,
+        operator_id: operatorId, member_id: null, scope: 'agents:read agents:write',
+        resource: 'https://mcp.getstack.run/mcp', issued_at: start, expires_at: at(expiresInSeconds),
+      });
+      const present = (refreshToken: string, seconds: number, over: Partial<Parameters<typeof rotateRefreshGrant>[1]> = {}) =>
+        rotateRefreshGrant({ db, kms: kms as never }, { refreshToken, clientId, ip: '10.0.0.1', userAgent: 'cli/a', now: at(seconds), ...over });
+      const rows = () => db.query.oauthRefreshTokens.findMany({ where: eq(oauthRefreshTokens.token_family_id, id) });
+      const rotated = async (over: Partial<Parameters<typeof rotateRefreshGrant>[1]> = {}) => {
+        const first = await present(raw, 0, { renewalKey: KEY, ...over });
+        if (first.kind !== 'success') throw new Error(`first rotation failed: ${first.kind}`);
+        return first.refreshToken;
+      };
+      return { raw, present, rows, rotated };
+    }
+
+    it('finishes a renewal days after the answer was lost, from another address, with the ciphertext already cleared', async () => {
+      const f = await family('key_late');
+      const lost = await f.rotated();
+      await db.update(oauthRefreshTokens).set({ replacement_token_encrypted: null }).where(eq(oauthRefreshTokens.token_hash, hashToken(f.raw)));
+
+      const again = await f.present(f.raw, 3 * 86_400, { renewalKey: KEY, ip: '10.9.9.9', userAgent: 'cli/b' });
+
+      if (again.kind !== 'success') throw new Error(`recovery failed: ${again.kind}`);
+      expect(again).toMatchObject({ retry: true, recovered: true, row: { scope: 'agents:read agents:write' } });
+      expect(again.refreshToken).not.toBe(lost);
+      const rows = await f.rows();
+      expect(rows.every((row) => row.revoked_at === null)).toBe(true);
+      expect(rows.filter((row) => !row.replaced_by_hash).map((row) => row.token_hash)).toEqual([hashToken(again.refreshToken)]);
+      // The new head carries on like any other token.
+      expect((await f.present(again.refreshToken, 3 * 86_400 + 5)).kind).toBe('success');
+    });
+
+    it('returns the same successor inside the retry window, whatever the address', async () => {
+      const f = await family('key_window');
+      const lost = await f.rotated();
+      expect(await f.present(f.raw, 30, { renewalKey: KEY, ip: '10.9.9.9', userAgent: 'cli/b' })).toMatchObject({ kind: 'success', refreshToken: lost, retry: true });
+      expect(await f.rows()).toHaveLength(2);
+    });
+
+    it('can be used again when the recovered answer is lost too, and the head is always one token', async () => {
+      const f = await family('key_twice');
+      await f.rotated();
+      const second = await f.present(f.raw, 100, { renewalKey: KEY });
+      const third = await f.present(f.raw, 300, { renewalKey: KEY });
+      if (second.kind !== 'success' || third.kind !== 'success') throw new Error('recovery failed');
+      expect(third.refreshToken).not.toBe(second.refreshToken);
+      expect((await f.rows()).filter((row) => !row.replaced_by_hash)).toHaveLength(1);
+      // Two recoveries that arrive together get one and the same token.
+      expect(await f.present(f.raw, 301, { renewalKey: KEY })).toMatchObject({ kind: 'success', refreshToken: third.refreshToken });
+    });
+
+    it.each([
+      ['no key', undefined],
+      ['another key', OTHER_KEY],
+    ])('ends the family when the token comes back late with %s', async (label, renewalKey) => {
+      const f = await family(`key_wrong_${label.replace(' ', '_')}`);
+      await f.rotated();
+      expect(await f.present(f.raw, 61, { renewalKey })).toMatchObject({ kind: 'reuse', reason: 'stale_replay' });
+      expect((await f.rows()).every((row) => row.revoked_reason === 'reuse_detected')).toBe(true);
+    });
+
+    it('ends the family inside the window for another address with the wrong key', async () => {
+      const f = await family('key_wrong_window');
+      await f.rotated();
+      expect(await f.present(f.raw, 5, { renewalKey: OTHER_KEY, ip: '10.9.9.9' })).toMatchObject({ kind: 'reuse' });
+    });
+
+    it('does not let a key be added after a rotation that sent none', async () => {
+      const f = await family('key_added_later');
+      await f.rotated({ renewalKey: undefined });
+      expect(await f.present(f.raw, 61, { renewalKey: KEY })).toMatchObject({ kind: 'reuse', reason: 'stale_replay' });
+    });
+
+    it('ends the family when the successor was already used, right key or not', async () => {
+      const f = await family('key_used');
+      const next = await f.rotated();
+      expect((await f.present(next, 10)).kind).toBe('success');
+      expect(await f.present(f.raw, 100, { renewalKey: KEY })).toMatchObject({ kind: 'reuse', reason: 'stale_replay' });
+      expect((await f.rows()).every((row) => row.revoked_reason === 'reuse_detected')).toBe(true);
+    });
+
+    it('ends the family when a copy of the retired successor is presented after a recovery', async () => {
+      const f = await family('key_retired');
+      const lost = await f.rotated();
+      expect((await f.present(f.raw, 100, { renewalKey: KEY })).kind).toBe('success');
+      expect(await f.present(lost, 101, { renewalKey: KEY })).toMatchObject({ kind: 'reuse', reason: 'stale_replay' });
+      expect((await f.rows()).every((row) => row.revoked_reason === 'reuse_detected')).toBe(true);
+    });
+
+    it('never outlives the token it came with, a revoked family or another client', async () => {
+      const f = await family('key_expired', 120);
+      await f.rotated();
+      expect(await f.present(f.raw, 121, { renewalKey: KEY })).toMatchObject({ kind: 'invalid_grant', description: 'refresh expired' });
+      const g = await family('key_revoked');
+      await g.rotated();
+      await revokeRefreshFamilyByToken(db, { refreshToken: g.raw, reason: 'logout' });
+      expect(await g.present(g.raw, 100, { renewalKey: KEY })).toMatchObject({ kind: 'invalid_grant', description: 'refresh revoked' });
+      const h = await family('key_client');
+      await h.rotated();
+      expect(await h.present(h.raw, 100, { renewalKey: KEY, clientId: 'oclient_other' })).toMatchObject({ kind: 'invalid_grant', description: 'client_id mismatch' });
+    });
+
+    it('keeps the family as it was when the key service is away, and refuses a wider scope', async () => {
+      const f = await family('key_kms');
+      await f.rotated({ requestedScope: 'agents:read' });
+      const away = { ...kms, encrypt: async () => { throw new Error('kms away'); } };
+      expect(await rotateRefreshGrant({ db, kms: away as never }, { refreshToken: f.raw, clientId, ip: '10.0.0.1', userAgent: 'cli/a', renewalKey: KEY, now: at(100) }))
+        .toEqual({ kind: 'temporarily_unavailable' });
+      expect(await f.present(f.raw, 100, { renewalKey: KEY, requestedScope: 'agents:write' })).toMatchObject({ kind: 'invalid_scope' });
+      expect(await f.rows()).toHaveLength(2);
+      // With no scope asked for, the recovered token has the narrowed scope and not the first token's.
+      expect(await f.present(f.raw, 100, { renewalKey: KEY })).toMatchObject({ kind: 'success', row: { scope: 'agents:read' } });
+    });
+
+    it('is good for seven days after the rotation, and a recovery does not make that longer', async () => {
+      const day = 86_400;
+      const f = await family('key_week');
+      await f.rotated();
+      expect((await f.present(f.raw, 6 * day, { renewalKey: KEY })).kind).toBe('success');
+      expect(await f.present(f.raw, 7 * day + 1, { renewalKey: KEY })).toMatchObject({ kind: 'reuse', reason: 'stale_replay' });
+      expect((await f.rows()).every((row) => row.revoked_reason === 'reuse_detected')).toBe(true);
+    });
+
+    it('gives requests that really run together one token, and never lets a recovery and a use of the successor both win', async () => {
+      const f = await family('key_parallel');
+      await f.rotated();
+      const both = await Promise.all([1, 2, 3].map(() => f.present(f.raw, 100, { renewalKey: KEY })));
+      expect(new Set(both.map((result) => (result.kind === 'success' ? result.refreshToken : result.kind))).size).toBe(1);
+      expect((await f.rows()).filter((row) => !row.replaced_by_hash && !row.revoked_at)).toHaveLength(1);
+
+      const g = await family('key_race');
+      const next = await g.rotated();
+      const raced = await Promise.all([g.present(next, 100), g.present(g.raw, 100, { renewalKey: KEY })]);
+      expect(raced.map((result) => result.kind).sort()).toEqual(['reuse', 'success']);
+      expect((await g.rows()).every((row) => row.revoked_reason === 'reuse_detected')).toBe(true);
+    });
+
+    it('is stored only as a hash', async () => {
+      const f = await family('key_hash');
+      await f.rotated();
+      const row = (await f.rows()).find((r) => r.token_hash === hashToken(f.raw));
+      expect(row?.renewal_key_hash).toBe(hashToken(KEY));
+      expect(JSON.stringify(await f.rows())).not.toContain(KEY);
+    });
+  });
+
   it('failure recovery revokes the family when KMS returns an integrity mismatch', async () => {
     const raw = `rt_${Buffer.from(`integrity-${suffix}`).toString('base64url')}`;
     const integrityFamily = `${familyId}_integrity`;

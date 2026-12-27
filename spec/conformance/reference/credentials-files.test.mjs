@@ -80,6 +80,10 @@ describe('credentials suite', () => {
     it('a sign-in whose times are not whole seconds', async () => {
       expect(failedIds(await run(stackDir({ credentials: { ...credentials, issued_at: credentials.issued_at + 0.5 } })))).toEqual(['F01']);
     });
+    it('a sign-in whose renewal key is not one, and none whose renewal was cut off', async () => {
+      expect(failedIds(await run(stackDir({ credentials: { ...credentials, renewal_key: 'short' } })))).toEqual(['F01']);
+      expect(failedIds(await run(stackDir({ credentials: { ...credentials, renewal_key: 'k'.repeat(43) } })))).toEqual([]);
+    });
     it('an agent key under another name', async () => {
       expect(failedIds(await run(stackDir({ agents: [['agt_other', key]] })))).toEqual(['F03']);
     });

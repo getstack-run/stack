@@ -64,6 +64,13 @@ const WINDOW_BYTES = 64 * 1024 * 1024;
 const UPLOAD_RETRY_MS = 10 * 60_000;
 const BACKOFF_MS = 60_000;
 const GIT_CACHE_MS = 5_000;
+/** With the sign-in gone and the same one still in the file, the watcher asks again this often. A new sign-in is taken up at once. */
+export const SIGN_IN_RETRY_MS = 15 * 60_000;
+/** A 401 may be one access token that was ended early: the sign-in itself is tried again this soon. */
+export const SIGN_IN_RETRY_401_MS = 60_000;
+/** The person is told once the sign-in has been gone this long (not while they are signing in again), at most once a day. */
+export const SIGN_IN_WARN_AFTER_MS = 2 * 60_000;
+const SIGN_IN_WARN_EVERY_MS = 24 * 60 * 60_000;
 const UUID_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/i;
 const ROLLOUT_FILE = /^rollout-.*\.jsonl(?:\.zst)?$/;
 
@@ -80,6 +87,15 @@ export interface WatcherDeps {
   saveStatus?: (status: WatcherStatus) => void;
   config?: () => WatchConfig | null;
   platform?: NodeJS.Platform;
+  /** The sign-in the requests are made with, so the watcher can wait for it to come back. */
+  signIn?: {
+    /** The refresh token in the file now, or null. Compared, never kept on disk or logged. */
+    current(): string | null;
+    /** Gets a bearer token, renewing when needed; throws when the sign-in is refused. */
+    check(): Promise<unknown>;
+  };
+  /** Tells the person, outside any terminal, that nothing is being saved. */
+  warnSignInLost?: () => void;
 }
 
 interface Tracked {
@@ -290,8 +306,12 @@ export class Watcher {
   private writesTotal = 0;
   private readonly startedAt: string;
   private lastStatus: WatcherStatus = emptyWatcherStatus();
-  /** Set when the loop must stop: the sign-in is gone. */
+  /** Set while the sign-in is gone: nothing is sent, and `run` waits for it to come back. */
   fatal: string | null = null;
+  private lostAt: number | null = null;
+  private refusedSignIn: string | null = null;
+  private signInRetryAt = 0;
+  private lastWarnedAt = Number.NEGATIVE_INFINITY;
 
   constructor(private readonly deps: WatcherDeps) {
     this.now = deps.now ?? Date.now;
@@ -328,7 +348,13 @@ export class Watcher {
     this.dirtyState = true;
     this.deps.log?.(code);
     const authLost = (error instanceof TokenSourceError && (error.code === 'invalid_grant' || error.code === 'not_signed_in')) || (error instanceof WorkApiError && error.status === 401);
-    if (authLost) this.fatal = code === 'api_401' ? 'auth' : code;
+    if (authLost && this.fatal === null) {
+      this.fatal = code === 'api_401' ? 'auth' : code;
+      this.refusedSignIn = this.deps.signIn?.current() ?? null;
+      // Soon only the first time: an account STACK keeps refusing is not asked, with a renewal each time, every minute.
+      this.signInRetryAt = now + (this.fatal === 'auth' && this.lostAt === null ? SIGN_IN_RETRY_401_MS : SIGN_IN_RETRY_MS);
+      this.lostAt ??= now;
+    }
     // A refusal of the write itself (400) is not retried on every pass: it would be refused again, ten times a minute.
     if (t && error instanceof WorkApiError && (error.status === 400 || error.status === 429 || error.status >= 500)) t.holdUntil = now + BACKOFF_MS;
   }
@@ -460,6 +486,7 @@ export class Watcher {
       writes_total: this.writesTotal,
       catching_up: this.backlogDone < this.backlogTotal ? { done: this.backlogDone, total: this.backlogTotal } : null,
       last_error: state.last_error,
+      sign_in_lost_at: this.lostAt === null ? null : new Date(this.lostAt).toISOString(),
       pickup_notes: [...this.pickupNotes].map(([folder, { note, at }]) => ({ folder, note, at })),
       sessions: Object.values(state.sessions).map((memory) => ({
         session: `${memory.client}:${memory.client_session_id.slice(0, 8)}`,
@@ -826,10 +853,50 @@ export class Watcher {
     }
   }
 
-  /** The loop: a pass every two seconds until `stop` is aborted or the sign-in is lost. */
+  /**
+   * One turn while the sign-in is gone: true once it works again. Another sign-in in the file is tried at once and the refused
+   * one now and then (an account that was paused comes back with the same one); in between nothing is asked of STACK.
+   */
+  private async signInIsBack(): Promise<boolean> {
+    const now = this.now();
+    if (this.lostAt !== null && now - this.lostAt >= SIGN_IN_WARN_AFTER_MS && now - this.lastWarnedAt >= SIGN_IN_WARN_EVERY_MS) {
+      this.lastWarnedAt = now;
+      this.deps.warnSignInLost?.();
+    }
+    const current = this.deps.signIn?.current() ?? null;
+    if ((current === null || current === this.refusedSignIn) && now < this.signInRetryAt) return false;
+    this.fatal = null;
+    try {
+      await this.deps.signIn?.check();
+    } catch (error) {
+      this.fail(error);
+      // No answer (no network, STACK away) says nothing about the sign-in: it is still taken as gone, and asked again in a minute.
+      if (this.fatal === null) {
+        this.fatal = 'refresh_failed';
+        this.refusedSignIn = this.deps.signIn?.current() ?? null;
+        this.signInRetryAt = now + SIGN_IN_RETRY_401_MS;
+      }
+      return false;
+    }
+    return true;
+  }
+
+  /** The loop: a pass every two seconds until `stop` is aborted. A lost sign-in is waited out, and one failed pass never ends it. */
   async run(stop: AbortSignal, intervalMs = 2_000): Promise<void> {
-    while (!stop.aborted && !this.fatal) {
-      await this.tick();
+    while (!stop.aborted) {
+      if (this.fatal === null || (await this.signInIsBack())) {
+        try {
+          await this.tick();
+        } catch (error) {
+          this.fail(error);
+        }
+        if (this.fatal === null && this.lostAt !== null) {
+          this.lostAt = null;
+          this.deps.state.last_error = null;
+          this.dirtyState = true;
+          this.checkpoint(this.now(), this.now(), 0, true);
+        }
+      }
       await new Promise<void>((resolveWait) => {
         const timer = setTimeout(resolveWait, intervalMs);
         stop.addEventListener('abort', () => {

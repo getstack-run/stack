@@ -23,6 +23,11 @@ export const StoredOperatorCredentials = z
     operator_email: z.string().optional(),
     /** The space-separated OAuth scopes the sign-in was granted. */
     scope: z.string(),
+    /**
+     * The one-time key of a renewal that was started and whose answer is not stored yet: 32 random bytes, written here before
+     * the refresh token is sent, sent with it as `renewal_key`, and removed by the write that stores the next refresh token.
+     */
+    renewal_key: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'the base64url of 32 bytes').optional(),
   })
   .passthrough();
 export type StoredOperatorCredentials = z.infer<typeof StoredOperatorCredentials>;

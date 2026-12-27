@@ -5,10 +5,13 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
+import secrets
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -23,6 +26,7 @@ LOCK_STALE_S = 30.0
 LOCK_RETAKE_TIMEOUT_S = 2.0
 # How many creates in a row may fail with no lock file in sight before the folder is taken to be unwritable.
 LOCK_UNWRITABLE_TRIES = 4
+_RENEWAL_KEY = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 class CredentialsLockError(RuntimeError):
@@ -252,12 +256,15 @@ class CredentialsFileAuth(AuthStrategy):
         # Another process may have rotated the token while this one waited for the lock: read the file again.
         with contextlib.suppress(OSError, ValueError, RuntimeError):
             self._load()
+        sent = self.refresh_token
+        renewal_key = self._begin_renewal(sent)
         resp = httpx.post(
             self.token_endpoint,
             data={
                 "grant_type": "refresh_token",
-                "refresh_token": self.refresh_token,
+                "refresh_token": sent,
                 "client_id": self.client_id,
+                "renewal_key": renewal_key,
             },
             timeout=REQUEST_TIMEOUT_S,
         )
@@ -266,9 +273,13 @@ class CredentialsFileAuth(AuthStrategy):
         self._access_token = data["access_token"]
         self._access_expires_at = time.time() + data.get("expires_in", 300)
         self.refresh_token = data.get("refresh_token", self.refresh_token)
-        # Persist the rotated refresh.
+        # Persist the rotated refresh and drop the key, in one write. A file that no longer holds the token that was
+        # sent is newer than this answer (the sign-in was ended, replaced or renewed elsewhere), and is left alone.
         try:
-            current = json.loads(self.path.read_text(encoding="utf8"))
+            current = self._stored()
+            if current is None or current.get("refresh_token") != sent:
+                return
+            current.pop("renewal_key", None)
             current["refresh_token"] = self.refresh_token
             current["issued_at"] = int(time.time())
             current["refresh_expires_at"] = int(time.time()) + 90 * 24 * 60 * 60
@@ -277,6 +288,38 @@ class CredentialsFileAuth(AuthStrategy):
             write_text_atomic(self.path, json.dumps(current, indent=2))
         except OSError:
             pass
+
+    def _stored(self) -> dict[str, Any] | None:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _begin_renewal(self, refresh_token: str) -> str:
+        """The one-time key to send with ``refresh_token``, on disk before anything is sent.
+
+        The server spends the refresh token when it answers, so a process stopped between that answer and the write that
+        stores the next token leaves a spent one in the file. The key in the same file lets the next renewal finish it
+        instead of looking like a thief with an old copy (spec/credentials-files, section 4). A key already there
+        belongs to a renewal that never finished, and is sent again. A file that is gone, or holds another sign-in by
+        now, stops the renewal: the answer would have nowhere to go.
+        """
+        current = self._stored()
+        if current is None:
+            raise CredentialsLockError("unavailable", "the sign-in file is gone or cannot be read")
+        if current.get("refresh_token") != refresh_token:
+            raise CredentialsLockError("busy")
+        pending = current.get("renewal_key")
+        if isinstance(pending, str) and _RENEWAL_KEY.fullmatch(pending):
+            return pending
+        key = secrets.token_urlsafe(32)
+        try:
+            write_text_atomic(self.path, json.dumps({**current, "renewal_key": key}, indent=2))
+        except OSError as error:
+            # The refresh token in the file still works: stop here, before it is spent with nowhere to put the next one.
+            raise CredentialsLockError("unavailable", error.strerror or "error") from error
+        return key
 
     def get_headers(self) -> dict[str, str]:
         if not self._access_token or time.time() > self._access_expires_at - 30:

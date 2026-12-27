@@ -80,6 +80,11 @@ export const oauthRefreshTokens = pgTable(
     // rotation window. Plaintext refresh tokens never enter PostgreSQL.
     replacement_token_encrypted: text('replacement_token_encrypted'),
     replacement_retry_expires_at: timestamp('replacement_retry_expires_at', { withTimezone: true }),
+    // SHA-256 of the one-time renewal key the client sent with the rotation of this token. Only a client that
+    // presents that key again may finish a renewal whose answer it never stored. Null: it sent none.
+    renewal_key_hash: text('renewal_key_hash'),
+    // Set with the hash and never moved: after it the key is worth nothing.
+    renewal_key_expires_at: timestamp('renewal_key_expires_at', { withTimezone: true }),
     revoked_at: timestamp('revoked_at', { withTimezone: true }),
     revoked_reason: text('revoked_reason'), // 'replaced' | 'reuse_detected' | 'logout' | 'admin' | 'operator_revoked'
     last_used_at: timestamp('last_used_at', { withTimezone: true }),

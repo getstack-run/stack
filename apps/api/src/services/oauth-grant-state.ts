@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { and, eq, gte, isNull, sql } from 'drizzle-orm';
 import {
   ids,
@@ -9,6 +10,7 @@ import {
   OAUTH_AUTHORIZATION_CODE_TTL_SECONDS,
   OAUTH_REFRESH_ROTATION_GRACE_SECONDS,
   OAUTH_REFRESH_TOKEN_TTL_SECONDS,
+  OAUTH_RENEWAL_KEY_TTL_SECONDS,
   acquireOAuthOperatorLock,
   acquireOAuthRefreshFamilyLocks,
   type Database,
@@ -78,7 +80,7 @@ export async function issueAuthorizationCode(
 }
 
 export type RefreshGrantResult =
-  | { kind: 'success'; refreshToken: string; row: RefreshRow; retry: boolean }
+  | { kind: 'success'; refreshToken: string; row: RefreshRow; retry: boolean; recovered?: boolean }
   | { kind: 'invalid_grant'; description: string }
   | { kind: 'invalid_scope'; description: string }
   | { kind: 'temporarily_unavailable' }
@@ -161,6 +163,15 @@ async function inactiveSessionKind(
   return null;
 }
 
+/** True when the request carries the renewal key this row was rotated with, in time. A row rotated without a key matches nothing. */
+function holdsRenewalKey(row: RefreshRow, renewalKey: string | undefined, now: Date): boolean {
+  if (!row.renewal_key_hash || !row.renewal_key_expires_at || renewalKey === undefined) return false;
+  if (row.renewal_key_expires_at.getTime() < now.getTime()) return false;
+  const stored = Buffer.from(row.renewal_key_hash, 'utf8');
+  const presented = Buffer.from(hashToken(renewalKey), 'utf8');
+  return stored.length === presented.length && timingSafeEqual(stored, presented);
+}
+
 function isCiphertextIntegrityError(err: unknown): boolean {
   if (err instanceof SyntaxError) return true;
   const name = err && typeof err === 'object' && 'name' in err
@@ -209,12 +220,96 @@ async function revokeFamily(
 }
 
 /**
+ * Finishes a renewal whose answer the client never stored, for a row rotated with the renewal key the request holds, after
+ * the retry window. The successor nobody used is retired and a new one takes its place as the head of the family, so a
+ * copy of the retired one is a stale replay like any other. Null when the successor was used, revoked or is not this row's:
+ * the caller then treats the request as the replay it is.
+ */
+async function replaceLostSuccessor(
+  tx: Parameters<Parameters<Database['transaction']>[0]>[0],
+  deps: RefreshDeps,
+  args: {
+    row: RefreshRow;
+    input: { ip: string; userAgent: string | null; requestedScope?: string };
+    nextScope: string;
+    now: Date;
+  },
+): Promise<RefreshGrantResult | null> {
+  const { row, input, nextScope, now } = args;
+  const [lost] = await tx
+    .select()
+    .from(oauthRefreshTokens)
+    .where(eq(oauthRefreshTokens.token_hash, row.replaced_by_hash!))
+    .for('update');
+  if (!lost || lost.revoked_at || lost.replaced_by_hash || !sameLineage(row, lost)) return null;
+  if (input.requestedScope !== undefined && !sameScopeSet(lost.scope, nextScope)) {
+    return { kind: 'invalid_scope', description: 'refresh retry scope does not match' };
+  }
+
+  const replacement = ids.oauthRefreshToken();
+  const replacementHash = hashToken(replacement);
+  let ciphertext: string;
+  try {
+    ({ ciphertext } = await deps.kms.encrypt(replacement, retryContext(row, replacementHash)));
+  } catch {
+    return { kind: 'temporarily_unavailable' };
+  }
+
+  // The lost successor: replaced, with a deadline already here and nothing to recover, which reads as a stale replay.
+  await tx
+    .update(oauthRefreshTokens)
+    .set({
+      replaced_by_hash: replacementHash,
+      replacement_token_encrypted: null,
+      replacement_retry_expires_at: now,
+      renewal_key_hash: null,
+      renewal_key_expires_at: null,
+    })
+    .where(eq(oauthRefreshTokens.token_hash, lost.token_hash));
+  // The presented row keeps its key and the key's own end: this answer can be lost as well.
+  await tx
+    .update(oauthRefreshTokens)
+    .set({
+      replaced_by_hash: replacementHash,
+      replacement_token_encrypted: ciphertext,
+      replacement_retry_expires_at: new Date(now.getTime() + OAUTH_REFRESH_ROTATION_GRACE_SECONDS * 1000),
+      last_used_at: now,
+      last_used_ip: input.ip,
+      last_used_ua: input.userAgent,
+    })
+    .where(eq(oauthRefreshTokens.token_hash, row.token_hash));
+  const [head] = await tx
+    .insert(oauthRefreshTokens)
+    .values({
+      token_hash: replacementHash,
+      token_family_id: row.token_family_id,
+      client_id: row.client_id,
+      operator_id: row.operator_id,
+      member_id: row.member_id,
+      scope: lost.scope,
+      resource: row.resource,
+      issued_at: now,
+      expires_at: new Date(now.getTime() + OAUTH_REFRESH_TOKEN_TTL_SECONDS * 1000),
+    })
+    .returning();
+  return { kind: 'success', refreshToken: replacement, row: head!, retry: true, recovered: true };
+}
+
+/**
  * Rotate one refresh-token family under a PostgreSQL transaction lock.
  *
  * The family advisory lock serializes requests that present different rows
  * from the same family. The row lock protects the exact presented token.
  * A retry receives the exact KMS-encrypted successor. It never advances the
  * chain. This keeps one linear family across API machines and process races.
+ *
+ * A client may send a one-time renewal key it wrote down before it asked.
+ * When its process was stopped before it stored the answer, the same token
+ * with the same key finishes that renewal, from any address, for
+ * OAUTH_RENEWAL_KEY_TTL_SECONDS after the rotation and never past the
+ * token's own expiry, as long as the successor was never used. After the
+ * retry window the lost successor is retired and a new one takes its place.
+ * Without the key, or once the successor was used, a replay is a replay.
  */
 export async function rotateRefreshGrant(
   deps: RefreshDeps,
@@ -224,6 +319,7 @@ export async function rotateRefreshGrant(
     ip: string;
     userAgent: string | null;
     requestedScope?: string;
+    renewalKey?: string;
     now?: Date;
   },
 ): Promise<RefreshGrantResult> {
@@ -278,6 +374,12 @@ export async function rotateRefreshGrant(
         await revokeFamily(tx, row.token_family_id, now, 'refresh_integrity_failure');
         return { kind: 'reuse', row, reason: 'integrity_failure' };
       }
+      const holdsKey = holdsRenewalKey(row, input.renewalKey, now);
+      const pastRetryWindow = row.replacement_retry_expires_at!.getTime() < now.getTime();
+      if (holdsKey && pastRetryWindow) {
+        const recovered = await replaceLostSuccessor(tx, deps, { row, input, nextScope, now });
+        if (recovered) return recovered;
+      }
       // A missing ciphertext with a durable deadline means the retry window
       // expired or the child already advanced. This is a real stale replay.
       if (!row.replacement_token_encrypted && row.replacement_retry_expires_at) {
@@ -285,8 +387,9 @@ export async function rotateRefreshGrant(
         return { kind: 'reuse', row, reason: 'stale_replay' };
       }
       // Public client_id is not proof of the calling process. Bind retry
-      // recovery to the exact network and client fingerprint that rotated it.
-      if (row.last_used_ip !== input.ip || row.last_used_ua !== input.userAgent) {
+      // recovery to the exact network and client fingerprint that rotated it,
+      // or to the renewal key, which only that client's own file holds.
+      if (!holdsKey && (row.last_used_ip !== input.ip || row.last_used_ua !== input.userAgent)) {
         await revokeFamily(tx, row.token_family_id, now, 'reuse_detected');
         return { kind: 'reuse', row, reason: 'stale_replay' };
       }
@@ -354,6 +457,8 @@ export async function rotateRefreshGrant(
         last_used_at: now,
         last_used_ip: input.ip,
         last_used_ua: input.userAgent,
+        renewal_key_hash: input.renewalKey === undefined ? null : hashToken(input.renewalKey),
+        renewal_key_expires_at: input.renewalKey === undefined ? null : new Date(now.getTime() + OAUTH_RENEWAL_KEY_TTL_SECONDS * 1000),
       })
       .where(and(
         eq(oauthRefreshTokens.token_hash, row.token_hash),
@@ -392,6 +497,8 @@ export async function rotateRefreshGrant(
       replaced_by_hash: null,
       replacement_token_encrypted: null,
       replacement_retry_expires_at: null,
+      renewal_key_hash: null,
+      renewal_key_expires_at: null,
       revoked_at: null,
       revoked_reason: null,
       last_used_at: null,

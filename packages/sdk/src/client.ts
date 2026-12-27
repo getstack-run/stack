@@ -1,6 +1,6 @@
 import { StackError, apiError } from './errors.js';
 import { createAgentTokenProvider } from './agent-auth.js';
-import { readCredentialsFile, withCredentialsLock, writeCredentialsFile, type StoredCredentials } from './credentials-file.js';
+import { beginRenewal, finishRenewal, readCredentialsFile, withCredentialsLock } from './credentials-file.js';
 import { browserBootstrap, shouldRunBrowserBootstrap } from './browser-bootstrap.js';
 import { DEFAULT_TIMEOUT_MS, defaultTimeoutFor, withTimeout } from './timeout.js';
 
@@ -594,6 +594,8 @@ async function refreshAccessTokenFromFile(
     const creds = await readCredentialsFile();
     if (!creds) return null;
 
+    const renewalKey = await beginRenewal(creds);
+
     // Limited like every other request: a renewal that hangs would hold the lock, and every command of this machine with it.
     const tokenUrl = `${baseUrl}/oauth/token`;
     const data = await withTimeout('POST', tokenUrl, timeoutMs, async (signal) => {
@@ -604,6 +606,7 @@ async function refreshAccessTokenFromFile(
           grant_type: 'refresh_token',
           refresh_token: creds.refresh_token,
           client_id: creds.client_id,
+          renewal_key: renewalKey,
         }),
         ...(signal ? { signal } : {}),
       });
@@ -612,16 +615,10 @@ async function refreshAccessTokenFromFile(
     });
     if (!data) return null;
 
-    // Persist the rotated refresh — failure to write means next run pays
-    // the round-trip again, but the in-memory access token is still good.
-    const next: StoredCredentials = {
-      ...creds,
-      refresh_token: data.refresh_token,
-      issued_at: Math.floor(Date.now() / 1000),
-      refresh_expires_at: Math.floor(Date.now() / 1000) + 90 * 24 * 60 * 60,
-    };
+    // Persist the rotated refresh. When it cannot be written the in-memory access token is still good, and the renewal
+    // key left in the file finishes this renewal on the next run.
     try {
-      await writeCredentialsFile(next);
+      await finishRenewal(creds.refresh_token, data.refresh_token);
     } catch {
       /* non-fatal */
     }

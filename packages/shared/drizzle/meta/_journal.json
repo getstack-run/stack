@@ -211,6 +211,13 @@
       "when": 1791250000000,
       "tag": "0029_llm_spend_caps",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1791500000000,
+      "tag": "0030_refresh_renewal_key",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CredentialsLockError, withCredentialsLock, writeFileAtomic } from '@getstackrun/sdk/credentials-file';
+import { beginRenewal, CredentialsLockError, finishRenewal, withCredentialsLock } from '@getstackrun/sdk/credentials-file';
 
 export { LOCK_ACQUIRE_TIMEOUT_MS as LOCK_TIMEOUT_MS, LOCK_FILE_NAME, LOCK_RETRY_INTERVAL_MS as LOCK_RETRY_MS, LOCK_STALE_MS } from '@getstackrun/sdk/credentials-file';
 
@@ -72,6 +73,17 @@ export class TokenSource {
     return this.inflight;
   }
 
+  /** The refresh token in the file now, or null: a different one from the one that was refused is a new sign-in. */
+  storedRefreshToken(): string | null {
+    try {
+      const parsed = JSON.parse(readFileSync(this.credentialsPath, 'utf8')) as Record<string, unknown> | null;
+      const token = parsed?.['refresh_token'];
+      return typeof token === 'string' && token !== '' ? token : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Forget the cached token, as after a 401, so the next call renews. */
   invalidate(): void {
     this.cached = null;
@@ -106,11 +118,12 @@ export class TokenSource {
       // Read again with the lock held: a process that held it before may have rotated the token while this one waited.
       const credentials = await this.readCredentials();
       if (!credentials) throw new TokenSourceError('not_signed_in', 'Not signed in. Run `auth login`.');
+      const renewalKey = await beginRenewal(credentials, this.options.stackDir);
       this.refreshes += 1;
       const response = await this.fetchImpl(`${this.options.apiUrl}/oauth/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: credentials.refresh_token, client_id: credentials.client_id }),
+        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: credentials.refresh_token, client_id: credentials.client_id, renewal_key: renewalKey }),
       });
       if (!response.ok) {
         const data = (await response.json().catch(() => ({}))) as { error?: string | { code?: string } };
@@ -119,13 +132,8 @@ export class TokenSource {
         throw new TokenSourceError('refresh_failed', `The sign-in could not be renewed (HTTP ${response.status}).`);
       }
       const data = (await response.json()) as { access_token: string; refresh_token: string; expires_in?: number };
-      const seconds = Math.floor(this.now() / 1000);
       // Whole, through a rename, and 0600: a reader never meets half a file and takes it for "not signed in".
-      await writeFileAtomic(
-        this.credentialsPath,
-        JSON.stringify({ ...credentials, refresh_token: data.refresh_token, issued_at: seconds, refresh_expires_at: seconds + 90 * 24 * 60 * 60 }, null, 2),
-        { mode: 0o600 },
-      );
+      await finishRenewal(credentials.refresh_token, data.refresh_token, { dir: this.options.stackDir, now: this.now() });
       this.cached = { token: data.access_token, expiresAt: this.now() + (data.expires_in ?? 300) * 1000 };
       return data.access_token;
     }, first.refresh_token);

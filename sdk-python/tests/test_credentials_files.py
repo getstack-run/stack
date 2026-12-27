@@ -62,7 +62,10 @@ def test_the_rotated_refresh_token_is_written_back_for_the_owner_only(
 
     def fake_post(url: str, data: dict[str, str], timeout: float | None = None) -> httpx.Response:
         assert url == "https://api.example.test/oauth/token"
+        key = data.pop("renewal_key")
         assert data == {"grant_type": "refresh_token", "refresh_token": "refresh-one", "client_id": "oclient_example"}
+        # On disk before the request was sent, for the owner only.
+        assert json.loads(path.read_text(encoding="utf8")) == {**CREDENTIALS, "renewal_key": key}
         assert timeout == 30.0  # a renewal is limited like every other request
         return httpx.Response(
             200,
@@ -82,6 +85,79 @@ def test_the_rotated_refresh_token_is_written_back_for_the_owner_only(
     )
     assert stored["refresh_expires_at"] > stored["issued_at"] >= CREDENTIALS["issued_at"]
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_a_renewal_whose_answer_was_lost_is_finished_with_the_same_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _write(tmp_path / "credentials.json", CREDENTIALS)
+    keys: list[str] = []
+    answers = iter([None, "refresh-two", "refresh-three"])
+
+    def fake_post(url: str, data: dict[str, str], timeout: float | None = None) -> httpx.Response:
+        keys.append(data["renewal_key"])
+        answer = next(answers)
+        if answer is None:
+            raise httpx.ReadTimeout("no answer")
+        return httpx.Response(
+            200,
+            json={"access_token": "access", "refresh_token": answer, "expires_in": 0},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    with pytest.raises(httpx.ReadTimeout):
+        CredentialsFileAuth(credentials_path=path).get_headers()
+    assert json.loads(path.read_text(encoding="utf8")) == {**CREDENTIALS, "renewal_key": keys[0]}
+    # Another process, later: the same token and the same key.
+    auth = CredentialsFileAuth(credentials_path=path)
+    auth.get_headers()
+    stored = json.loads(path.read_text(encoding="utf8"))
+    assert keys[1] == keys[0]
+    assert stored["refresh_token"] == "refresh-two" and "renewal_key" not in stored
+    auth.get_headers()
+    assert keys[2] != keys[0]
+    assert auth.refresh_token == "refresh-three"
+
+
+def test_an_answer_that_comes_after_the_file_changed_does_not_overwrite_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _write(tmp_path / "credentials.json", CREDENTIALS)
+
+    def fake_post(url: str, data: dict[str, str], timeout: float | None = None) -> httpx.Response:
+        _write(path, {**CREDENTIALS, "refresh_token": "refresh-newer"})
+        return httpx.Response(
+            200,
+            json={"access_token": "access", "refresh_token": "refresh-two", "expires_in": 300},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    assert CredentialsFileAuth(credentials_path=path).get_headers() == {"Authorization": "Bearer access"}
+    assert json.loads(path.read_text(encoding="utf8"))["refresh_token"] == "refresh-newer"
+
+
+def test_nothing_is_sent_after_the_file_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _write(tmp_path / "credentials.json", CREDENTIALS)
+    auth = CredentialsFileAuth(credentials_path=path)
+    path.unlink()
+    monkeypatch.setattr(httpx, "post", lambda *_a, **_k: pytest.fail("the refresh token was sent"))
+    with pytest.raises(CredentialsLockError):
+        auth.get_headers()
+    assert not path.exists()
+
+
+def test_nothing_is_sent_when_the_key_cannot_be_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _write(tmp_path / "credentials.json", CREDENTIALS)
+
+    def no_write(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr("getstack.auth.write_text_atomic", no_write)
+    monkeypatch.setattr(httpx, "post", lambda *_a, **_k: pytest.fail("the refresh token was sent"))
+    with pytest.raises(CredentialsLockError):
+        CredentialsFileAuth(credentials_path=path).get_headers()
 
 
 def test_enrolment_time_is_kept_as_whole_unix_seconds() -> None:

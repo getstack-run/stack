@@ -11,6 +11,7 @@ import { eq } from 'drizzle-orm';
 import { env } from '../config/env.js';
 import { hashToken } from './oauth-helpers.js';
 import { registerOAuthRoutes } from './oauth.js';
+import { refreshAuditAction } from './oauth-flows/refresh-grant.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const describeWithDb = DATABASE_URL ? describe : describe.skip;
@@ -166,5 +167,38 @@ describeWithDb('OAuth refresh route failure paths', () => {
     expect(family).toHaveLength(1);
     expect(family[0]?.replaced_by_hash).toBeNull();
     expect(family[0]?.revoked_at).toBeNull();
+  });
+
+  it('gives a renewal finished with its key a name of its own in the record', () => {
+    expect(refreshAuditAction({ retry: false })).toBe('oauth.token_refresh');
+    expect(refreshAuditAction({ retry: true })).toBe('oauth.token_refresh_retry');
+    expect(refreshAuditAction({ retry: true, recovered: true })).toBe('oauth.token_refresh_recovered');
+  });
+
+  it.each(['', 'short', 'k'.repeat(44), `${'k'.repeat(42)}!`])('refuses the renewal key %j before anything changes', async (renewalKey) => {
+    const raw = `rt_${Buffer.from(`route-key-${renewalKey.length}-${suffix}`).toString('base64url')}`;
+    const familyId = `rfam_route_key_${renewalKey.length}_${suffix}`;
+    await db.insert(oauthRefreshTokens).values({
+      token_hash: hashToken(raw), token_family_id: familyId, client_id: clientId,
+      operator_id: operatorId, scope: 'agents:read', resource: 'https://mcp.getstack.run/mcp',
+      expires_at: new Date(Date.now() + 60_000),
+    });
+    kmsEncrypt.mockClear();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/oauth/token',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload: new URLSearchParams({
+        grant_type: 'refresh_token', refresh_token: raw, client_id: clientId, renewal_key: renewalKey,
+      }).toString(),
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ error: 'invalid_request' });
+    expect(kmsEncrypt).not.toHaveBeenCalled();
+    const [row] = await db.select().from(oauthRefreshTokens).where(eq(oauthRefreshTokens.token_hash, hashToken(raw)));
+    expect(row).toMatchObject({ replaced_by_hash: null, revoked_at: null, renewal_key_hash: null });
+    await db.delete(oauthRefreshTokens).where(eq(oauthRefreshTokens.token_family_id, familyId));
   });
 });

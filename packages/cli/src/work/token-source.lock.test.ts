@@ -89,7 +89,7 @@ describe('what the watcher does with each failure of the token source', () => {
     expect(await runWith(new TokenSourceError('refresh_failed', 'lock held'))).toEqual({ fatal: null, lastError: 'refresh_failed' });
   });
 
-  it('stops with a clear last error when the sign-in is gone (invalid_grant, not_signed_in)', async () => {
+  it('stops sending with a clear last error when the sign-in is gone (invalid_grant, not_signed_in)', async () => {
     expect(await runWith(new TokenSourceError('invalid_grant', 'revoked'))).toEqual({ fatal: 'invalid_grant', lastError: 'invalid_grant' });
     expect(await runWith(new TokenSourceError('not_signed_in', 'none'))).toEqual({ fatal: 'not_signed_in', lastError: 'not_signed_in' });
     expect((await runWith(new WorkApiError(500, undefined, 'x'))).fatal).toBeNull();

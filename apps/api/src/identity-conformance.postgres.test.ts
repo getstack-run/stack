@@ -59,7 +59,7 @@ describe.runIf(identityConformanceEnabled)('the engine against the conformance k
     let subscriber: Redis;
     beforeAll(() => {
       sql = postgres(install.own.url, { max: 2 });
-      subscriber = new Redis(redisUrl!);
+      subscriber = new Redis(redisUrl!, { enableReadyCheck: false }); // a ready check can lose the race with the subscribe, and the event with it
     });
     afterAll(async () => {
       await sql?.end({ timeout: 5 });
