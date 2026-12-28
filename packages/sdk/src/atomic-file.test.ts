@@ -1,11 +1,12 @@
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { writeFileAtomic } from './atomic-file.js';
+import { RENAME_WAIT_MS, writeFileAtomic } from './atomic-file.js';
 
-// One write fails on purpose per test: half way through writing the contents (a full disk), or at the rename.
-const failure = vi.hoisted(() => ({ at: '' as '' | 'write' | 'rename' }));
+// One write fails on purpose per test: half way through writing the contents (a full disk), or at the rename, with `code`, the first
+// `times` times.
+const failure = vi.hoisted(() => ({ at: '' as '' | 'write' | 'rename', code: 'EIO', times: Infinity, renames: 0 }));
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>();
   return {
@@ -23,7 +24,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       };
     }) as typeof real.open,
     rename: (async (...args: Parameters<typeof real.rename>) => {
-      if (failure.at === 'rename') throw Object.assign(new Error('simulated rename failure'), { code: 'EIO' });
+      failure.renames += 1;
+      if (failure.at === 'rename' && failure.renames <= failure.times) {
+        throw Object.assign(new Error('simulated rename failure'), { code: failure.code });
+      }
       return real.rename(...args);
     }) as typeof real.rename,
   };
@@ -31,12 +35,15 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 describe('writing a secret file', () => {
   let dir = '';
+  const platform = process.platform;
+  const runAs = (name: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value: name, configurable: true });
   beforeEach(async () => {
-    failure.at = '';
+    Object.assign(failure, { at: '', code: 'EIO', times: Infinity, renames: 0 });
     dir = await mkdtemp(join(tmpdir(), 'stack-atomic-'));
   });
   afterEach(async () => {
     failure.at = '';
+    runAs(platform);
     await rm(dir, { recursive: true, force: true });
   });
 
@@ -74,4 +81,52 @@ describe('writing a secret file', () => {
       expect(await readdir(dir)).toEqual(['credentials.json']);
     });
   }
+
+  it('waits, on Windows, for a program that has the old file open: a refused rename is tried again until it works', async () => {
+    const path = join(dir, 'credentials.json');
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+      await writeFile(path, 'old');
+      Object.assign(failure, { at: 'rename', code, times: 5, renames: 0 });
+      runAs('win32');
+      await writeFileAtomic(path, code);
+      expect(failure.renames).toBe(6);
+      expect(await readFile(path, 'utf8')).toBe(code);
+      expect(await readdir(dir)).toEqual(['credentials.json']);
+    }
+  });
+
+  it('gives up when the old file never comes free, and leaves it whole', async () => {
+    const path = join(dir, 'credentials.json');
+    await writeFile(path, 'old');
+    Object.assign(failure, { at: 'rename', code: 'EPERM' });
+    runAs('win32');
+    const started = Date.now();
+    await expect(writeFileAtomic(path, 'new')).rejects.toMatchObject({ code: 'EPERM' });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(RENAME_WAIT_MS - 50);
+    // One try every 20 ms at most, not a spin.
+    expect(failure.renames).toBeLessThanOrEqual(RENAME_WAIT_MS / 20 + 2);
+    expect(await readFile(path, 'utf8')).toBe('old');
+    expect(await readdir(dir)).toEqual(['credentials.json']);
+  });
+
+  it('does not wait on any other system, or for any other failure', async () => {
+    const path = join(dir, 'credentials.json');
+    for (const [name, code] of [['linux', 'EPERM'], ['darwin', 'EACCES'], ['win32', 'EIO']] as const) {
+      Object.assign(failure, { at: 'rename', code, renames: 0 });
+      runAs(name);
+      await expect(writeFileAtomic(path, 'new')).rejects.toMatchObject({ code });
+      expect(failure.renames).toBe(1);
+    }
+  });
+
+  it('replaces a file another reader has open and closes a moment later', async () => {
+    const path = join(dir, 'credentials.json');
+    await writeFile(path, 'old');
+    const reader = await open(path, 'r');
+    const closed = new Promise((resolve) => setTimeout(resolve, 300)).then(() => reader.close());
+    await writeFileAtomic(path, 'new');
+    await closed;
+    expect(await readFile(path, 'utf8')).toBe('new');
+    expect(await readdir(dir)).toEqual(['credentials.json']);
+  });
 });

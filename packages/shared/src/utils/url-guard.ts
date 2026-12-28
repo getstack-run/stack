@@ -84,6 +84,17 @@ export class UnsafeUrlError extends Error {
   }
 }
 
+/**
+ * The host's address could not be looked up in time. Still an UnsafeUrlError, so every reader refuses the URL; a caller that
+ * can say so may tell its own caller to try again, which a host that does not exist never deserves.
+ */
+export class UrlLookupTimeoutError extends UnsafeUrlError {
+  constructor(readonly hostname: string) {
+    super(`The address of host ${hostname} could not be looked up in time`);
+    this.name = 'UrlLookupTimeoutError';
+  }
+}
+
 export function parsePublicUrl(
   rawUrl: string,
   options: UrlGuardOptions = {},
@@ -130,10 +141,14 @@ export async function resolvePublicUrl(rawUrl: string, options: UrlGuardOptions 
   const addresses = await Promise.race([
     lookup(hostname, { all: true }),
     new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new UnsafeUrlError('DNS resolution timed out')), 5_000);
+      timer = setTimeout(() => reject(new UrlLookupTimeoutError(hostname)), 5_000);
       timer.unref();
     }),
-  ]).catch(() => {
+  ]).catch((error: unknown) => {
+    // EAI_AGAIN is the resolver's own "no answer in time".
+    if (error instanceof UrlLookupTimeoutError || (error as { code?: unknown } | null)?.code === 'EAI_AGAIN') {
+      throw new UrlLookupTimeoutError(hostname);
+    }
     throw new UnsafeUrlError(`Cannot resolve host ${hostname}`);
   }).finally(() => clearTimeout(timer));
   if (!addresses.length) throw new UnsafeUrlError(`Cannot resolve host ${hostname}`);

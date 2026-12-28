@@ -2,7 +2,7 @@ import { nanoid } from 'nanoid';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { ForbiddenError } from '../errors/index.js';
 
-export { assertPublicUrl, isBlockedIp, parsePublicUrl, resolvePublicUrl, UnsafeUrlError } from './url-guard.js';
+export { assertPublicUrl, isBlockedIp, parsePublicUrl, resolvePublicUrl, UnsafeUrlError, UrlLookupTimeoutError } from './url-guard.js';
 export type { PublicUrlResolution, UrlGuardOptions } from './url-guard.js';
 export { closePublicFetchPools, publicFetch, PublicFetchLimitError, stripHopByHopHeaders } from './public-fetch.js';
 export type { PublicFetchOptions } from './public-fetch.js';

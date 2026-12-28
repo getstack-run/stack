@@ -11,7 +11,13 @@ from __future__ import annotations
 import contextlib
 import os
 import tempfile
+import time
 from pathlib import Path
+
+# How long a rename waits, on Windows, for a program that has the old file open to close it.
+RENAME_WAIT_S = 2.0
+RENAME_RETRY_INTERVAL_S = 0.02
+_WINDOWS = os.name == "nt"
 
 
 def write_text_atomic(path: Path, text: str, mode: int = 0o600) -> None:
@@ -32,7 +38,7 @@ def write_text_atomic(path: Path, text: str, mode: int = 0o600) -> None:
         # user's profile folder already limits the file to its owner.
         with contextlib.suppress(OSError):
             os.chmod(pending, mode)
-        os.replace(pending, path)
+        _replace(pending, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(pending)
@@ -40,9 +46,27 @@ def write_text_atomic(path: Path, text: str, mode: int = 0o600) -> None:
     _sync_directory(path.parent)
 
 
+def _replace(pending: str, path: Path) -> None:
+    """The rename over the old file.
+
+    Windows refuses it for as long as any program has the old file open, even one that only reads it, as another STACK
+    command does without taking the lock: that passes in a moment, so it is tried again for a short while. Every other
+    system replaces a file that is open, and there such an answer is final.
+    """
+    deadline = time.monotonic() + RENAME_WAIT_S
+    while True:
+        try:
+            os.replace(pending, path)
+            return
+        except PermissionError:
+            if not _WINDOWS or time.monotonic() >= deadline:
+                raise
+        time.sleep(RENAME_RETRY_INTERVAL_S)
+
+
 def _sync_directory(directory: Path) -> None:
     """Flush the folder entry so the rename itself survives a crash. Best effort: Windows cannot open a folder."""
-    if os.name == "nt":
+    if _WINDOWS:
         return
     with contextlib.suppress(OSError):
         fd = os.open(directory, os.O_RDONLY)

@@ -10,6 +10,7 @@ const fixtures = vi.hoisted(() => ({
 vi.mock('node:dns/promises', () => ({ lookup: fixtures.lookup }));
 vi.mock('node:https', () => ({ request: fixtures.request }));
 import { publicFetch } from './public-fetch.js';
+import { resolvePublicUrl, UnsafeUrlError, UrlLookupTimeoutError } from './url-guard.js';
 
 describe('publicFetch connection boundary', () => {
   let server: Server;
@@ -63,6 +64,29 @@ describe('publicFetch connection boundary', () => {
     fixtures.lookup.mockResolvedValue([{ address: '1.1.1.1', family: 4 }, { address: '::ffff:a00:1', family: 6 }]);
     await expect(publicFetch('https://provider.example/')).rejects.toThrow('non-public');
     expect(fixtures.request).not.toHaveBeenCalled();
+  });
+
+  it('tells a lookup with no answer in time from a host that does not exist, and refuses both', async () => {
+    fixtures.lookup.mockRejectedValueOnce(Object.assign(new Error('getaddrinfo'), { code: 'EAI_AGAIN' }));
+    const late: unknown = await resolvePublicUrl('https://provider.example/').catch((error: unknown) => error);
+    expect(late).toBeInstanceOf(UrlLookupTimeoutError);
+    expect(late).toBeInstanceOf(UnsafeUrlError);
+    fixtures.lookup.mockRejectedValueOnce(Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }));
+    const missing: unknown = await resolvePublicUrl('https://provider.example/').catch((error: unknown) => error);
+    expect(missing).toBeInstanceOf(UnsafeUrlError);
+    expect(missing).not.toBeInstanceOf(UrlLookupTimeoutError);
+  });
+
+  it('gives up on a lookup that never answers', async () => {
+    fixtures.lookup.mockImplementation(() => new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      const refused = expect(resolvePublicUrl('https://provider.example/')).rejects.toBeInstanceOf(UrlLookupTimeoutError);
+      vi.advanceTimersByTime(5_000);
+      await refused;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('refuses redirects without following or forwarding credentials', async () => {

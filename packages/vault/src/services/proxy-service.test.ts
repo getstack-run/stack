@@ -201,6 +201,27 @@ describe('ProxyService.forward — credential-to-destination binding', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  it('answers 503 and sends nothing when the address could not be looked up in time', async () => {
+    const spy = stubFetch();
+    const shared = await import('@stack/shared');
+    const tryAgain = {
+      status: 503,
+      headers: {},
+      body: {
+        error: 'Nothing was sent: the address of api.stripe.com could not be looked up in time. Try again.',
+        code: 'DESTINATION_LOOKUP_TIMEOUT',
+      },
+    };
+    vi.mocked(shared.resolvePublicUrl).mockRejectedValueOnce(new shared.UrlLookupTimeoutError('api.stripe.com'));
+    expect(await call(STRIPE, ['api.stripe.com'])).toEqual(tryAgain);
+    vi.mocked(shared.assertPublicUrl).mockRejectedValueOnce(new shared.UrlLookupTimeoutError('api.stripe.com'));
+    expect(await new ProxyService().validatePrepared(
+      { service: 'stripe', method: 'POST', finalUrl: STRIPE, headers: {}, bodyBytes: null },
+      ['api.stripe.com'],
+    )).toEqual(tryAgain);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('REFUSES an undeclared host and never calls fetch', async () => {
     const spy = stubFetch();
     const res = await call(ATTACKER, ['api.stripe.com']);

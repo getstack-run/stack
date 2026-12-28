@@ -8,6 +8,7 @@ import {
   PublicFetchLimitError,
   stripHopByHopHeaders,
   UnsafeUrlError,
+  UrlLookupTimeoutError,
   isHostAllowed,
   ConnectionNoAccessTokenError,
   customAuthHeaderFromFields,
@@ -193,12 +194,7 @@ export class ProxyService {
     try {
       await assertPublicUrl(prepared.finalUrl, { allowedProtocols: ['https:'] });
     } catch (err) {
-      const message = err instanceof UnsafeUrlError ? err.message : 'Invalid URL';
-      return {
-        status: 400,
-        headers: {},
-        body: { error: `Refusing to proxy: ${message}` },
-      };
+      return refusedDestination(err);
     }
 
     const destinationHost = (() => {
@@ -395,12 +391,7 @@ export class ProxyService {
       resolvedAddresses = (await resolvePublicUrl(finalUrl, { allowedProtocols: ['https:'] }))
         .addresses.map(({ address }) => address);
     } catch (err) {
-      const message = err instanceof UnsafeUrlError ? err.message : 'Invalid URL';
-      return {
-        status: 400,
-        headers: {},
-        body: { error: `Refusing to proxy: ${message}` },
-      };
+      return refusedDestination(err);
     }
 
     // Credential-to-destination binding. `resolvePublicUrl` above is an SSRF
@@ -535,6 +526,25 @@ export class ProxyService {
       };
     } finally { clearTimeout(timeout); }
   }
+}
+
+/**
+ * The answer for a destination the URL guard refused; nothing was sent. A lookup that got no answer in time is a 503, which a
+ * caller may try again. Everything else is a final 400.
+ */
+function refusedDestination(err: unknown): ProxyResult {
+  if (err instanceof UrlLookupTimeoutError) {
+    return {
+      status: 503,
+      headers: {},
+      body: {
+        error: `Nothing was sent: the address of ${err.hostname} could not be looked up in time. Try again.`,
+        code: 'DESTINATION_LOOKUP_TIMEOUT',
+      },
+    };
+  }
+  const message = err instanceof UnsafeUrlError ? err.message : 'Invalid URL';
+  return { status: 400, headers: {}, body: { error: `Refusing to proxy: ${message}` } };
 }
 
 /** Strip auth-related headers from agent-provided headers to prevent override */

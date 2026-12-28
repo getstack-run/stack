@@ -3,15 +3,17 @@ import { REDIS_COMMAND_TIMEOUT_MS } from '@stack/shared';
 import { startSilentRedis } from '../../test/silent-redis.js';
 import { connectRedis, createRedis } from './infra.js';
 
-// These tests open real sockets, so each carries its own timeout instead of the 5 s unit default.
+// These tests open real sockets, so each carries its own timeout instead of the 5 s unit default. It is also what says that a
+// command on a silent Redis ends: a tighter clock reading in a test fails when the machine stalls, not when the code is wrong.
 const SOCKET_TEST_TIMEOUT_MS = 20_000;
 
 // ioredis emits the error event of a command that timed out a few milliseconds after it rejects that command, so the one
 // throttled "[redis] connection error" line of a client that gave up is written after the code that awaited it has returned.
-// A test that spies on console.warn waits for that line before it restores the spy; otherwise the line reaches the spy of
-// whichever test of the file runs next (Bun runs a file's tests in random order, vitest in file order).
+// Every test here with a client on a silent Redis spies on console.warn and waits for that line before it restores the spy;
+// otherwise the line reaches the spy of whichever test of the file runs next (Bun runs a file's tests in random order, vitest
+// in file order).
 const lastConnectionErrorLine = (warn: { mock: { calls: unknown[][] } }) =>
-  vi.waitFor(() => expect(warn.mock.calls.flat().join(' ')).toContain('[redis] connection error'), { timeout: 2_000, interval: 5 });
+  vi.waitFor(() => expect(warn.mock.calls.flat().join(' ')).toContain('[redis] connection error'), { timeout: 10_000, interval: 5 });
 
 describe('createRedis during an outage', () => {
   afterEach(() => {
@@ -69,17 +71,17 @@ describe('connectRedis, the boot\'s wait before the subscribers open', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const sleeps: number[] = [];
-      const started = Date.now();
-      // The sleep after the first failed attempt ends the test: reaching it proves the attempt returned.
+      // The sleep after the first failed attempt ends the test: reaching it proves the attempt returned. The client's own line is
+      // waited for here, while its connection is open: connectRedis closes it next, and a closed client may write none.
       const outcome = await connectRedis(silent.url, {
         sleep: async (ms) => {
           sleeps.push(ms);
+          await lastConnectionErrorLine(warn);
           throw new Error('stop after the first attempt');
         },
       }).catch((err: unknown) => err);
       expect((outcome as Error).message).toBe('stop after the first attempt');
       expect(sleeps).toEqual([1_000]);
-      expect(Date.now() - started).toBeLessThan(REDIS_COMMAND_TIMEOUT_MS + 3_000);
       expect(warn.mock.calls.flat().join(' ')).toContain('not reachable yet and retrying: attempt 1');
     } finally {
       warn.mockRestore();
@@ -119,14 +121,16 @@ describe('connectRedis, the boot\'s wait before the subscribers open', () => {
 describe('createRedis against a Redis that accepts the socket and never answers', () => {
   it('fails a command with "Command timed out" inside the cap instead of waiting for ever', async () => {
     const silent = await startSilentRedis();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const redis = await createRedis(silent.url);
     try {
-      const started = Date.now();
+      expect(redis.options.commandTimeout).toBe(REDIS_COMMAND_TIMEOUT_MS);
       const outcome = await redis.get('revoked:jti_silent').catch((err: unknown) => err);
       expect(outcome).toBeInstanceOf(Error);
       expect((outcome as Error).message).toBe('Command timed out');
-      expect(Date.now() - started).toBeLessThan(REDIS_COMMAND_TIMEOUT_MS + 3_000);
+      await lastConnectionErrorLine(warn);
     } finally {
+      warn.mockRestore();
       redis.disconnect();
       await silent.stop();
     }

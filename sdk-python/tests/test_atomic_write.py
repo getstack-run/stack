@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -54,6 +55,58 @@ def test_a_failed_write_leaves_the_old_file_whole(
     monkeypatch.undo()
     assert target.read_text(encoding="utf8") == '{"refresh_token": "old"}'
     assert sorted(p.name for p in tmp_path.iterdir()) == ["credentials.json"]
+
+
+def _refused_replace(monkeypatch: pytest.MonkeyPatch, times: int | None, *, windows: bool) -> list[int]:
+    tries: list[int] = []
+    real_replace = os.replace
+
+    def replace(source: str, target: Path) -> None:
+        tries.append(1)
+        if times is None or len(tries) <= times:
+            raise PermissionError(13, "simulated refusal")
+        real_replace(source, target)
+
+    monkeypatch.setattr(_atomic.os, "replace", replace)
+    monkeypatch.setattr(_atomic, "_WINDOWS", windows)
+    return tries
+
+
+def test_a_refused_rename_is_tried_again_on_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / "credentials.json"
+    target.write_text("old", encoding="utf8")
+    tries = _refused_replace(monkeypatch, 5, windows=True)
+    write_text_atomic(target, "new")
+    assert len(tries) == 6
+    assert target.read_text(encoding="utf8") == "new"
+    assert os.listdir(tmp_path) == ["credentials.json"]
+
+
+def test_a_rename_that_is_never_allowed_fails_and_leaves_the_old_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "credentials.json"
+    target.write_text("old", encoding="utf8")
+    monkeypatch.setattr(_atomic, "RENAME_WAIT_S", 0.2)
+    for windows in (True, False):
+        with monkeypatch.context() as patch:
+            tries = _refused_replace(patch, None, windows=windows)
+            with pytest.raises(PermissionError):
+                write_text_atomic(target, "new")
+        assert (1 < len(tries) <= 12) if windows else len(tries) == 1
+        assert target.read_text(encoding="utf8") == "old"
+        assert os.listdir(tmp_path) == ["credentials.json"]
+
+
+def test_a_file_another_reader_has_open_is_replaced_once_it_is_closed(tmp_path: Path) -> None:
+    target = tmp_path / "credentials.json"
+    target.write_text("old", encoding="utf8")
+    reader = target.open(encoding="utf8")
+    closing = threading.Timer(0.3, reader.close)
+    closing.start()
+    write_text_atomic(target, "new")
+    closing.join()
+    assert target.read_text(encoding="utf8") == "new"
 
 
 def test_the_sign_in_writers_all_use_it() -> None:
