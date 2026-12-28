@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import {
   AUDIT_CHAIN_GENESIS,
   CONTROL_EVENTS_BATCH_MAX_EVENTS,
@@ -86,9 +86,8 @@ describeWithDb('the control socket in PostgreSQL', () => {
   });
 
   afterAll(async () => {
-    for (const id of created) {
-      await db.delete(operators).where(eq(operators.id, id)).catch(() => undefined);
-    }
+    // One statement for all of them: a delete of an operator takes half a second however many it deletes.
+    await db.delete(operators).where(inArray(operators.id, created)).catch(() => undefined);
     await (db as unknown as { $client: { end(o: { timeout: number }): Promise<void> } }).$client.end({ timeout: 5 });
   });
 

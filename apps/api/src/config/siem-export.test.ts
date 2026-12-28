@@ -173,7 +173,8 @@ describe('sinks', () => {
     await new Promise<void>((r) => socket.bind(0, '127.0.0.1', r));
     closers.push(async () => void socket.close());
     await new SyslogSink({ protocol: 'udp', host: '127.0.0.1', port: socket.address().port }).send([RECORD, { ...RECORD, id: 'sev_2' }]);
-    await new Promise((r) => setTimeout(r, 100));
+    // Until both are in: on a busy machine a datagram can take longer than any fixed pause.
+    for (const until = Date.now() + 4_000; got.length < 2 && Date.now() < until;) await new Promise((r) => setTimeout(r, 10));
     expect(got).toHaveLength(2);
     expect(got[0]).toContain('id="sev_1"');
   });

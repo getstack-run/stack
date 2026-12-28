@@ -731,6 +731,16 @@ describe('a ship Passport (the release promoter\'s)', () => {
 
   it('the ship routes refuse every other credential that authenticates: keys, a Console session, OAuth, an agent JWT, a fleet session', async () => {
     const routes = [
+      { method: 'POST', url: '/v1/ship/releases' },
+      { method: 'POST', url: '/v1/ship/releases/claim' },
+      { method: 'POST', url: '/v1/ship/releases/:id/lease' },
+      { method: 'POST', url: '/v1/ship/releases/:id/let-go' },
+      { method: 'POST', url: '/v1/ship/releases/:id/stage' },
+      { method: 'POST', url: '/v1/ship/releases/:id/status' },
+      { method: 'POST', url: '/v1/ship/releases/:id/versions' },
+      { method: 'POST', url: '/v1/ship/releases/:id/events' },
+      { method: 'GET', url: '/v1/ship/releases/:id' },
+      { method: 'GET', url: '/v1/ship/releases/:id/versions' },
       { method: 'POST', url: '/v1/ship/releases/:id/credentials' },
       { method: 'POST', url: '/v1/ship/releases/:id/staging-wake' },
       { method: 'POST', url: '/v1/ship/releases/:id/staging-sleep' },
