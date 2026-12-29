@@ -31,6 +31,7 @@ const claudeCode = () => ({
     },
     { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text: 'a.ts' }] }] },
     { role: 'user', content: 'Go on.' },
+    { role: 'system', content: 'The working folder is /work.' },
   ],
 });
 

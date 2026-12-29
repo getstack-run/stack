@@ -579,7 +579,7 @@ export async function buildOpenApi({ routes, scopes, registrationOf: registratio
         ValidationError: errorResponse('The request failed validation: `error.code` is `VALIDATION_ERROR` (or `INVALID_JSON`, `EMPTY_BODY`, `INVALID_REQUEST`, `UNSUPPORTED_MEDIA_TYPE`).'),
         Unauthorized: errorResponse('No credential, or one the server does not accept: `error.code` is `INVALID_API_KEY`.'),
         ...(Object.values(paths).some((item) => Object.values(item).some((operation) => operation.responses['403']))
-          ? { PersonOnly: errorResponse('Refused unless the caller is a person in their own console session who signed in within the last ten minutes: no API key, OAuth token or agent credential is accepted (`error.code` is `FORBIDDEN`).') }
+          ? { PersonOnly: errorResponse('Refused unless the caller is a person in their own console session who signed in within the last twelve hours: no API key, OAuth token or agent credential is accepted (`error.code` is `FORBIDDEN`).') }
           : {}),
       },
       schemas: { ErrorEnvelope: ERROR_ENVELOPE_SCHEMA, ...Object.fromEntries(Object.keys(components).sort().map((name) => [name, unref(components[name])])) },

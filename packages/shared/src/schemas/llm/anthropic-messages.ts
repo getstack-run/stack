@@ -39,10 +39,17 @@ const AnthropicContentBlock = z.union([
     content: z.union([z.string(), z.array(z.unknown())]).optional(),
     is_error: z.boolean().optional(),
   }).passthrough(),
+  // The model's own thinking, which an agent sends back unchanged with the turn it belongs to: Anthropic checks the
+  // signature, and current models think on every call, so without these no conversation gets past its first tool call.
+  // The text is empty unless the caller asked for a summary.
+  z.object({ type: z.literal('thinking'), thinking: z.string(), signature: z.string() }).passthrough(),
+  z.object({ type: z.literal('redacted_thinking'), data: z.string() }).passthrough(),
 ]);
 
+// `system` in the list is the agent runtime's own instruction in the middle of a conversation (Claude Code sends them). It
+// is read as the top-level `system` is: handed to the system prompt observers, never scanned as tool output.
 const AnthropicMessage = z.object({
-  role: z.enum(['user', 'assistant']),
+  role: z.enum(['user', 'assistant', 'system']),
   content: z.union([z.string(), z.array(AnthropicContentBlock)]),
 }).passthrough();
 
