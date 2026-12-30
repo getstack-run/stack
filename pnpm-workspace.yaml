@@ -110,9 +110,10 @@ overrides:
   # GHSA-9fm3-97px-rjf6, GHSA-qrxm-fqhp-jwvm and GHSA-xjj6-f33q-929c; reached
   # at runtime in the MCP and skill-runner images.
   undici: 6.29.1
-  # tar <=7.5.20: archive extraction and recursive member-selection DoS
-  # (GHSA-23hp-3jrh-7fpw, GHSA-r292-9mhp-454m). Via node-gyp.
-  tar: 7.5.21
+  # tar 7.5.21 has thirty advisories of December 2026, fixed in the 8 major (the last of them in 8.1.6). The only consumer is
+  # node-gyp, which unpacks the Node.js headers when re2 builds from source; node-gyp 13.2.0 is the first that takes tar 8.
+  'node-gyp@<13.2.0': '13.2.0'
+  tar: 8.1.12
   # Security patches within each existing major; exact versions make
   # the reviewed release reproducible without updating unrelated packages.
   # GHSA-gcfj-64vw-6mp9: inherited proxy configuration after cloning.
